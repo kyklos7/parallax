@@ -19,7 +19,7 @@ node tests/run.mjs
 ```
 
 Exit code is `0` only when every non-skipped check passes; failures print a
-summary and exit `1`. Runtime is ~30–60s.
+summary and exit `1`. Runtime is ~1–2 minutes for the full M0 + phase-1/2 suite.
 
 ### Environment
 
@@ -66,6 +66,34 @@ Node lookup table (`tests/lib/net.mjs`).
    reporting: rail 76px, sidebar 268px, member list 268px, header 49px, user
    panel 44px, chat `#121214`, sidebar `#1A1A1E`, member list `#1A1A1E`,
    composer `#383A43`. Writes `layout-report.json`.
+6. **06-security** — private-channel isolation (REST 403 + no WS
+   MESSAGE_CREATE/TYPING for non-viewer, READY/channel list filtering), role
+   CRUD permission + hierarchy, channel overwrite permission enforcement,
+   kick/ban permissions + owner protection + banned rejoin, non-owner delete
+   server (403), DM privacy (third party REST 403/list absent/no WS event),
+   upload type rejection + image-only + 8MB oversize (413). Tags: K2, D9, G4,
+   G6, G9, C17, B7, E17, A11.
+7. **07-social** — friend request/accept/decline, block removes friendship and
+   blocks DMs/friend requests, 1:1 DM realtime + reopen + third-party deny,
+   group DM create/realtime/owner-only rename. Tags: B2, B5, B7, B8.
+8. **08-messaging** — replies, reactions (+realtime), pins/unpin permissions,
+   edit/mod-delete, attachment upload+fetch+render data, read ack + alias,
+   search (+from filter), thread create/auto-join/rename/lock, private thread
+   visibility grant, mention inbox/ack/mute, webhook create/execute/invalid
+   token, bot app + slash command + interaction callback. Tags: E1, E2, E3,
+   E6, E10, E15, E16, E17, E18, E22, E30, H1, H8, H10, J1, J7, J8.
+9. **09-voice** — WS voice relay: VOICE_JOIN state list + update, second join
+   list, selfMute update, VOICE_SIGNAL peer-only relay, permission gating +
+   non-participant error, VOICE_LEAVE and disconnect cleanup. Tags: F1, F2, K2.
+10. **10-ui-phase2** — Ctrl+K quick switcher navigate/Esc, settings modal +
+    theme Onyx/Dark persistence, channel/message/member context menus +
+    profile popout, markdown/embed XSS inert, uploaded image in message,
+    mobile-layout availability (skipped: not shipped). Tags: I10, I13, I1,
+    I11, K2, E5, E26, A11, I18.
+11. **11-quirks** — re-check of earlier flags: typing indicator immediately
+    after sending (expected to FAIL while the 2.5s composer throttle has no
+    trailing send) plus control after the window; self-presence on fresh loads
+    (2 runs). Tags: E23, A14, K2.
 
 ## Artifacts
 

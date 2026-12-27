@@ -18,6 +18,12 @@ import guildInviteSuite from './suites/02-guild-invite.mjs';
 import realtimeSuite from './suites/03-realtime.mjs';
 import negativeSuite from './suites/04-negative.mjs';
 import visualSuite from './suites/05-visual.mjs';
+import securitySuite from './suites/06-security.mjs';
+import socialSuite from './suites/07-social.mjs';
+import messagingSuite from './suites/08-messaging.mjs';
+import voiceSuite from './suites/09-voice.mjs';
+import uiPhase2Suite from './suites/10-ui-phase2.mjs';
+import quirksSuite from './suites/11-quirks.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -25,6 +31,12 @@ const SUITES = [
   ['03-realtime', realtimeSuite],
   ['04-negative', negativeSuite],
   ['05-visual', visualSuite],
+  ['06-security', securitySuite],
+  ['07-social', socialSuite],
+  ['08-messaging', messagingSuite],
+  ['09-voice', voiceSuite],
+  ['10-ui-phase2', uiPhase2Suite],
+  ['11-quirks', quirksSuite],
 ];
 
 const startedAt = Date.now();

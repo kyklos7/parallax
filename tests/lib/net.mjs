@@ -42,7 +42,7 @@ export function hostResolverArgs(dnsInfo) {
   return rules ? [`--host-resolver-rules=${rules}`] : [];
 }
 
-function lookupWithMap(useMap) {
+export function makeLookup(useMap) {
   return (hostname, options, callback) => {
     if (typeof options === 'function') {
       callback = options;
@@ -73,7 +73,7 @@ export function httpsText(urlString, { method = 'GET', headers = {}, body, useMa
         path: `${u.pathname}${u.search}`,
         method,
         headers: reqHeaders,
-        lookup: lookupWithMap(useMap),
+        lookup: makeLookup(useMap),
         timeout: timeoutMs,
         autoSelectFamily: false,
       },

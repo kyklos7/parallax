@@ -1410,7 +1410,7 @@ function Chat({
             <Avatar
               user={
                 channel.type === 3
-                  ? { id: channel.id, displayName: dmName }
+                  ? { id: channel.id, displayName: dmName, avatar: channel.icon || null }
                   : { ...(dmOther || {}), displayName: dmName }
               }
               size={28}
@@ -1526,7 +1526,7 @@ function Chat({
               <div className="channel-welcome dm-welcome">
                 <div className="welcome-icon">
                   {channel.type === 3 ? (
-                    <ParallaxMark size={64} />
+                    <Avatar user={{ id: channel.id, displayName: dmName, avatar: channel.icon || null }} size={80} />
                   ) : (
                     <Avatar
                       user={{ ...(dmOther || {}), displayName: dmName }}
@@ -4384,6 +4384,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onAvatarRemove={handleAvatarRemove}
           onBannerUpload={handleBannerUpload}
           onBannerRemove={handleBannerRemove}
+          onRefreshDms={refreshDms}
+          onToast={showToast}
         />
       ) : null}
       {guildSettingsOpen && activeGuild ? (

@@ -4,8 +4,10 @@ import { CloseIcon, CrownIcon, DoorIcon, PlusIcon, TrashIcon } from '../icons.js
 import {
   addGroupDmMember,
   deleteChannel,
+  mediaUrl,
   removeGroupDmMember,
   updateChannel,
+  uploadImage,
 } from '../api.js';
 
 export default function DmSettingsModal({
@@ -73,6 +75,39 @@ export default function DmSettingsModal({
     }
   }
 
+  async function uploadIcon(file) {
+    if (!file || busy || !isOwner) return;
+    setBusy(true);
+    setError('');
+    try {
+      const att = await uploadImage(file);
+      const updated = await updateChannel(local.id, { icon: att.url });
+      if (updated) setLocal(updated);
+      await refresh();
+      onToast?.('Group icon updated', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not update the group icon.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearIcon() {
+    if (busy || !isOwner) return;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await updateChannel(local.id, { icon: null });
+      if (updated) setLocal(updated);
+      await refresh();
+      onToast?.('Group icon removed', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not remove the group icon.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function addMember() {
     if (busy || !addId) return;
     setBusy(true);
@@ -135,12 +170,36 @@ export default function DmSettingsModal({
 
         <div className="dm-settings-identity">
           <Avatar
-            user={{ id: local.id, displayName: local.name || 'Group DM' }}
+            user={{ id: local.id, displayName: local.name || 'Group DM', avatar: local.icon || null }}
             size={56}
           />
           <div className="dm-settings-identity-copy">
             <div className="dm-settings-name">{local.name || 'Unnamed group'}</div>
-            <div className="dm-settings-meta">Group icon uses the group initials.</div>
+            <div className="dm-settings-meta">Group icon and name are visible to all members.</div>
+            {isOwner ? (
+              <div className="dm-settings-icon-actions">
+                <label className="btn btn-ghost btn-small">
+                  {local.icon ? 'Change Icon' : 'Upload Icon'}
+                  <input
+                    type="file"
+                    hidden
+                    aria-label="Upload group icon"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={busy}
+                    onChange={(e) => {
+                      const f = e.target.files && e.target.files[0];
+                      e.target.value = '';
+                      uploadIcon(f);
+                    }}
+                  />
+                </label>
+                {local.icon ? (
+                  <button type="button" className="btn btn-ghost btn-small" disabled={busy} onClick={clearIcon}>
+                    Remove
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
 

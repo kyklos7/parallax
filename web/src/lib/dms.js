@@ -26,7 +26,7 @@ export function dmChannelName(channel, me) {
 
 export function dmAvatarUser(channel, me) {
   if (channel.type === 3) {
-    return { id: channel.id, displayName: dmChannelName(channel, me), avatar: null };
+    return { id: channel.id, displayName: dmChannelName(channel, me), avatar: channel.icon || null };
   }
   const other = dmOthers(channel, me)[0];
   return other || { id: channel.id, displayName: 'Direct Message' };

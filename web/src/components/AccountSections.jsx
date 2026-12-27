@@ -1,0 +1,1013 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import { CheckIcon, CopyIcon, PasskeyIcon, QrGlyph } from '../icons.jsx';
+import {
+  acceptMessageRequest,
+  addAuthorizedApp,
+  addConnection,
+  changePassword,
+  createQrLogin,
+  deleteAccount,
+  deleteConnection,
+  deletePasskey,
+  disable2fa,
+  disableAccount,
+  enable2fa,
+  exportAccount,
+  fetch2fa,
+  fetchAuthorizedApps,
+  fetchBlocks,
+  fetchConnections,
+  fetchMessageRequests,
+  fetchPasskeys,
+  fetchSessions,
+  ignoreMessageRequest,
+  patchConnection,
+  passkeyRegistrationOptions,
+  pollQrLogin,
+  regenerateBackupCodes,
+  registerPasskey,
+  revokeAuthorizedApp,
+  revokeAllAuthorizedApps,
+  revokeOtherSessions,
+  revokeSession,
+  setup2fa,
+  unblockUser,
+  updateProfile,
+} from '../api.js';
+import { CONNECTION_TYPES } from '../lib/constants.js';
+import { storageGet, storageSet } from '../lib/storage.js';
+
+function b64urlToBuf(str) {
+  const s = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = s + '='.repeat((4 - (s.length % 4)) % 4);
+  const bin = atob(pad);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+function bufToB64url(buf) {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function passkeyCredentialToJson(cred) {
+  const r = cred.response;
+  return {
+    id: cred.id,
+    rawId: bufToB64url(cred.rawId),
+    type: cred.type,
+    response: {
+      clientDataJSON: bufToB64url(r.clientDataJSON),
+      attestationObject: bufToB64url(r.attestationObject),
+      transports: typeof r.getTransports === 'function' ? r.getTransports() : undefined,
+    },
+    clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+  };
+}
+
+function downloadJson(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ---------------------------------------------------------------------------
+// Security / Account
+// ---------------------------------------------------------------------------
+
+export function SecuritySection({ user, onLogout, toast }) {
+  const [twofa, setTwofa] = useState(null);
+  const [setup, setSetup] = useState(null);
+  const [qrData, setQrData] = useState('');
+  const [code, setCode] = useState('');
+  const [backupCodes, setBackupCodes] = useState(null);
+  const [passkeys, setPasskeys] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
+  const [actionPassword, setActionPassword] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState('');
+  const [qr, setQr] = useState(null);
+  const [qrImage, setQrImage] = useState('');
+  const [qrStatus, setQrStatus] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [t, p, s] = await Promise.all([fetch2fa(), fetchPasskeys(), fetchSessions()]);
+      setTwofa(t);
+      setPasskeys(Array.isArray(p) ? p : []);
+      setSessions(Array.isArray(s) ? s : []);
+    } catch (err) {
+      setError(err.message || 'Could not load account security');
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!setup?.otpauthUrl) return;
+    QRCode.toDataURL(setup.otpauthUrl, { width: 200, margin: 1 })
+      .then(setQrData)
+      .catch(() => setQrData(''));
+  }, [setup]);
+
+  useEffect(() => {
+    if (!qr) return undefined;
+    QRCode.toDataURL(qr.qrUrl, { width: 200, margin: 1 })
+      .then(setQrImage)
+      .catch(() => setQrImage(''));
+    const timer = setInterval(async () => {
+      try {
+        const res = await pollQrLogin(qr.id, qr.code);
+        setQrStatus(res.status);
+        if (['expired', 'denied', 'consumed'].includes(res.status)) clearInterval(timer);
+      } catch {
+        /* ignore */
+      }
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [qr]);
+
+  async function changePasswordNow(e) {
+    e.preventDefault();
+    setError('');
+    if (pw.next !== pw.confirm) {
+      setError('New passwords do not match');
+      return;
+    }
+    setBusy('pw');
+    try {
+      await changePassword(pw.current, pw.next);
+      setPw({ current: '', next: '', confirm: '' });
+      toast?.('Password changed. Other sessions were signed out.', 'success');
+      load();
+    } catch (err) {
+      setError(err.message || 'Could not change your password');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function start2fa() {
+    setBusy('2fa');
+    setError('');
+    try {
+      const s = await setup2fa();
+      setSetup(s);
+      setBackupCodes(null);
+      setCode('');
+    } catch (err) {
+      setError(err.message || 'Could not start 2FA setup');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function enable2faNow(e) {
+    e.preventDefault();
+    setBusy('2fa');
+    setError('');
+    try {
+      const res = await enable2fa(code.trim());
+      setBackupCodes(res.backupCodes || []);
+      setSetup(null);
+      setCode('');
+      await load();
+      toast?.('Two-factor authentication enabled', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not enable 2FA');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function disable2faNow() {
+    setBusy('2fa');
+    setError('');
+    try {
+      await disable2fa({ password: actionPassword });
+      setActionPassword('');
+      await load();
+      toast?.('Two-factor authentication disabled', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not disable 2FA');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function regenBackup() {
+    setBusy('2fa');
+    setError('');
+    try {
+      const res = await regenerateBackupCodes({ password: actionPassword });
+      setBackupCodes(res.backupCodes || []);
+      setActionPassword('');
+      await load();
+      toast?.('Backup codes regenerated', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not regenerate backup codes');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function addPasskeyNow() {
+    setBusy('pk');
+    setError('');
+    try {
+      if (!window.PublicKeyCredential) throw new Error('This browser does not support passkeys');
+      const options = await passkeyRegistrationOptions();
+      const publicKey = {
+        ...options,
+        challenge: b64urlToBuf(options.challenge),
+        user: { ...options.user, id: b64urlToBuf(options.user.id) },
+        excludeCredentials: (options.excludeCredentials || []).map((c) => ({ ...c, id: b64urlToBuf(c.id) })),
+      };
+      delete publicKey.origin;
+      delete publicKey.rpID;
+      const cred = await navigator.credentials.create({ publicKey });
+      await registerPasskey({
+        challenge: options.challenge,
+        response: passkeyCredentialToJson(cred),
+        name: `Passkey ${passkeys.length + 1}`,
+      });
+      setPasskeys(await fetchPasskeys());
+      toast?.('Passkey added', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not add a passkey');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function removePasskey(id) {
+    if (!window.confirm('Remove this passkey?')) return;
+    try {
+      await deletePasskey(id);
+      setPasskeys(await fetchPasskeys());
+      toast?.('Passkey removed', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not remove the passkey');
+    }
+  }
+
+  async function revokeOne(id) {
+    try {
+      await revokeSession(id);
+      setSessions(await fetchSessions());
+      toast?.('Session revoked', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not revoke that session');
+    }
+  }
+
+  async function revokeOthers() {
+    try {
+      await revokeOtherSessions();
+      setSessions(await fetchSessions());
+      toast?.('Other sessions revoked', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not revoke sessions');
+    }
+  }
+
+  async function startQr() {
+    setBusy('qr');
+    setError('');
+    try {
+      const res = await createQrLogin();
+      setQr(res);
+      setQrStatus(res.status || 'pending');
+    } catch (err) {
+      setError(err.message || 'Could not create a QR login code');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function exportData() {
+    setBusy('export');
+    setError('');
+    try {
+      const data = await exportAccount();
+      downloadJson('parallax-export.json', data);
+      toast?.('Export downloaded', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not export your data');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  async function disableNow() {
+    if (!actionPassword) {
+      setError('Enter your password to disable the account');
+      return;
+    }
+    if (!window.confirm('Disable your account? You will be signed out until you reactivate it.')) return;
+    setBusy('disable');
+    try {
+      await disableAccount(actionPassword);
+      toast?.('Account disabled', 'success');
+      onLogout?.();
+    } catch (err) {
+      setError(err.message || 'Could not disable the account');
+      setBusy('');
+    }
+  }
+
+  async function deleteNow() {
+    if (confirmDelete !== 'DELETE') {
+      setError('Type DELETE to confirm');
+      return;
+    }
+    if (!actionPassword) {
+      setError('Enter your password to delete the account');
+      return;
+    }
+    setBusy('delete');
+    try {
+      await deleteAccount(actionPassword);
+      toast?.('Account deleted', 'success');
+      onLogout?.();
+    } catch (err) {
+      setError(err.message || 'Could not delete the account');
+      setBusy('');
+    }
+  }
+
+  return (
+    <div className="settings-section account-security">
+      {error ? <div className="auth-error">{error}</div> : null}
+
+      <div className="settings-subhead">Password</div>
+      <form className="sec-block" onSubmit={changePasswordNow}>
+        <div className="settings-grid-2">
+          <div className="field">
+            <label htmlFor="sec-pw-current">CURRENT PASSWORD</label>
+            <input id="sec-pw-current" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} required />
+          </div>
+          <div className="field">
+            <label htmlFor="sec-pw-next">NEW PASSWORD</label>
+            <input id="sec-pw-next" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} minLength={8} required />
+          </div>
+        </div>
+        <div className="field">
+          <label htmlFor="sec-pw-confirm">CONFIRM NEW PASSWORD</label>
+          <input id="sec-pw-confirm" type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} required />
+        </div>
+        <button type="submit" className="btn btn-primary btn-small" disabled={busy === 'pw'}>
+          {busy === 'pw' ? 'Saving…' : 'Change Password'}
+        </button>
+      </form>
+
+      <div className="settings-subhead">Two-Factor Authentication</div>
+      <div className="sec-block">
+        {twofa?.enabled ? (
+          <>
+            <p className="settings-muted">
+              2FA is enabled. {twofa.backupCodesRemaining ?? 0} backup code{(twofa.backupCodesRemaining ?? 0) === 1 ? '' : 's'} remaining.
+            </p>
+            <div className="sec-row">
+              <input
+                type="password"
+                aria-label="Account password for 2FA actions"
+                placeholder="Account password"
+                value={actionPassword}
+                onChange={(e) => setActionPassword(e.target.value)}
+              />
+              <button type="button" className="btn btn-ghost btn-small" disabled={busy === '2fa'} onClick={regenBackup}>
+                New Backup Codes
+              </button>
+              <button type="button" className="btn btn-danger btn-small" disabled={busy === '2fa'} onClick={disable2faNow}>
+                Disable 2FA
+              </button>
+            </div>
+          </>
+        ) : setup ? (
+          <form onSubmit={enable2faNow} className="sec-2fa-setup">
+            <div className="sec-2fa-grid">
+              {qrData ? <img src={qrData} alt="2FA QR code" width={180} height={180} /> : null}
+              <div>
+                <p className="settings-muted">Scan this QR code with your authenticator app, or enter the setup key manually.</p>
+                <div className="sec-secret">
+                  <code>{setup.manualEntryKey || setup.secret}</code>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Copy 2FA secret"
+                    onClick={() => {
+                      try {
+                        navigator.clipboard.writeText(setup.manualEntryKey || setup.secret);
+                        toast?.('Secret copied', 'success');
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                  >
+                    <CopyIcon size={14} />
+                  </button>
+                </div>
+                <div className="gs-inline">
+                  <input
+                    aria-label="6-digit code"
+                    placeholder="6-digit code"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    maxLength={8}
+                  />
+                  <button type="submit" className="btn btn-primary btn-small" disabled={busy === '2fa' || !code.trim()}>
+                    Enable 2FA
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
+        ) : (
+          <button type="button" className="btn btn-primary btn-small" disabled={busy === '2fa'} onClick={start2fa}>
+            <QrGlyph size={14} /> Enable 2FA
+          </button>
+        )}
+        {backupCodes && backupCodes.length ? (
+          <div className="sec-backup-codes">
+            <div className="gs-row-title">Save these backup codes somewhere safe — each works once.</div>
+            <pre>{backupCodes.join('\n')}</pre>
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              onClick={() => {
+                try {
+                  navigator.clipboard.writeText(backupCodes.join('\n'));
+                  toast?.('Backup codes copied', 'success');
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              <CopyIcon size={14} /> Copy codes
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="settings-subhead">Passkeys</div>
+      <div className="sec-block">
+        {passkeys.length === 0 ? <p className="settings-muted">No passkeys yet. Add one to sign in with your device.</p> : null}
+        {passkeys.map((p) => (
+          <div className="sec-row" key={p.id}>
+            <PasskeyIcon size={16} />
+            <span className="sec-row-main">
+              <strong>{p.name}</strong>
+              <span className="settings-muted">Added {new Date(p.createdAt).toLocaleDateString()}</span>
+            </span>
+            <button type="button" className="btn btn-danger btn-small" onClick={() => removePasskey(p.id)}>
+              Remove
+            </button>
+          </div>
+        ))}
+        <button type="button" className="btn btn-primary btn-small" disabled={busy === 'pk'} onClick={addPasskeyNow}>
+          <PasskeyIcon size={14} /> Add Passkey
+        </button>
+      </div>
+
+      <div className="settings-subhead">QR Code Login</div>
+      <div className="sec-block">
+        <p className="settings-muted">
+          Generate a one-time QR code to sign in on another device, or have a signed-in device approve your sign-in.
+        </p>
+        {qr ? (
+          <div className="sec-qr">
+            {qrImage ? <img src={qrImage} alt="QR login code" width={180} height={180} /> : null}
+            <div className="sec-qr-copy">
+              <strong>Status: {qrStatus}</strong>
+              <span className="settings-muted">Expires {new Date(qr.expiresAt).toLocaleTimeString()}</span>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => { setQr(null); setQrStatus(''); }}>
+                Hide
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn btn-primary btn-small" disabled={busy === 'qr'} onClick={startQr}>
+            <QrGlyph size={14} /> Generate QR Code
+          </button>
+        )}
+      </div>
+
+      <div className="settings-subhead">Sessions & Devices</div>
+      <div className="sec-block">
+        {sessions.map((s) => (
+          <div className="sec-row" key={s.id}>
+            <span className="sec-row-main">
+              <strong>
+                {s.current ? 'This device' : (s.userAgent || 'Unknown device').slice(0, 60)}
+              </strong>
+              <span className="settings-muted">
+                {s.ip || 'unknown IP'} · seen {s.lastSeenAt ? new Date(s.lastSeenAt).toLocaleString() : '—'}
+              </span>
+            </span>
+            {!s.current ? (
+              <button type="button" className="btn btn-danger btn-small" onClick={() => revokeOne(s.id)}>
+                Revoke
+              </button>
+            ) : (
+              <span className="gs-role-tag">current</span>
+            )}
+          </div>
+        ))}
+        <button type="button" className="btn btn-ghost btn-small" onClick={revokeOthers}>
+          Log Out All Other Sessions
+        </button>
+      </div>
+
+      <div className="settings-subhead">Your Data</div>
+      <div className="sec-block">
+        <button type="button" className="btn btn-ghost btn-small" disabled={busy === 'export'} onClick={exportData}>
+          {busy === 'export' ? 'Preparing…' : 'Request Data Export'}
+        </button>
+      </div>
+
+      <div className="settings-subhead">Danger Zone</div>
+      <div className="sec-block sec-danger">
+        <div className="sec-row">
+          <input
+            type="password"
+            aria-label="Password for account actions"
+            placeholder="Account password"
+            value={actionPassword}
+            onChange={(e) => setActionPassword(e.target.value)}
+          />
+          <button type="button" className="btn btn-danger btn-small" disabled={busy === 'disable'} onClick={disableNow}>
+            Disable Account
+          </button>
+        </div>
+        <div className="sec-row">
+          <input
+            aria-label="Type DELETE to confirm"
+            placeholder="Type DELETE to confirm"
+            value={confirmDelete}
+            onChange={(e) => setConfirmDelete(e.target.value)}
+          />
+          <button type="button" className="btn btn-danger btn-small" disabled={busy === 'delete'} onClick={deleteNow}>
+            Delete Account
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Privacy & Safety
+// ---------------------------------------------------------------------------
+
+export function PrivacySection({ user, toast, onRefreshDms }) {
+  const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
+  const [blocks, setBlocks] = useState([]);
+  const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [b, r] = await Promise.all([fetchBlocks(), fetchMessageRequests().catch(() => ({ incoming: [], outgoing: [] }))]);
+      setBlocks(Array.isArray(b) ? b : []);
+      setRequests({ incoming: r.incoming || [], outgoing: r.outgoing || [] });
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function saveAllowDms(value) {
+    setAllowDms(value);
+    try {
+      await updateProfile({ allowDms: value });
+      toast?.('Direct message privacy updated', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not update that setting');
+    }
+  }
+
+  async function unblock(id) {
+    try {
+      await unblockUser(id);
+      setBlocks((prev) => prev.filter((b) => b.user.id !== id));
+      toast?.('User unblocked', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not unblock that user');
+    }
+  }
+
+  async function accept(req) {
+    setBusy(true);
+    try {
+      await acceptMessageRequest(req.id);
+      setRequests((prev) => ({ ...prev, incoming: prev.incoming.filter((r) => r.id !== req.id) }));
+      await onRefreshDms?.();
+      toast?.('Message request accepted', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not accept that request');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function ignore(req) {
+    try {
+      await ignoreMessageRequest(req.id);
+      setRequests((prev) => ({ ...prev, incoming: prev.incoming.filter((r) => r.id !== req.id) }));
+      toast?.('Message request ignored', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not ignore that request');
+    }
+  }
+
+  return (
+    <div className="settings-section">
+      <div className="settings-subhead">Safe Direct Messaging</div>
+      <div className="field">
+        <label htmlFor="privacy-dms">WHO CAN DIRECT MESSAGE YOU</label>
+        <select id="privacy-dms" value={allowDms} onChange={(e) => saveAllowDms(e.target.value)}>
+          <option value="everyone">Everyone</option>
+          <option value="friends">Friends only</option>
+          <option value="server_members">Users in my servers</option>
+        </select>
+        <div className="settings-row-hint">New conversations from people who do not fit this rule arrive as message requests.</div>
+      </div>
+
+      <div className="settings-subhead">Message Requests</div>
+      {requests.incoming.length === 0 ? (
+        <p className="settings-muted">No pending message requests.</p>
+      ) : (
+        requests.incoming.map((req) => (
+          <div className="sec-row" key={req.id}>
+            <span className="sec-row-main">
+              <strong>{req.from?.displayName || req.from?.username || 'Someone'}</strong>
+              <span className="settings-muted">wants to message you</span>
+            </span>
+            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => accept(req)}>
+              Accept
+            </button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => ignore(req)}>
+              Ignore
+            </button>
+          </div>
+        ))
+      )}
+
+      <div className="settings-subhead">Blocked Users</div>
+      {blocks.length === 0 ? (
+        <p className="settings-muted">You haven't blocked anyone.</p>
+      ) : (
+        blocks.map((b) => (
+          <div className="sec-row" key={b.user.id}>
+            <span className="sec-row-main">
+              <strong>{b.user.displayName || b.user.username}</strong>
+              <span className="settings-muted">@{b.user.username}</span>
+            </span>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => unblock(b.user.id)}>
+              Unblock
+            </button>
+          </div>
+        ))
+      )}
+
+      <div className="settings-subhead">Friend Requests</div>
+      <p className="settings-muted">
+        Manage incoming friend requests and your friend list from the Friends view. Report a problem from any message or profile menu.
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Connections
+// ---------------------------------------------------------------------------
+
+export function ConnectionsSection({ toast }) {
+  const [list, setList] = useState([]);
+  const [type, setType] = useState('github');
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await fetchConnections();
+      setList(Array.isArray(rows) ? rows : []);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function add(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await addConnection({ type, name: name.trim() || type, username: username.trim() || undefined, url: url.trim() || undefined });
+      setName('');
+      setUsername('');
+      setUrl('');
+      await load();
+      toast?.('Connection added', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not add that connection');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleVisibility(conn) {
+    try {
+      await patchConnection(conn.id, { visibility: conn.visibility ? 0 : 1 });
+      await load();
+    } catch (err) {
+      toast?.(err.message || 'Could not update the connection');
+    }
+  }
+
+  async function remove(conn) {
+    try {
+      await deleteConnection(conn.id);
+      setList((prev) => prev.filter((c) => c.id !== conn.id));
+      toast?.('Connection removed', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not remove the connection');
+    }
+  }
+
+  return (
+    <div className="settings-section">
+      <p className="settings-muted">
+        Link your accounts so people can find you on other platforms. Connections are shown on your profile.
+      </p>
+      <form className="sec-block" onSubmit={add}>
+        <div className="gs-inline gs-inline-wrap">
+          <select aria-label="Connection type" value={type} onChange={(e) => setType(e.target.value)}>
+            {CONNECTION_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <input aria-label="Connection name" placeholder="Display name" value={name} onChange={(e) => setName(e.target.value)} />
+          <input aria-label="Connection username" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+          <input aria-label="Connection URL" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button type="submit" className="btn btn-primary btn-small" disabled={busy}>
+            Add Connection
+          </button>
+        </div>
+      </form>
+      {list.length === 0 ? <p className="settings-muted">No connections yet.</p> : null}
+      {list.map((c) => (
+        <div className="sec-row" key={c.id}>
+          <span className="sec-row-main">
+            <strong>
+              {c.name} {c.username ? <span className="settings-muted">@{c.username}</span> : null}
+            </strong>
+            <span className="settings-muted">
+              {c.type}
+              {c.url ? ` · ${c.url}` : ''}
+            </span>
+          </span>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => toggleVisibility(c)}>
+            {c.visibility ? 'Visible on profile' : 'Hidden'}
+          </button>
+          <button type="button" className="btn btn-danger btn-small" onClick={() => remove(c)}>
+            Remove
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Authorized apps
+// ---------------------------------------------------------------------------
+
+export function AppsSection({ toast }) {
+  const [apps, setApps] = useState([]);
+  const [appId, setAppId] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await fetchAuthorizedApps();
+      setApps(Array.isArray(rows) ? rows : []);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function revoke(a) {
+    try {
+      await revokeAuthorizedApp(a.id);
+      setApps((prev) => prev.filter((x) => x.id !== a.id));
+      toast?.('Authorized app revoked', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not revoke the app');
+    }
+  }
+
+  async function revokeAll() {
+    if (!window.confirm('Revoke all authorized apps?')) return;
+    try {
+      await revokeAllAuthorizedApps();
+      setApps([]);
+      toast?.('All authorized apps revoked', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not revoke apps');
+    }
+  }
+
+  async function authorize(e) {
+    e.preventDefault();
+    const id = appId.trim();
+    if (!id) return;
+    try {
+      await addAuthorizedApp(id, ['identify']);
+      setAppId('');
+      await load();
+      toast?.('App authorized', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not authorize that app');
+    }
+  }
+
+  return (
+    <div className="settings-section">
+      <p className="settings-muted">Apps and bots you have authorized can use your account within the scopes you granted.</p>
+      <form className="sec-block gs-inline" onSubmit={authorize}>
+        <input aria-label="Application ID" placeholder="Application ID" value={appId} onChange={(e) => setAppId(e.target.value)} />
+        <button type="submit" className="btn btn-primary btn-small" disabled={!appId.trim()}>
+          Authorize App
+        </button>
+      </form>
+      {apps.length === 0 ? (
+        <p className="settings-muted">You haven't authorized any apps yet.</p>
+      ) : (
+        apps.map((a) => (
+          <div className="sec-row" key={a.id}>
+            <span className="sec-row-main">
+              <strong>{a.app?.name || a.applicationId}</strong>
+              <span className="settings-muted">
+                Scopes: {(a.scopes || []).join(', ') || 'identify'} · authorized {new Date(a.createdAt).toLocaleDateString()}
+              </span>
+            </span>
+            <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(a)}>
+              Revoke
+            </button>
+          </div>
+        ))
+      )}
+      {apps.length > 0 ? (
+        <button type="button" className="btn btn-ghost btn-small" onClick={revokeAll}>
+          Revoke All Apps
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Keybinds
+// ---------------------------------------------------------------------------
+
+const KEYBIND_DEFAULTS = [
+  { id: 'quick-switcher', label: 'Quick switcher', keys: 'Ctrl+K' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', keys: 'Ctrl+/' },
+  { id: 'mute', label: 'Toggle mute', keys: 'M' },
+  { id: 'deafen', label: 'Toggle deafen', keys: 'D' },
+  { id: 'search', label: 'Search messages', keys: 'Ctrl+F' },
+  { id: 'mark-read', label: 'Mark channel as read', keys: 'Shift+Esc' },
+];
+
+function keysFromEvent(e) {
+  const parts = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.metaKey) parts.push('Meta');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  if (!['Control', 'Meta', 'Alt', 'Shift'].includes(k)) parts.push(k);
+  return parts.join('+');
+}
+
+export function KeybindsSection() {
+  const [binding, setBinding] = useState(() => {
+    try {
+      return { ...Object.fromEntries(KEYBIND_DEFAULTS.map((k) => [k.id, k.keys])), ...JSON.parse(storageGet('keybinds') || '{}') };
+    } catch {
+      return Object.fromEntries(KEYBIND_DEFAULTS.map((k) => [k.id, k.keys]));
+    }
+  });
+  const [recording, setRecording] = useState(null);
+
+  useEffect(() => {
+    if (!recording) return undefined;
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setRecording(null);
+        return;
+      }
+      const combo = keysFromEvent(e);
+      if (!combo) return;
+      const next = { ...binding, [recording]: combo };
+      setBinding(next);
+      try {
+        storageSet('keybinds', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      setRecording(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [recording, binding]);
+
+  return (
+    <div className="settings-section">
+      <p className="settings-muted">Click Rebind, then press the keys you want to use. Keybinds are saved on this device.</p>
+      {KEYBIND_DEFAULTS.map((k) => (
+        <div className="sec-row" key={k.id}>
+          <span className="sec-row-main">
+            <strong>{k.label}</strong>
+          </span>
+          <kbd className="sec-kbd">{recording === k.id ? 'Press keys…' : binding[k.id] || k.keys}</kbd>
+          <button type="button" className="btn btn-ghost btn-small" onClick={() => setRecording(recording === k.id ? null : k.id)}>
+            {recording === k.id ? 'Cancel' : 'Rebind'}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Language
+// ---------------------------------------------------------------------------
+
+const LANGUAGES = [
+  ['en', 'English (US)'],
+  ['en-GB', 'English (UK)'],
+  ['es', 'Español'],
+  ['fr', 'Français'],
+  ['de', 'Deutsch'],
+  ['pt', 'Português'],
+  ['ja', '日本語'],
+];
+
+export function LanguageSection({ toast }) {
+  const [lang, setLang] = useState(() => storageGet('language') || 'en');
+  function choose(v) {
+    setLang(v);
+    try {
+      storageSet('language', v);
+    } catch {
+      /* ignore */
+    }
+    document.documentElement.lang = v;
+    toast?.('Language saved', 'success');
+  }
+  return (
+    <div className="settings-section">
+      <p className="settings-muted">
+        Choose the language for Parallax. English is the default and the current build ships with English interface text; your choice is remembered for when more translations arrive.
+      </p>
+      <div className="field">
+        <label htmlFor="language-select">LANGUAGE</label>
+        <select id="language-select" value={lang} onChange={(e) => choose(e.target.value)}>
+          {LANGUAGES.map(([code, label]) => (
+            <option key={code} value={code}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}

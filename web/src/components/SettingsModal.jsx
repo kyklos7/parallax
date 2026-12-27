@@ -20,9 +20,18 @@ import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { VoiceDeviceSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
+import {
+  AppsSection,
+  ConnectionsSection,
+  KeybindsSection,
+  LanguageSection,
+  PrivacySection,
+  SecuritySection,
+} from './AccountSections.jsx';
 
 const SECTIONS = [
   { id: 'account', label: 'My Account', icon: <MembersIcon size={18} /> },
+  { id: 'security', label: 'Account Security', icon: <KeyboardIcon size={18} /> },
   { id: 'profiles', label: 'Profiles', icon: <EditIcon size={18} /> },
   { id: 'privacy', label: 'Privacy & Safety', icon: <PinIcon size={18} /> },
   { id: 'apps', label: 'Authorized Apps', icon: <LinkIcon size={18} /> },
@@ -395,7 +404,10 @@ export default function SettingsModal({
   onAvatarRemove,
   onBannerUpload,
   onBannerRemove,
+  onRefreshDms,
+  onToast,
 }) {
+  const onLogoutLegacyToast = onToast;
   const [section, setSection] = useState('account');
   const [reducedMotion, setReducedMotion] = useState(false);
 
@@ -422,6 +434,16 @@ export default function SettingsModal({
         onBannerRemove={onBannerRemove}
       />
     );
+  } else if (section === 'security') {
+    content = <SecuritySection user={user} onLogout={onLogout} toast={onLogoutLegacyToast} />;
+  } else if (section === 'privacy') {
+    content = <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />;
+  } else if (section === 'apps') {
+    content = <AppsSection toast={onLogoutLegacyToast} />;
+  } else if (section === 'connections') {
+    content = <ConnectionsSection toast={onLogoutLegacyToast} />;
+  } else if (section === 'language') {
+    content = <LanguageSection toast={onLogoutLegacyToast} />;
   } else if (section === 'appearance') {
     content = (
       <AppearanceSection
@@ -446,6 +468,8 @@ export default function SettingsModal({
   } else if (section === 'keybinds') {
     content = (
       <div className="settings-section">
+        <KeybindsSection />
+        <div className="settings-subhead">Shortcut reference</div>
         <div className="shortcut-list">
           {SHORTCUTS.map((s) => (
             <div className="shortcut-row" key={s.label}>
@@ -488,11 +512,7 @@ export default function SettingsModal({
   } else {
     const placeholders = {
       profiles: ['Server Profiles', 'Per-server display names, avatars and bios will show up here.'],
-      privacy: ['Privacy & Safety', 'Blocked users and friend requests are managed from the Friends view.'],
-      apps: ['Authorized Apps', 'Apps and bots you authorize will be listed here.'],
-      devices: ['Devices', 'Sessions and devices signed into your account will appear here.'],
-      connections: ['Connections', 'Connected accounts will appear here.'],
-      language: ['Language', 'The interface currently follows your browser language.'],
+      devices: ['Devices', 'Sessions and devices are listed under Account Security, where you can revoke them.'],
       advanced: ['Advanced', 'Developer tools and diagnostics for this build.'],
     };
     const [title, body] = placeholders[section] || ['', ''];

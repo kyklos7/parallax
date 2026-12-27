@@ -5441,3 +5441,169 @@ a:hover {
     overflow: visible;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* User settings: account security, privacy, connections              */
+/* ------------------------------------------------------------------ */
+
+.settings-section select,
+.settings-content .field select,
+.settings-content .sec-block select {
+  width: 100%;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-normal);
+  padding: 10px 12px;
+  font-size: 15px;
+  outline: none;
+}
+
+.sec-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 8px;
+  border-radius: 8px;
+  background: var(--lower);
+  border: 1px solid var(--border);
+}
+
+.sec-block.sec-danger {
+  border-color: rgba(218, 55, 60, 0.4);
+}
+
+.sec-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sec-row:last-child {
+  border-bottom: 0;
+}
+
+.sec-row-main {
+  flex: 1;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--text-normal);
+}
+
+.sec-row-main strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.sec-row input,
+.sec-2fa-setup input,
+.sec-block input {
+  flex: 1 1 160px;
+  min-width: 0;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-normal);
+  padding: 8px 10px;
+  font-size: 14px;
+  outline: none;
+}
+
+.sec-block .field input {
+  width: 100%;
+}
+
+.sec-2fa-grid {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.sec-2fa-grid img,
+.sec-qr img {
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px;
+}
+
+.sec-secret {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.sec-secret code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--input-bg);
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.sec-2fa-setup .gs-inline {
+  margin-top: 6px;
+}
+
+.sec-backup-codes {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--modal);
+  border: 1px solid var(--border-strong);
+}
+
+.sec-backup-codes pre {
+  margin: 8px 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--input-bg);
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-strong);
+  line-height: 1.6;
+  columns: 2;
+}
+
+.sec-qr {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sec-qr-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  font-size: 13px;
+  color: var(--text-normal);
+}
+
+.sec-kbd {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-strong);
+  color: var(--text-strong);
+  min-width: 56px;
+  text-align: center;
+}
+
+.dm-settings-icon-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}

@@ -30,10 +30,11 @@ summary and exit `1`. Runtime is ~30–60s.
 | `PLAYWRIGHT_PATH` | auto-resolved (`/home/ubuntu/.npm/_npx/*/node_modules/playwright`) | Playwright package directory |
 | `QA_HEADED=1` | headless | Show the browser window for debugging |
 
-If `QA_WEB_URL` / `QA_API_URL` are unset, the runner probes
-`parallax-api.kyklos.dev/api/health` and uses the Parallax hosts; if that host
-is not up yet during the domain transition it falls back to the legacy
-`parallax*.kyklos.dev` hosts and prints which endpoint source it chose.
+Hosts are always the canonical Parallax hosts above (or explicit env
+overrides); the runner never falls back to the retired legacy hosts. If this
+VM's system DNS returns NXDOMAIN for the new hostnames, the runner detects it
+and automatically maps them via Chromium `--host-resolver-rules` and a matching
+Node lookup table (`tests/lib/net.mjs`).
 
 ## Suites / coverage (M0)
 

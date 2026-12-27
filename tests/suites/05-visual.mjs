@@ -7,6 +7,8 @@ const VIEWPORT = { width: 1440, height: 900 };
 
 export default async function visualSuite({ world, browser, t }) {
   fs.mkdirSync(world.artifactsDir, { recursive: true });
+  const repoRoot = path.resolve(world.artifactsDir, '..', '..');
+  const relPath = (file) => path.relative(repoRoot, file);
 
   // ---- baseline screenshots (dark theme, 1440x900) -----------------------
   const login = await newPage(browser, VIEWPORT);
@@ -23,7 +25,7 @@ export default async function visualSuite({ world, browser, t }) {
     const file = path.join(world.artifactsDir, 'login.png');
     await login.page.screenshot({ path: file, animations: 'disabled' });
     const size = fs.statSync(file).size;
-    return `${file} (${size} bytes)`;
+    return `${relPath(file)} (${size} bytes)`;
   });
 
   await t.check('screenshot: register (1440x900 dark)', async () => {
@@ -35,7 +37,7 @@ export default async function visualSuite({ world, browser, t }) {
     const file = path.join(world.artifactsDir, 'register.png');
     await register.page.screenshot({ path: file, animations: 'disabled' });
     const size = fs.statSync(file).size;
-    return `${file} (${size} bytes)`;
+    return `${relPath(file)} (${size} bytes)`;
   });
 
   await t.check('screenshot: server view (1440x900 dark)', async () => {
@@ -45,7 +47,7 @@ export default async function visualSuite({ world, browser, t }) {
     const file = path.join(world.artifactsDir, 'server-view.png');
     await server.page.screenshot({ path: file, animations: 'disabled' });
     const size = fs.statSync(file).size;
-    return `${file} (${size} bytes)`;
+    return `${relPath(file)} (${size} bytes)`;
   });
 
   await t.check('server view renders at 1440x900 viewport', async () => {
@@ -164,7 +166,7 @@ export default async function visualSuite({ world, browser, t }) {
     const file = path.join(world.artifactsDir, 'layout-report.json');
     const exists = fs.existsSync(file);
     eq(exists, true, 'layout-report.json exists');
-    return `${file} (${Object.keys(report.tokens).length} tokens)`;
+    return `${relPath(file)} (${Object.keys(report.tokens).length} tokens)`;
   });
 
   await t.check('no page errors on visual pages', async () => {

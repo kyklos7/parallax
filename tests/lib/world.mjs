@@ -8,31 +8,19 @@ export const ARTIFACTS_DIR = path.join(TESTS_DIR, 'artifacts');
 
 export const DEFAULT_WEB = 'https://parallax.kyklos.dev';
 export const DEFAULT_API = 'https://parallax-api.kyklos.dev';
-// Transitional fallback while the Parallax hosts are being cut over.
-const LEGACY_WEB = 'https://parallax.kyklos.dev';
-const LEGACY_API = 'https://parallax-api.kyklos.dev';
 
 /**
- * Resolve live endpoints. QA_WEB_URL / QA_API_URL win; otherwise use the
- * canonical Parallax hosts if the API health check answers, falling back to
- * the legacy hosts during the domain transition.
+ * Resolve live endpoints. QA_WEB_URL / QA_API_URL win; otherwise the canonical
+ * Parallax hosts. There is no fallback to the retired legacy hosts.
  */
 export async function resolveEndpoints() {
   const envWeb = (process.env.QA_WEB_URL || '').replace(/\/+$/, '');
   const envApi = (process.env.QA_API_URL || '').replace(/\/+$/, '');
-  if (envWeb && envApi) return { web: envWeb, api: envApi, source: 'env' };
-
-  let newApiOk = false;
-  try {
-    const res = await fetch(`${DEFAULT_API}/api/health`, { signal: AbortSignal.timeout(5000) });
-    newApiOk = res.ok;
-  } catch {
-    newApiOk = false;
-  }
-  if (newApiOk) {
-    return { web: envWeb || DEFAULT_WEB, api: envApi || DEFAULT_API, source: 'parallax' };
-  }
-  return { web: envWeb || LEGACY_WEB, api: envApi || LEGACY_API, source: 'legacy-fallback' };
+  return {
+    web: envWeb || DEFAULT_WEB,
+    api: envApi || DEFAULT_API,
+    source: envWeb || envApi ? 'env' : 'default',
+  };
 }
 
 /**
@@ -55,6 +43,7 @@ export function createWorld(endpoints = {}) {
   return {
     web: (endpoints.web || DEFAULT_WEB).replace(/\/+$/, ''),
     api: (endpoints.api || DEFAULT_API).replace(/\/+$/, ''),
+    dnsMapped: !!endpoints.dnsMapped,
     tag,
     artifactsDir: ARTIFACTS_DIR,
     password,

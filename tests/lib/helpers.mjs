@@ -1,16 +1,18 @@
 import { assert } from './harness.mjs';
+import { httpsText } from './net.mjs';
 
 export async function api(world, pathname, { method = 'GET', token, body } = {}) {
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${world.api}${pathname}`, {
+  const res = await httpsText(`${world.api}${pathname}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    useMap: !!world.dnsMapped,
   });
-  const text = await res.text();
+  const text = res.text;
   let data = null;
   try {
     data = text ? JSON.parse(text) : null;

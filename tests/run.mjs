@@ -11,7 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadChromium } from './lib/playwright.mjs';
 import { Harness } from './lib/harness.mjs';
-import { ARTIFACTS_DIR, createWorld, resolveEndpoints } from './lib/world.mjs';
+import { ARTIFACTS_DIR, TESTS_DIR, createWorld, resolveEndpoints } from './lib/world.mjs';
+import { detectDns, hostResolverArgs } from './lib/net.mjs';
 import authSuite from './suites/01-auth.mjs';
 import guildInviteSuite from './suites/02-guild-invite.mjs';
 import realtimeSuite from './suites/03-realtime.mjs';
@@ -28,14 +29,21 @@ const SUITES = [
 
 const startedAt = Date.now();
 const endpoints = await resolveEndpoints();
-const world = createWorld(endpoints);
+const dnsInfo = await detectDns(endpoints.web, endpoints.api);
+const world = createWorld({ ...endpoints, dnsMapped: !dnsInfo.dnsOk });
 const t = new Harness();
 
-console.log(`Parallax QA E2E — web=${world.web} api=${world.api} endpoints=${endpoints.source} tag=${world.tag}`);
+console.log(
+  `Parallax QA E2E — web=${world.web} api=${world.api} endpoints=${endpoints.source} ` +
+    `dns=${dnsInfo.dnsOk ? 'system' : 'host-resolver-rules'} tag=${world.tag}`
+);
 console.log(`viewport 1440x900 · artifacts=${ARTIFACTS_DIR}`);
 
 const chromium = loadChromium();
-const browser = await chromium.launch({ headless: process.env.QA_HEADED !== '1' });
+const browser = await chromium.launch({
+  headless: process.env.QA_HEADED !== '1',
+  args: hostResolverArgs(dnsInfo),
+});
 
 try {
   for (const [name, run] of SUITES) {
@@ -71,31 +79,30 @@ if (summary.failed.length) {
 console.log(summary.counts.fail === 0 ? '\nSUMMARY: PASS' : '\nSUMMARY: FAIL');
 
 fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
-fs.writeFileSync(
-  path.join(ARTIFACTS_DIR, 'results.json'),
-  JSON.stringify(
-    {
-      generatedAt: new Date().toISOString(),
-      web: world.web,
-      api: world.api,
-      runTag: world.tag,
-      durationMs,
-      summary: {
-        total: summary.total,
-        pass: summary.counts.pass,
-        fail: summary.counts.fail,
-        skip: summary.counts.skip,
-      },
-      suites: summary.suites,
-      results: t.results,
-      artifacts: {
-        layoutReport: world.layoutReport,
-        screenshots: ['login.png', 'register.png', 'server-view.png'],
-      },
+const repoRoot = path.resolve(TESTS_DIR, '..');
+const resultsJson = JSON.stringify(
+  {
+    generatedAt: new Date().toISOString(),
+    web: world.web,
+    api: world.api,
+    runTag: world.tag,
+    durationMs,
+    summary: {
+      total: summary.total,
+      pass: summary.counts.pass,
+      fail: summary.counts.fail,
+      skip: summary.counts.skip,
     },
-    null,
-    2
-  )
-);
+    suites: summary.suites,
+    results: t.results,
+    artifacts: {
+      layoutReport: world.layoutReport,
+      screenshots: ['login.png', 'register.png', 'server-view.png'],
+    },
+  },
+  null,
+  2
+).split(`${repoRoot}${path.sep}`).join('');
+fs.writeFileSync(path.join(ARTIFACTS_DIR, 'results.json'), resultsJson);
 
 process.exitCode = summary.counts.fail > 0 ? 1 : 0;

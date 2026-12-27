@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+/**
+ * Parallax spec-driven E2E runner.
+ *
+ *   node tests/run.mjs
+ *
+ * Zero npm dependencies: resolves the host's existing Playwright install and
+ * drives Chromium against the live URLs (override with QA_WEB_URL / QA_API_URL).
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadChromium } from './lib/playwright.mjs';
+import { Harness } from './lib/harness.mjs';
+import { ARTIFACTS_DIR, createWorld, resolveEndpoints } from './lib/world.mjs';
+import authSuite from './suites/01-auth.mjs';
+import guildInviteSuite from './suites/02-guild-invite.mjs';
+import realtimeSuite from './suites/03-realtime.mjs';
+import negativeSuite from './suites/04-negative.mjs';
+import visualSuite from './suites/05-visual.mjs';
+
+const SUITES = [
+  ['01-auth', authSuite],
+  ['02-guild-invite', guildInviteSuite],
+  ['03-realtime', realtimeSuite],
+  ['04-negative', negativeSuite],
+  ['05-visual', visualSuite],
+];
+
+const startedAt = Date.now();
+const endpoints = await resolveEndpoints();
+const world = createWorld(endpoints);
+const t = new Harness();
+
+console.log(`Parallax QA E2E — web=${world.web} api=${world.api} endpoints=${endpoints.source} tag=${world.tag}`);
+console.log(`viewport 1440x900 · artifacts=${ARTIFACTS_DIR}`);
+
+const chromium = loadChromium();
+const browser = await chromium.launch({ headless: process.env.QA_HEADED !== '1' });
+
+try {
+  for (const [name, run] of SUITES) {
+    t.setSuite(name);
+    try {
+      await run({ world, browser, t });
+    } catch (err) {
+      t.fail(`${name} aborted`, err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : String(err));
+    }
+  }
+} finally {
+  await browser.close();
+}
+
+const durationMs = Date.now() - startedAt;
+const summary = t.summary();
+
+console.log('\n════════════════════════════════════════════════════════');
+for (const [suite, counts] of Object.entries(summary.suites)) {
+  console.log(
+    `${suite.padEnd(20)} pass ${String(counts.pass).padStart(2)}  fail ${String(counts.fail).padStart(2)}  skip ${String(counts.skip).padStart(2)}`
+  );
+}
+console.log('────────────────────────────────────────────────────────');
+console.log(
+  `TOTAL  ${summary.counts.pass} passed, ${summary.counts.fail} failed, ${summary.counts.skip} skipped ` +
+    `(${summary.total} checks, ${(durationMs / 1000).toFixed(1)}s)`
+);
+if (summary.failed.length) {
+  console.log('\nFAILED:');
+  for (const f of summary.failed) console.log(`  - [${f.suite}] ${f.name}: ${f.detail}`);
+}
+console.log(summary.counts.fail === 0 ? '\nSUMMARY: PASS' : '\nSUMMARY: FAIL');
+
+fs.mkdirSync(ARTIFACTS_DIR, { recursive: true });
+fs.writeFileSync(
+  path.join(ARTIFACTS_DIR, 'results.json'),
+  JSON.stringify(
+    {
+      generatedAt: new Date().toISOString(),
+      web: world.web,
+      api: world.api,
+      runTag: world.tag,
+      durationMs,
+      summary: {
+        total: summary.total,
+        pass: summary.counts.pass,
+        fail: summary.counts.fail,
+        skip: summary.counts.skip,
+      },
+      suites: summary.suites,
+      results: t.results,
+      artifacts: {
+        layoutReport: world.layoutReport,
+        screenshots: ['login.png', 'register.png', 'server-view.png'],
+      },
+    },
+    null,
+    2
+  )
+);
+
+process.exitCode = summary.counts.fail > 0 ? 1 : 0;

@@ -1,0 +1,207 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api } from '../lib/helpers.mjs';
+import {
+  jwtPayload,
+  registerUser,
+  totpCode,
+  wsAuthReject,
+} from '../lib/p2.mjs';
+
+export default async function authTotpSessionsSuite({ world, browser: _browser, t }) {
+  const u2fa = await registerUser(world, 'p3fa', 'P3 TwoFA');
+  const usess = await registerUser(world, 'p3ses', 'P3 Sessions');
+  let secret = '';
+  let backupCodes = [];
+  let totpToken = '';
+
+  await t.check('[A6] TOTP setup + enable (wrong code rejected, 10 backup codes)', async () => {
+    const initial = await api(world, '/api/users/@me/2fa', { token: u2fa.token });
+    eq(initial.status, 200, 'GET 2fa');
+    eq(initial.data.enabled, false, 'initially disabled');
+    const setup = await api(world, '/api/users/@me/2fa/setup', {
+      method: 'POST',
+      token: u2fa.token,
+      body: {},
+    });
+    eq(setup.status, 200, '2fa setup');
+    secret = setup.data.secret;
+    assert(typeof secret === 'string' && /^[A-Z2-7]{16,}$/.test(secret), `secret format: ${secret}`);
+    includes(setup.data.otpauthUrl || '', 'otpauth://totp/', 'otpauthUrl');
+
+    const wrong = await api(world, '/api/users/@me/2fa/enable', {
+      method: 'POST',
+      token: u2fa.token,
+      body: { code: '000000' },
+    });
+    eq(wrong.status, 401, 'enable with wrong code');
+
+    const enable = await api(world, '/api/users/@me/2fa/enable', {
+      method: 'POST',
+      token: u2fa.token,
+      body: { code: totpCode(secret) },
+    });
+    eq(enable.status, 200, 'enable with valid TOTP');
+    eq(enable.data.enabled, true, 'enabled flag');
+    backupCodes = enable.data.backupCodes;
+    eq(backupCodes.length, 10, 'backup code count');
+    const after = await api(world, '/api/users/@me/2fa', { token: u2fa.token });
+    eq(after.data.enabled, true, 'GET 2fa enabled');
+    eq(after.data.backupCodesRemaining, 10, 'backup codes remaining');
+    return `secret length ${secret.length}; 10 backup codes`;
+  });
+
+  await t.check('[A6] login challenge + TOTP completion (single-use challenge)', async () => {
+    const login = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: u2fa.username, password: u2fa.password },
+    });
+    eq(login.status, 200, 'password login');
+    eq(login.data.mfaRequired, true, 'mfaRequired');
+    assert(login.data.challengeId && login.data.challengeToken, 'challenge fields missing');
+    const { challengeId, challengeToken } = login.data;
+
+    const wrong = await api(world, '/api/auth/login/2fa', {
+      method: 'POST',
+      body: { challengeId, challengeToken, code: '000000' },
+    });
+    eq(wrong.status, 401, 'wrong TOTP code');
+
+    const ok = await api(world, '/api/auth/login/2fa', {
+      method: 'POST',
+      body: { challengeId, challengeToken, code: totpCode(secret) },
+    });
+    eq(ok.status, 200, 'complete 2FA login');
+    assert(ok.data.token && ok.data.user?.id === u2fa.user.id, 'token/user missing');
+    totpToken = ok.data.token;
+    const me = await api(world, '/api/users/@me', { token: totpToken });
+    eq(me.status, 200, '2FA token works');
+
+    const reuse = await api(world, '/api/auth/login/2fa', {
+      method: 'POST',
+      body: { challengeId, challengeToken, code: totpCode(secret) },
+    });
+    eq(reuse.status, 401, 'challenge reuse');
+    return 'challenge single-use enforced; login token works';
+  });
+
+  await t.check('[A6] backup codes single-use + remaining count decreases', async () => {
+    const login1 = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: u2fa.email, password: u2fa.password },
+    });
+    const ch1 = login1.data;
+    const use1 = await api(world, '/api/auth/login/2fa', {
+      method: 'POST',
+      body: {
+        challengeId: ch1.challengeId,
+        challengeToken: ch1.challengeToken,
+        backupCode: backupCodes[0],
+      },
+    });
+    eq(use1.status, 200, 'backup code login');
+    assert(use1.data.token, 'backup token missing');
+    const after1 = await api(world, '/api/users/@me/2fa', { token: use1.data.token });
+    eq(after1.data.backupCodesRemaining, 9, 'remaining after one use');
+
+    const login2 = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: u2fa.username, password: u2fa.password },
+    });
+    const ch2 = login2.data;
+    const reused = await api(world, '/api/auth/login/2fa', {
+      method: 'POST',
+      body: {
+        challengeId: ch2.challengeId,
+        challengeToken: ch2.challengeToken,
+        backupCode: backupCodes[0],
+      },
+    });
+    eq(reused.status, 401, 'reused backup code');
+    const use2 = await api(world, '/api/auth/login/2fa', {
+      method: 'POST',
+      body: {
+        challengeId: ch2.challengeId,
+        challengeToken: ch2.challengeToken,
+        backupCode: backupCodes[1],
+      },
+    });
+    eq(use2.status, 200, 'second backup code');
+    const after2 = await api(world, '/api/users/@me/2fa', { token: use2.data.token });
+    eq(after2.data.backupCodesRemaining, 8, 'remaining after two uses');
+    return 'codes[0] single-use rejected on reuse; remaining 10→9→8';
+  });
+
+  await t.check('[A6] disable 2FA with password restores direct login', async () => {
+    const disable = await api(world, '/api/users/@me/2fa/disable', {
+      method: 'POST',
+      token: totpToken,
+      body: { password: u2fa.password },
+    });
+    eq(disable.status, 200, 'disable 2fa');
+    eq(disable.data.enabled, false, 'disabled flag');
+    const status = await api(world, '/api/users/@me/2fa', { token: totpToken });
+    eq(status.data.enabled, false, 'GET 2fa disabled');
+    const login = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: u2fa.username, password: u2fa.password },
+    });
+    eq(login.status, 200, 'login after disable');
+    assert(login.data.token && !login.data.mfaRequired, 'expected direct login token');
+    return '2FA disabled; login returns token directly';
+  });
+
+  await t.check('[A3][A9] sessions list + revoke other session (REST 401 + WS rejected)', async () => {
+    const login2 = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: usess.username, password: usess.password },
+    });
+    eq(login2.status, 200, 'second session login');
+    const token2 = login2.data.token;
+    const sid2 = jwtPayload(token2)?.sid;
+    assert(sid2, 'token2 has no sid claim');
+
+    const list = await api(world, '/api/users/@me/sessions', { token: usess.token });
+    eq(list.status, 200, 'GET sessions');
+    assert(list.data.length >= 2, `session count ${list.data.length}`);
+    const current = list.data.filter((s) => s.current);
+    eq(current.length, 1, 'current session count');
+    const other = list.data.find((s) => s.id === sid2);
+    assert(other && other.current === false, 'second session missing/not marked non-current');
+
+    const revoke = await api(world, `/api/users/@me/sessions/${sid2}`, {
+      method: 'DELETE',
+      token: usess.token,
+    });
+    eq(revoke.status, 204, 'revoke second session');
+    const oldRest = await api(world, '/api/users/@me', { token: token2 });
+    eq(oldRest.status, 401, 'revoked token REST');
+    const wsRes = await wsAuthReject(world, token2);
+    assert(wsRes.rejected, `revoked token WS accepted: ${JSON.stringify(wsRes)}`);
+    assert(
+      wsRes.closeCode === 4001 || String(wsRes.error || '').includes('Authentication'),
+      `unexpected WS rejection: ${JSON.stringify(wsRes)}`
+    );
+    const still = await api(world, '/api/users/@me', { token: usess.token });
+    eq(still.status, 200, 'current session still valid');
+    return `revoked session ${sid2}: REST 401, WS close ${wsRes.closeCode}`;
+  });
+
+  await t.check('[A9] log out all other sessions keeps current', async () => {
+    const login3 = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: usess.username, password: usess.password },
+    });
+    eq(login3.status, 200, 'third session login');
+    const token3 = login3.data.token;
+    const revoke = await api(world, '/api/users/@me/sessions', {
+      method: 'DELETE',
+      token: usess.token,
+    });
+    eq(revoke.status, 204, 'revoke all other sessions');
+    const killed = await api(world, '/api/users/@me', { token: token3 });
+    eq(killed.status, 401, 'other session revoked');
+    const kept = await api(world, '/api/users/@me', { token: usess.token });
+    eq(kept.status, 200, 'current session kept');
+    return 'other session 401; current session 200';
+  });
+}

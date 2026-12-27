@@ -1,8 +1,8 @@
 import { assert } from './harness.mjs';
 import { httpsText } from './net.mjs';
 
-export async function api(world, pathname, { method = 'GET', token, body, auth } = {}) {
-  const headers = { Accept: 'application/json' };
+export async function api(world, pathname, { method = 'GET', token, body, auth, headers: extraHeaders } = {}) {
+  const headers = { Accept: 'application/json', ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (auth) headers.Authorization = auth;
   else if (token) headers.Authorization = `Bearer ${token}`;
@@ -20,7 +20,7 @@ export async function api(world, pathname, { method = 'GET', token, body, auth }
   } catch {
     data = null;
   }
-  return { status: res.status, data, text };
+  return { status: res.status, data, text, headers: res.headers };
 }
 
 export async function registerViaApi(world, user) {

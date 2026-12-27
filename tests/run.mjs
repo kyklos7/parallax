@@ -24,6 +24,11 @@ import messagingSuite from './suites/08-messaging.mjs';
 import voiceSuite from './suites/09-voice.mjs';
 import uiPhase2Suite from './suites/10-ui-phase2.mjs';
 import quirksSuite from './suites/11-quirks.mjs';
+import authTotpSessionsSuite from './suites/12-auth-2fa-sessions.mjs';
+import authQrPasskeysResetSuite from './suites/13-auth-qr-passkeys-reset.mjs';
+import messagingP3Suite from './suites/14-messaging-p3.mjs';
+import serverExtrasSuite from './suites/15-server-extras.mjs';
+import eventsRecurrenceSuite from './suites/16-events-recurrence.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -37,6 +42,11 @@ const SUITES = [
   ['09-voice', voiceSuite],
   ['10-ui-phase2', uiPhase2Suite],
   ['11-quirks', quirksSuite],
+  ['12-auth-2fa-sessions', authTotpSessionsSuite],
+  ['13-auth-qr-passkeys-reset', authQrPasskeysResetSuite],
+  ['14-messaging-p3', messagingP3Suite],
+  ['15-server-extras', serverExtrasSuite],
+  ['16-events-recurrence', eventsRecurrenceSuite],
 ];
 
 const startedAt = Date.now();

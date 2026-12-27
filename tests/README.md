@@ -19,7 +19,8 @@ node tests/run.mjs
 ```
 
 Exit code is `0` only when every non-skipped check passes; failures print a
-summary and exit `1`. Runtime is ~1–2 minutes for the full M0 + phase-1/2 suite.
+summary and exit `1`. Runtime is ~1–2 minutes for the full M0 + phase-1/2/3/4
+suite.
 
 ### Environment
 
@@ -90,10 +91,35 @@ Node lookup table (`tests/lib/net.mjs`).
     profile popout, markdown/embed XSS inert, uploaded image in message,
     mobile-layout availability (skipped: not shipped). Tags: I10, I13, I1,
     I11, K2, E5, E26, A11, I18.
-11. **11-quirks** — re-check of earlier flags: typing indicator immediately
-    after sending (expected to FAIL while the 2.5s composer throttle has no
-    trailing send) plus control after the window; self-presence on fresh loads
-    (2 runs). Tags: E23, A14, K2.
+11. **11-quirks** — plain English re-checks of earlier flags: typing
+    indicator immediately after sending and self-presence on fresh loads (2
+    runs). The typing check now passes after the frontend fix. Tags: E23, A14,
+    K2.
+12. **12-auth-2fa-sessions** — TOTP 2FA setup/enable, login challenge + TOTP
+    completion (challenge single-use), backup codes single-use + remaining
+    count, disable with password, sessions list + revoke other session (REST
+    401 + WS rejected), log out all other sessions. Tags: A3, A6, A9.
+13. **13-auth-qr-passkeys-reset** — QR login create/pending/approve/consume
+    (single-use, TTL), deny path, passkey registration/login options +
+    bogus attestation/assertion rejection, password reset
+    request/confirm/reuse (old 401/new 200), email verify request/confirm
+    single-use, rate limit 429 + Retry-After using a fresh X-Forwarded-For
+    bucket without poisoning the main IP. Tags: A2, A4, A5, A7, A8, K2.
+14. **14-messaging-p3** — slash command registry, message forward, bookmarks,
+    polls (multiselect vote/replace/retract/close + WS POLL_UPDATE,
+    single-select rejection, validation), FTS guild/channel search (sort,
+    from/in filters, hidden channel excluded), DM/guild/all search scopes +
+    outsider privacy, slowmode 429 + owner bypass, Web Push config/subscribe/
+    list/test/unsubscribe, app install/uninstall + slash-command gating.
+    Tags: E4, E14, E20, E25, E30, E31, H7, J4, J8.
+15. **15-server-extras** — boosts (one per member, duplicate 409, level/perks,
+    removal), insights shape + permission, onboarding/welcome/rules configure
+    + accept, reports create/list + validation, server theme, per-server
+    profile, badges. Tags: C10, C15, C16, C21, C22, A20, A21, J18.
+16. **16-events-recurrence** — recurring event create + up to 10 materialized
+    occurrences (count semantics, idempotent reads), RSVP copy/propagation/
+    removal to occurrences, cancel root cancels future occurrences, delete
+    root + permission checks. Tags: C20.
 
 ## Artifacts
 

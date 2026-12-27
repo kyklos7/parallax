@@ -1,0 +1,262 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api } from '../lib/helpers.mjs';
+import {
+  addMember,
+  createGuild,
+  postMessage,
+  registerUser,
+} from '../lib/p2.mjs';
+
+export default async function serverExtrasSuite({ world, browser: _browser, t }) {
+  const owner = await registerUser(world, 'exown', 'Extras Owner');
+  const member = await registerUser(world, 'exmem', 'Extras Member');
+  const member2 = await registerUser(world, 'exmem2', 'Extras Member2');
+  const guild = await createGuild(world, owner, 'Extras');
+  await addMember(world, guild, owner, member);
+  await addMember(world, guild, owner, member2);
+  const generalId = guild.generalId;
+
+  await t.check('[C21] free boosts: one per member, count/level/perks, duplicate 409', async () => {
+    const initial = await api(world, `/api/guilds/${guild.id}/boosts`, { token: owner.token });
+    eq(initial.status, 200, 'GET boosts');
+    eq(initial.data.count, 0, 'initial count');
+    eq(initial.data.level, 0, 'initial level');
+    eq(initial.data.nextLevelAt, 2, 'initial nextLevelAt');
+
+    const b1 = await api(world, `/api/guilds/${guild.id}/boosts`, {
+      method: 'POST',
+      token: owner.token,
+      body: {},
+    });
+    eq(b1.status, 201, 'owner boost');
+    eq(b1.data.count, 1, 'count after owner boost');
+    eq(b1.data.level, 0, 'level 0 at 1 boost');
+    eq(b1.data.perks.emojiLimit, 50, 'level 0 perk');
+
+    const dup = await api(world, `/api/guilds/${guild.id}/boosts`, {
+      method: 'POST',
+      token: owner.token,
+      body: {},
+    });
+    eq(dup.status, 409, 'duplicate boost');
+
+    const b2 = await api(world, `/api/guilds/${guild.id}/boosts`, {
+      method: 'POST',
+      token: member.token,
+      body: {},
+    });
+    eq(b2.status, 201, 'member boost');
+    eq(b2.data.count, 2, 'count after two boosts');
+    eq(b2.data.level, 1, 'level 1 at 2 boosts');
+    eq(b2.data.nextLevelAt, 7, 'nextLevelAt at level 1');
+    eq(b2.data.perks.emojiLimit, 100, 'level 1 perk');
+    eq(b2.data.boosts.length, 2, 'boost rows');
+    return '2 boosts → level 1 (emoji limit 100); duplicate 409';
+  });
+
+  await t.check('[C21] boost removal + permissions (non-member denied)', async () => {
+    const outsider = await registerUser(world, 'exout', 'Extras Outsider');
+    const denied = await api(world, `/api/guilds/${guild.id}/boosts`, {
+      method: 'POST',
+      token: outsider.token,
+      body: {},
+    });
+    eq(denied.status, 403, 'non-member boost');
+    const del = await api(world, `/api/guilds/${guild.id}/boosts`, {
+      method: 'DELETE',
+      token: member.token,
+    });
+    eq(del.status, 204, 'remove own boost');
+    const after = await api(world, `/api/guilds/${guild.id}/boosts`, { token: owner.token });
+    eq(after.data.count, 1, 'count after removal');
+    eq(after.data.level, 0, 'level after removal');
+    const again = await api(world, `/api/guilds/${guild.id}/boosts`, {
+      method: 'DELETE',
+      token: member.token,
+    });
+    eq(again.status, 404, 'remove missing boost');
+    return 'non-member 403; delete 204 → count 1; repeat 404';
+  });
+
+  await t.check('[C22] insights: owner shape; member lacks VIEW_GUILD_INSIGHTS', async () => {
+    const msg = await postMessage(world, owner.token, generalId, {
+      content: `qa-insights-${world.tag}`,
+    });
+    eq(msg.status, 201, 'seed message');
+    const ownerRes = await api(world, `/api/guilds/${guild.id}/insights`, { token: owner.token });
+    eq(ownerRes.status, 200, 'owner insights');
+    const ins = ownerRes.data;
+    assert(ins.memberCount >= 3, `memberCount ${ins.memberCount}`);
+    assert(ins.messagesTotal >= 1, `messagesTotal ${ins.messagesTotal}`);
+    assert(ins.messagesLast7Days >= 1, `messagesLast7Days ${ins.messagesLast7Days}`);
+    assert(ins.joinsLast7Days >= 3, `joinsLast7Days ${ins.joinsLast7Days}`);
+    assert(Array.isArray(ins.activeChannels), 'activeChannels missing');
+    assert(typeof ins.onlineCount === 'number', 'onlineCount missing');
+    assert(typeof ins.createdAt === 'number', 'createdAt missing');
+    const memberRes = await api(world, `/api/guilds/${guild.id}/insights`, { token: member.token });
+    eq(memberRes.status, 403, 'member insights');
+    includes(memberRes.data?.error || '', 'Missing Permissions', 'insights error');
+    return `members=${ins.memberCount} messages=${ins.messagesTotal} joins=${ins.joinsLast7Days}; member 403`;
+  });
+
+  await t.check('[C15][C16] onboarding/welcome/rules configure, fetch, accept', async () => {
+    const memberPatch = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+      method: 'PATCH',
+      token: member.token,
+      body: { enabled: true },
+    });
+    eq(memberPatch.status, 403, 'member onboarding patch');
+
+    const welcomeText = `qa-welcome-${world.tag}`;
+    const patch = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: {
+        enabled: true,
+        mode: 'onboarding',
+        defaultChannels: [generalId],
+        prompts: [
+          {
+            title: 'Pick a channel',
+            description: 'Where to start',
+            required: true,
+            singleSelect: true,
+            options: [{ label: 'General', channelIds: [generalId] }],
+          },
+        ],
+        welcome: { enabled: true, description: welcomeText, channels: [generalId] },
+        rules: { enabled: true, items: ['Be nice', 'No spam'] },
+      },
+    });
+    eq(patch.status, 200, 'owner onboarding patch');
+    assert(patch.data.enabled === true, 'enabled');
+    assert(patch.data.defaultChannels.some((c) => c.channelId === generalId), 'defaultChannels');
+    eq(patch.data.welcome.enabled, true, 'welcome enabled');
+    eq(patch.data.welcome.description, welcomeText, 'welcome description');
+    eq(patch.data.rules.enabled, true, 'rules enabled');
+    eq(patch.data.rules.items.length, 2, 'rules items');
+    eq(patch.data.prompts.length, 1, 'prompts');
+
+    const welcome = await api(world, `/api/guilds/${guild.id}/welcome-screen`, {
+      token: member.token,
+    });
+    eq(welcome.status, 200, 'GET welcome-screen');
+    eq(welcome.data.enabled, true, 'welcome-screen enabled');
+    eq(welcome.data.description, welcomeText, 'welcome-screen description');
+
+    const rules = await api(world, `/api/guilds/${guild.id}/rules`, { token: member.token });
+    eq(rules.status, 200, 'GET rules');
+    eq(rules.data.enabled, true, 'rules enabled');
+    eq(rules.data.items.length, 2, 'rules items');
+    eq(rules.data.accepted, false, 'initially not accepted');
+    const accept = await api(world, `/api/guilds/${guild.id}/rules/accept`, {
+      method: 'POST',
+      token: member.token,
+      body: {},
+    });
+    eq(accept.status, 200, 'accept rules');
+    eq(accept.data.accepted, true, 'accept response');
+    const rules2 = await api(world, `/api/guilds/${guild.id}/rules`, { token: member.token });
+    eq(rules2.data.accepted, true, 'accepted persisted');
+    return 'configured welcome/rules; member 403 on patch; accept persisted';
+  });
+
+  await t.check('[J18] reports create/list + validation errors', async () => {
+    const msg = await postMessage(world, owner.token, generalId, {
+      content: `qa-report-target-${world.tag}`,
+    });
+    eq(msg.status, 201, 'seed target message');
+    const report = await api(world, '/api/reports', {
+      method: 'POST',
+      token: member.token,
+      body: {
+        targetType: 'message',
+        targetId: msg.data.id,
+        reason: 'spam',
+        details: `qa-report-${world.tag}`,
+        guildId: guild.id,
+      },
+    });
+    eq(report.status, 201, 'create report');
+    const r = report.data;
+    assert(r.id && r.targetId === msg.data.id, 'report shape');
+    eq(r.targetType, 'message', 'targetType');
+    eq(r.reporterId, member.user.id, 'reporterId');
+    eq(r.reason, 'spam', 'reason');
+    eq(r.status, 'open', 'status');
+    const mine = await api(world, '/api/reports/mine', { token: member.token });
+    eq(mine.status, 200, 'GET report/mine');
+    assert(mine.data.some((x) => x.id === r.id), 'report missing from mine');
+    const badType = await api(world, '/api/reports', {
+      method: 'POST',
+      token: member.token,
+      body: { targetType: 'channel', targetId: generalId },
+    });
+    eq(badType.status, 400, 'invalid targetType');
+    const missing = await api(world, '/api/reports', {
+      method: 'POST',
+      token: member.token,
+      body: { targetType: 'message', targetId: '999999999999999999' },
+    });
+    eq(missing.status, 404, 'unknown target');
+    return `report ${r.id} created/listed; invalid 400; missing 404`;
+  });
+
+  await t.check('[C10][A20][A21] theme, per-server profile, badges', async () => {
+    const themePatch = await api(world, `/api/guilds/${guild.id}/theme`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { accent: '#aabbcc', gradient: 'linear-gradient(90deg,#111,#222)' },
+    });
+    eq(themePatch.status, 200, 'patch theme');
+    eq(themePatch.data.accent, '#AABBCC', 'normalized accent');
+    const themeDenied = await api(world, `/api/guilds/${guild.id}/theme`, {
+      method: 'PATCH',
+      token: member.token,
+      body: { accent: '#000000' },
+    });
+    eq(themeDenied.status, 403, 'member patch theme');
+    const themeGet = await api(world, `/api/guilds/${guild.id}/theme`, { token: member.token });
+    eq(themeGet.data.accent, '#AABBCC', 'theme fetch');
+
+    const bio = `qa-member-bio-${world.tag}`;
+    const prof = await api(world, `/api/guilds/${guild.id}/members/${member.user.id}/profile`, {
+      method: 'PATCH',
+      token: member.token,
+      body: { bio },
+    });
+    eq(prof.status, 200, 'self per-server profile patch');
+    eq(prof.data.bio, bio, 'profile bio');
+    const profGet = await api(world, `/api/guilds/${guild.id}/members/${member.user.id}/profile`, {
+      token: owner.token,
+    });
+    eq(profGet.data.bio, bio, 'profile fetch');
+    const profOther = await api(world, `/api/guilds/${guild.id}/members/${owner.user.id}/profile`, {
+      method: 'PATCH',
+      token: member.token,
+      body: { bio: 'hijack' },
+    });
+    eq(profOther.status, 403, 'edit other profile without MANAGE_NICKNAMES');
+
+    const catalog = await api(world, '/api/badges');
+    eq(catalog.status, 200, 'badge catalog');
+    assert(Array.isArray(catalog.data) && catalog.data.length >= 5, 'badge catalog size');
+    const grant = await api(world, '/api/users/@me/badges/early_supporter', {
+      method: 'PUT',
+      token: member.token,
+      body: {},
+    });
+    eq(grant.status, 200, 'assign badge');
+    assert(grant.data.badges.includes('early_supporter'), 'badge not in response');
+    const mine = await api(world, '/api/users/@me/badges', { token: member.token });
+    assert(mine.data.some((b) => b.id === 'early_supporter'), 'badge not listed');
+    const del = await api(world, '/api/users/@me/badges/early_supporter', {
+      method: 'DELETE',
+      token: member.token,
+    });
+    eq(del.status, 204, 'remove badge');
+    const mine2 = await api(world, '/api/users/@me/badges', { token: member.token });
+    assert(!mine2.data.some((b) => b.id === 'early_supporter'), 'badge still listed');
+    return 'theme accent normalized; profile self ok/other 403; badge assign+remove';
+  });
+}

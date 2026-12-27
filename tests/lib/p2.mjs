@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { api } from './helpers.mjs';
@@ -9,6 +10,90 @@ const require = createRequire(import.meta.url);
 const WebSocket = require(fileURLToPath(new URL('../../server/node_modules/ws', import.meta.url)));
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32Decode(input) {
+  const clean = String(input).toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const ch of clean) {
+    const idx = BASE32.indexOf(ch);
+    if (idx === -1) continue;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+/** RFC 6238 TOTP (SHA1, 6 digits, 30s step) matching the server. */
+export function totpCode(secret, forTime = Date.now()) {
+  const key = base32Decode(secret);
+  const counter = Math.floor(forTime / 1000 / 30);
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64BE(BigInt(counter));
+  const hmac = crypto.createHmac('sha1', key).update(buf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const bin =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(bin % 1000000).padStart(6, '0');
+}
+
+export function jwtPayload(token) {
+  try {
+    return JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Open a WS with a token that should be rejected; resolves with close/error evidence. */
+export async function wsAuthReject(world, token, { timeoutMs = 6000 } = {}) {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`${world.api.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(token)}`, {
+      lookup: makeLookup(!!world.dnsMapped),
+      perMessageDeflate: false,
+    });
+    const frames = [];
+    let settled = false;
+    let errorMessage = null;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        ws.terminate();
+      } catch {
+        /* ignore */
+      }
+      resolve(result);
+    };
+    const timer = setTimeout(() => done({ rejected: false, timeout: true, frames }), timeoutMs);
+    ws.on('message', (raw) => {
+      let msg;
+      try {
+        msg = JSON.parse(raw.toString());
+      } catch {
+        return;
+      }
+      frames.push(msg);
+      if (msg.type === 'ERROR') errorMessage = msg.data?.message || 'ERROR';
+      if (msg.type === 'READY') done({ rejected: false, readied: true, frames });
+    });
+    ws.on('close', (code) => done({ rejected: true, closeCode: code, error: errorMessage, frames }));
+    ws.on('error', (e) => {
+      if (errorMessage || frames.length) return;
+      done({ rejected: true, closeCode: null, error: String((e && e.message) || e), frames });
+    });
+  });
+}
 
 export const PERM = {
   KICK_MEMBERS: 2,

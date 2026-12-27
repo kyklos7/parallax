@@ -299,10 +299,8 @@ export default async function securitySuite({ world, browser: _browser, t }) {
       const outPost = await postMessage(world, outsider.token, dm.id, { content: 'intruder' });
       eq(outPost.status, 403, 'third party POST DM');
       const outOw = await api(world, `/api/channels/${dm.id}/overwrites`, { token: outsider.token });
-      assert(
-        [400, 403].includes(outOw.status),
-        `third party GET DM overwrites: expected 400/403, got ${outOw.status}`
-      );
+      eq(outOw.status, 403, 'third party GET DM overwrites');
+      includes(outOw.data?.error || '', 'Missing Access', 'overwrites error');
       const outList = await api(world, '/api/dms', { token: outsider.token });
       assert(!outList.data.some((c) => c.id === dm.id), 'third party DM list includes channel');
       await sleep(700);

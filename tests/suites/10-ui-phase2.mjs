@@ -219,7 +219,8 @@ export default async function uiPhase2Suite({ world, browser, t }) {
       if (!hasMobile) {
         return {
           skip: true,
-          detail: 'mobile layout not shipped yet (no mobile drawer/bottom-sheet components)',
+          detail:
+            'mobile layout not shipped yet — pending: drawer, bottom tabs, full-screen chat at 390x844',
         };
       }
       return 'mobile components detected';

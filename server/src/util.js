@@ -27,6 +27,12 @@ export function customStatusPublic(row) {
 
 export function publicUser(row, { presence = null } = {}) {
   if (!row) return null;
+  let activity = null;
+  try {
+    activity = row.activity ? JSON.parse(row.activity) : null;
+  } catch {
+    activity = null;
+  }
   return {
     id: row.id,
     username: row.username,
@@ -38,6 +44,7 @@ export function publicUser(row, { presence = null } = {}) {
     pronouns: row.pronouns || '',
     customStatus: customStatusPublic(row),
     presence: presence || row.presence || 'offline',
+    activity,
     createdAt: row.created_at ?? null,
     bot: !!row.is_bot,
   };

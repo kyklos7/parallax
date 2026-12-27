@@ -1,11 +1,13 @@
 import express from 'express';
-import { db, getUserRow, getFriendIds } from '../db.js';
-import { authRequired, hashPassword, signToken, verifyPassword } from '../auth.js';
+import crypto from 'node:crypto';
+import { db, getUserRow } from '../db.js';
+import { authRequired, hashPassword, hashToken, issueAuth, verifyPassword } from '../auth.js';
 import { cleanText, httpError, normalizeHexColor, publicUser, customStatusPublic, snowflake } from '../util.js';
 import { selfUser, userWithLivePresence } from '../serialize.js';
 import { uploadImage, saveUploadedFile } from '../storage.js';
 import { broadcastPresenceForUser } from '../hub.js';
-import { setStatus, VALID_STATUS, getStatus, visibleStatus } from '../presence.js';
+import { setStatus, VALID_STATUS, getStatus } from '../presence.js';
+import { verifyTotp } from '../totp.js';
 
 const router = express.Router();
 
@@ -36,12 +38,18 @@ function uniqueViolation(err) {
 router.post('/api/auth/register', (req, res) => {
   const body = req.body || {};
   const { username, email, password, displayName } = validateRegistration(body);
+  let dob = null;
+  if (body.dob !== undefined && body.dob !== null && body.dob !== '') {
+    dob = String(body.dob).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) throw httpError(400, 'dob must be YYYY-MM-DD');
+  }
+  const termsAcceptedAt = body.termsAccepted || body.terms === true ? Date.now() : null;
   const id = snowflake();
   const now = Date.now();
   try {
     db.prepare(
-      'INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(id, username, email, hashPassword(password), displayName, null, now);
+      'INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at, dob, terms_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, username, email, hashPassword(password), displayName, null, now, dob, termsAcceptedAt);
   } catch (err) {
     if (uniqueViolation(err)) {
       const msg = /username/i.test(err.message) ? 'Username is already taken' : 'Email is already registered';
@@ -49,8 +57,8 @@ router.post('/api/auth/register', (req, res) => {
     }
     throw err;
   }
-  const user = getUserRow(id);
-  res.status(201).json({ token: signToken(user), user: selfUser(user) });
+  const auth = issueAuth(getUserRow(id), req);
+  res.status(201).json({ token: auth.token, user: selfUser(auth.user) });
 });
 
 router.post('/api/auth/login', (req, res) => {
@@ -61,10 +69,51 @@ router.post('/api/auth/login', (req, res) => {
   const user = db
     .prepare('SELECT * FROM users WHERE lower(email) = ? OR lower(username) = ?')
     .get(identifier, identifier);
-  if (!user || !verifyPassword(password, user.password_hash)) {
+  if (!user || user.deleted_at || !verifyPassword(password, user.password_hash)) {
     throw httpError(401, 'Invalid credentials');
   }
-  res.json({ token: signToken(user), user: selfUser(user) });
+  if (user.disabled) throw httpError(403, 'Account disabled');
+  if (user.totp_enabled) {
+    const challengeId = snowflake();
+    const challengeToken = crypto.randomBytes(24).toString('hex');
+    const now = Date.now();
+    db.prepare(
+      'INSERT INTO login_challenges (id, user_id, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, ?, 0, ?)'
+    ).run(challengeId, user.id, hashToken(challengeToken), now + 5 * 60 * 1000, now);
+    res.json({ mfaRequired: true, challengeId, challengeToken, expiresAt: now + 5 * 60 * 1000 });
+    return;
+  }
+  const auth = issueAuth(user, req);
+  res.json({ token: auth.token, user: selfUser(auth.user) });
+});
+
+router.post('/api/auth/login/2fa', (req, res) => {
+  const body = req.body || {};
+  const challengeId = String(body.challengeId || '');
+  const challengeToken = String(body.challengeToken || '');
+  if (!challengeId || !challengeToken) throw httpError(400, 'challengeId and challengeToken are required');
+  const ch = db.prepare('SELECT * FROM login_challenges WHERE id = ?').get(challengeId);
+  if (!ch || ch.used || ch.expires_at < Date.now() || ch.token_hash !== hashToken(challengeToken)) {
+    throw httpError(401, 'Invalid or expired challenge');
+  }
+  const user = getUserRow(ch.user_id);
+  if (!user || user.disabled || user.deleted_at) throw httpError(401, 'Invalid credentials');
+  let ok = false;
+  if (typeof body.code === 'string' && verifyTotp(user.totp_secret, body.code)) ok = true;
+  if (!ok && typeof body.backupCode === 'string' && body.backupCode.trim()) {
+    const hash = hashToken(body.backupCode.trim().toUpperCase());
+    const row = db
+      .prepare('SELECT * FROM backup_codes WHERE user_id = ? AND code_hash = ? AND used = 0')
+      .get(user.id, hash);
+    if (row) {
+      db.prepare('UPDATE backup_codes SET used = 1 WHERE user_id = ? AND code_hash = ?').run(user.id, hash);
+      ok = true;
+    }
+  }
+  if (!ok) throw httpError(401, 'Invalid code');
+  db.prepare('UPDATE login_challenges SET used = 1 WHERE id = ?').run(ch.id);
+  const auth = issueAuth(user, req);
+  res.json({ token: auth.token, user: selfUser(auth.user) });
 });
 
 router.get('/api/users/@me', authRequired, (req, res) => {
@@ -129,6 +178,32 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     args.push(body.presence);
     setStatus(req.user.id, body.presence);
     presenceChanged = true;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'activity')) {
+    if (body.activity === null) {
+      sets.push('activity = NULL');
+    } else if (typeof body.activity === 'object' && body.activity.name) {
+      const a = {
+        type: Number.isInteger(Number(body.activity.type)) ? Number(body.activity.type) : 0,
+        name: String(body.activity.name).slice(0, 128),
+        details: body.activity.details ? String(body.activity.details).slice(0, 128) : null,
+        state: body.activity.state ? String(body.activity.state).slice(0, 128) : null,
+        url: typeof body.activity.url === 'string' ? body.activity.url.slice(0, 512) : null,
+        startedAt: Number(body.activity.startedAt) || Date.now(),
+      };
+      sets.push('activity = ?');
+      args.push(JSON.stringify(a));
+    } else {
+      throw httpError(400, 'activity must be an object with a name or null');
+    }
+    presenceChanged = true;
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'allowDms')) {
+    if (!['everyone', 'friends', 'server_members'].includes(body.allowDms)) {
+      throw httpError(400, 'allowDms must be everyone, friends or server_members');
+    }
+    sets.push('allow_dms = ?');
+    args.push(body.allowDms);
   }
   if (sets.length) {
     db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...args, req.user.id);

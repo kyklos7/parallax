@@ -24,7 +24,13 @@ export function selfUser(row) {
   if (!row) return null;
   const live = getStatus(row.id);
   const presence = live !== 'offline' ? visibleStatus(live) : visibleStatus(row.presence || 'offline');
-  return publicUser(row, { presence });
+  return {
+    ...publicUser(row, { presence }),
+    email: row.email,
+    emailVerified: !!row.email_verified,
+    totpEnabled: !!row.totp_enabled,
+    allowDms: row.allow_dms || 'everyone',
+  };
 }
 
 // ---------------------------------------------------------------------------

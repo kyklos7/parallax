@@ -15,6 +15,7 @@ import automodRoutes from './routes/automod.js';
 import appRoutes from './routes/apps.js';
 import webhookRoutes from './routes/webhooks.js';
 import guildmetaRoutes from './routes/guildmeta.js';
+import accountRoutes from './routes/account.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -97,6 +98,7 @@ app.use(automodRoutes);
 app.use(appRoutes);
 app.use(webhookRoutes);
 app.use(guildmetaRoutes);
+app.use(accountRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });

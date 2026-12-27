@@ -154,14 +154,20 @@ export function broadcastPresenceForUser(userId, { status = null, customStatus =
   const currentRaw = status || getStatus(userId);
   const current = visibleStatus(currentRaw);
   const cs = customStatus !== undefined ? customStatus : customStatusPublic(row);
+  let activity = null;
+  try {
+    activity = row.activity ? JSON.parse(row.activity) : null;
+  } catch {
+    activity = null;
+  }
   const seenGuilds = new Set();
   for (const guildId of userGuildIds(userId)) {
     seenGuilds.add(guildId);
-    broadcastGuild(guildId, { type: 'PRESENCE_UPDATE', data: { userId, status: current, customStatus: cs, guildId } });
+    broadcastGuild(guildId, { type: 'PRESENCE_UPDATE', data: { userId, status: current, customStatus: cs, activity, guildId } });
   }
   const friendIds = db.prepare('SELECT friend_id FROM friends WHERE user_id = ?').all(userId).map((r) => r.friend_id);
   for (const fid of friendIds) {
-    sendToUser(fid, { type: 'PRESENCE_UPDATE', data: { userId, status: current, customStatus: cs } });
+    sendToUser(fid, { type: 'PRESENCE_UPDATE', data: { userId, status: current, customStatus: cs, activity } });
   }
 }
 

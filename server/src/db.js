@@ -541,6 +541,215 @@ if (db.pragma('user_version', { simple: true }) < 7) {
   migrate();
   db.pragma('foreign_keys = ON');
 }
+
+if (db.pragma('user_version', { simple: true }) < 8) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    addColumn('users', 'totp_secret', 'totp_secret TEXT');
+    addColumn('users', 'totp_enabled', 'totp_enabled INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'email_verified', 'email_verified INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'disabled', 'disabled INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'token_version', 'token_version INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'allow_dms', "allow_dms TEXT NOT NULL DEFAULT 'everyone'");
+    addColumn('users', 'activity', 'activity TEXT');
+    addColumn('users', 'dob', 'dob TEXT');
+    addColumn('users', 'terms_accepted_at', 'terms_accepted_at INTEGER');
+    addColumn('users', 'deleted_at', 'deleted_at INTEGER');
+    addColumn('messages', 'tts', 'tts INTEGER NOT NULL DEFAULT 0');
+    addColumn('messages', 'forwarded_from', 'forwarded_from TEXT');
+    addColumn('messages', 'flags', 'flags INTEGER NOT NULL DEFAULT 0');
+    addColumn('messages', 'sticker_id', 'sticker_id TEXT');
+    addColumn('channels', 'slowmode', 'slowmode INTEGER NOT NULL DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        last_seen_at INTEGER,
+        user_agent TEXT,
+        ip TEXT,
+        revoked INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+      CREATE TABLE IF NOT EXISTS backup_codes (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, code_hash)
+      );
+      CREATE TABLE IF NOT EXISTS auth_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        token_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_auth_tokens_hash ON auth_tokens(token_hash, type);
+      CREATE TABLE IF NOT EXISTS passkeys (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        credential_id TEXT NOT NULL UNIQUE,
+        public_key TEXT NOT NULL,
+        counter INTEGER NOT NULL DEFAULT 0,
+        transports TEXT,
+        name TEXT,
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
+      CREATE TABLE IF NOT EXISTS passkey_challenges (
+        challenge TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        user_id TEXT,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS login_challenges (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS qr_login_requests (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        user_id TEXT,
+        token TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        approved_at INTEGER,
+        consumed_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS connections (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        name TEXT,
+        url TEXT,
+        username TEXT,
+        verified INTEGER NOT NULL DEFAULT 0,
+        visibility INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS authorized_apps (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        application_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        scopes TEXT NOT NULL DEFAULT '[]',
+        created_at INTEGER NOT NULL,
+        last_used_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS bookmarks (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, message_id)
+      );
+      CREATE TABLE IF NOT EXISTS polls (
+        id TEXT PRIMARY KEY,
+        message_id TEXT,
+        channel_id TEXT NOT NULL,
+        guild_id TEXT,
+        question TEXT NOT NULL,
+        answers TEXT NOT NULL,
+        multiselect INTEGER NOT NULL DEFAULT 0,
+        anonymous INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER,
+        ended_at INTEGER,
+        creator_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_polls_message ON polls(message_id);
+      CREATE TABLE IF NOT EXISTS poll_votes (
+        poll_id TEXT NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answer_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (poll_id, user_id, answer_id)
+      );
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS guild_boosts (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_guild_boosts_guild ON guild_boosts(guild_id);
+      CREATE TABLE IF NOT EXISTS guild_onboarding (
+        guild_id TEXT PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        mode TEXT NOT NULL DEFAULT 'onboarding',
+        default_channels TEXT NOT NULL DEFAULT '[]',
+        prompts TEXT NOT NULL DEFAULT '[]',
+        welcome_enabled INTEGER NOT NULL DEFAULT 0,
+        welcome_description TEXT,
+        welcome_channels TEXT NOT NULL DEFAULT '[]',
+        rules_enabled INTEGER NOT NULL DEFAULT 0,
+        rules TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS reports (
+        id TEXT PRIMARY KEY,
+        reporter_id TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        guild_id TEXT,
+        reason TEXT,
+        details TEXT,
+        status TEXT NOT NULL DEFAULT 'open',
+        created_at INTEGER NOT NULL,
+        reviewed_by TEXT,
+        reviewed_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS guild_themes (
+        guild_id TEXT PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
+        accent TEXT,
+        gradient TEXT,
+        updated_at INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS guild_member_profiles (
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        avatar TEXT,
+        banner TEXT,
+        bio TEXT,
+        PRIMARY KEY (guild_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS dm_requests (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL,
+        from_user_id TEXT NOT NULL,
+        to_user_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS user_badges (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        badge_id TEXT NOT NULL,
+        granted_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, badge_id)
+      );
+    `);
+    db.pragma('user_version = 8');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

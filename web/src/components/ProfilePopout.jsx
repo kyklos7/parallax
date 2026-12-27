@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Avatar, { colorFor } from '../Avatar.jsx';
-import { CopyIcon } from '../icons.jsx';
+import { CopyIcon, ReplyIcon } from '../icons.jsx';
 import { mediaUrl } from '../api.js';
 
-export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose, onCopyId }) {
+export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose, onCopyId, onMessage }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const user = member && member.user ? member.user : null;
@@ -93,6 +93,16 @@ export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose
           </div>
         ) : null}
         <div className="profile-actions">
+          {onMessage ? (
+            <button
+              className="btn btn-primary btn-small"
+              onClick={() => {
+                onMessage(user);
+              }}
+            >
+              <ReplyIcon size={14} /> Message
+            </button>
+          ) : null}
           <button
             className="btn btn-ghost btn-small"
             onClick={() => {

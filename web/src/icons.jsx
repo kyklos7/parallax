@@ -208,3 +208,21 @@ export const DoorIcon = ({ size = 18, ...p }) => (
     <path d="M12 2a1 1 0 0 1 1 1v9.6l2.3-2.3 1.4 1.4-4.7 4.7-4.7-4.7 1.4-1.4L11 12.6V3a1 1 0 0 1 1-1ZM5 18h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Z" fill="currentColor" />
   </Svg>
 );
+
+export const PhoneIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M6.6 3.1a1.6 1.6 0 0 1 1.7.8l1.3 2.7a1.6 1.6 0 0 1-.3 1.9L8 9.8a11.9 11.9 0 0 0 6.2 6.2l1.3-1.3a1.6 1.6 0 0 1 1.9-.3l2.7 1.3a1.6 1.6 0 0 1 .8 1.7l-.4 2.2a2 2 0 0 1-2 1.6C10.1 21 3 13.9 2.8 5.5a2 2 0 0 1 1.6-2l2.2-.4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const VideoIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h7A2.5 2.5 0 0 1 15 6.5v2l3.6-2.1A1.4 1.4 0 0 1 21 7.5v9a1.4 1.4 0 0 1-2.4 1.1L15 15.5v2A2.5 2.5 0 0 1 12.5 20h-7A2.5 2.5 0 0 1 3 17.5v-11Z" fill="currentColor" />
+  </Svg>
+);
+
+export const UserPlusIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 8c3.9 0 7 2.1 7 5v1H2v-1c0-2.9 3.1-5 7-5Zm10-8h2v3h3v2h-3v3h-2v-3h-3V9h3V6Z" fill="currentColor" />
+  </Svg>
+);

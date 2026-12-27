@@ -21,8 +21,11 @@ import {
   SmileIcon,
   PinIcon,
   PlusIcon,
+  PhoneIcon,
   StickerIcon,
   TrashIcon,
+  UserPlusIcon,
+  VideoIcon,
   VolumeIcon,
 } from './icons.jsx';
 import EmojiPicker from './components/EmojiPicker.jsx';
@@ -32,6 +35,7 @@ import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
+import UserPanel from './components/UserPanel.jsx';
 import FriendsView from './components/FriendsView.jsx';
 import NotificationsView from './components/NotificationsView.jsx';
 import {
@@ -41,22 +45,32 @@ import {
   useIsMobile,
   useVisualViewport,
 } from './mobile/MobileChrome.jsx';
-import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel } from './voice/index.js';
+import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel, VoiceStrip } from './voice/index.js';
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import { storageGet, storageRemove, storageSet } from './lib/storage.js';
 import { useLongPress } from './lib/touch.js';
+import { dmChannelName, dmOthers, dmUnreadCount, isDmChannel, presenceLabel } from './lib/dms.js';
+import DmSidebar from './components/DmSidebar.jsx';
+import GroupDmModal from './components/GroupDmModal.jsx';
+import DmSettingsModal from './components/DmSettingsModal.jsx';
 import {
   API_BASE,
   ackChannel,
   addReaction,
+  addGroupDmMember,
+  blockUser,
   createChannel,
+  createDm,
+  createGroupDm,
   createGuild,
   createInvite,
+  deleteChannel,
   deleteMessage,
   editMessage,
   fetchBlocks,
+  fetchDms,
   fetchFriends,
   fetchGuild,
   fetchGuilds,
@@ -69,8 +83,10 @@ import {
   mediaUrl,
   pinMessage,
   removeReaction,
+  removeGroupDmMember,
   sendMessage,
   unpinMessage,
+  updateChannel,
   updateProfile,
   wsUrl,
 } from './api.js';
@@ -268,6 +284,12 @@ function SidebarChannelButton({ channel, className, onSelect, onContextMenu, chi
   );
 }
 
+function ChannelUnreadBadge({ channelId, readStates, unreadLocal }) {
+  const n = dmUnreadCount(channelId, readStates, unreadLocal);
+  if (!n) return null;
+  return <span className="channel-unread-badge">{n > 99 ? '99+' : n}</span>;
+}
+
 function ChannelSidebar({
   guild,
   channels,
@@ -286,6 +308,8 @@ function ChannelSidebar({
   onUserMenu,
   onUserStatusMenu,
   onOpenAdd,
+  readStates,
+  unreadLocal,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -360,12 +384,15 @@ function ChannelSidebar({
             <SidebarChannelButton
               key={c.id}
               channel={c}
-              className={`channel-row ${active ? 'active' : ''}`}
+              className={`channel-row ${active ? 'active' : ''} ${
+                dmUnreadCount(c.id, readStates, unreadLocal) ? 'has-unread' : ''
+              }`}
               onSelect={() => onSelectChannel(c.id)}
               onContextMenu={onChannelContextMenu}
             >
               <HashIcon size={22} className="channel-icon" />
               <span className="channel-name">{c.name}</span>
+              <ChannelUnreadBadge channelId={c.id} readStates={readStates} unreadLocal={unreadLocal} />
             </SidebarChannelButton>
           );
         })}
@@ -444,40 +471,13 @@ function ChannelSidebar({
         <VoiceConnectedPanel client={voice} channel={voiceChannel} className="sidebar-voice-panel" />
       ) : null}
 
-      <div className="user-panel">
-        <button className="user-panel-main" aria-label="User menu" onClick={onUserStatusMenu}>
-          <Avatar user={user} size={32} status="online" />
-          <div className="user-panel-text">
-            <div className="user-panel-name">{user.displayName || user.username}</div>
-            <div className="user-panel-tag">
-              {user.customStatus && user.customStatus.text
-                ? `${user.customStatus.emoji ? `${user.customStatus.emoji} ` : ''}${user.customStatus.text}`
-                : `@${user.username}`}
-            </div>
-          </div>
-        </button>
-        <div className="user-panel-actions">
-          <button
-            className={`icon-btn ${voiceSnap && voiceSnap.selfMute ? 'voice-btn-active' : ''}`}
-            aria-label="Mute"
-            title={voiceSnap && voiceSnap.selfMute ? 'Unmute' : 'Mute'}
-            onClick={() => voice && voice.toggleMute && voice.toggleMute()}
-          >
-            <MicIcon size={20} muted={!!(voiceSnap && voiceSnap.selfMute)} />
-          </button>
-          <button
-            className={`icon-btn ${voiceSnap && voiceSnap.selfDeaf ? 'voice-btn-active' : ''}`}
-            aria-label="Deafen"
-            title={voiceSnap && voiceSnap.selfDeaf ? 'Undeafen' : 'Deafen'}
-            onClick={() => voice && voice.toggleDeaf && voice.toggleDeaf()}
-          >
-            <HeadphonesIcon size={20} />
-          </button>
-          <button className="icon-btn" aria-label="User settings" title="User settings" onClick={onUserMenu}>
-            <GearIcon size={20} />
-          </button>
-        </div>
-      </div>
+      <UserPanel
+        user={user}
+        voice={voice}
+        voiceSnap={voiceSnap}
+        onUserMenu={onUserMenu}
+        onUserStatusMenu={onUserStatusMenu}
+      />
     </aside>
   );
 }
@@ -803,6 +803,9 @@ function Chat({
   onToggleReaction,
   onTogglePin,
   onOpenPins,
+  onStartCall,
+  onDmSettings,
+  onAddDmMember,
 }) {
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState(null);
@@ -822,6 +825,11 @@ function Chat({
   const taRef = useRef(null);
   const atBottomRef = useRef(true);
   const lastTypingRef = useRef(0);
+  const isDm = channel.type === 1 || channel.type === 3;
+  const dmOther = isDm ? dmOthers(channel, user)[0] : null;
+  const dmName = isDm ? dmChannelName(channel, user) : channel.name;
+  const dmStatus = dmOther ? dmOther.presence || 'offline' : null;
+  const composerPlaceholder = isDm ? `Message @${dmName}` : `Message #${channel.name}`;
 
   const ctx = useMemo(() => {
     const usersById = {};
@@ -852,8 +860,10 @@ function Chat({
   }, [messages, typingUsers.length]);
 
   useEffect(() => {
-    document.title = `#${channel.name} · ${guild.name} | Parallax`;
-  }, [channel.name, guild.name]);
+    document.title = isDm
+      ? `${dmName} | Parallax`
+      : `#${channel.name} · ${(guild && guild.name) || ''} | Parallax`;
+  }, [channel.name, guild, isDm, dmName]);
 
   useEffect(() => {
     setDraft('');
@@ -1079,7 +1089,12 @@ function Chat({
       {
         label: 'Copy Message Link',
         icon: <LinkIcon size={16} />,
-        onClick: () => copyText(`${window.location.origin}/channels/${guild.id}/${channel.id}/${m.id}`),
+        onClick: () =>
+          copyText(
+            isDm
+              ? `${window.location.origin}/channels/@me/${channel.id}/${m.id}`
+              : `${window.location.origin}/channels/${guild.id}/${channel.id}/${m.id}`
+          ),
       },
       { label: 'Copy Message ID', icon: <CopyIcon size={16} />, onClick: () => copyText(m.id) },
     ];
@@ -1143,31 +1158,98 @@ function Chat({
 
   return (
     <>
-      <header className="chat-header">
-        <HashIcon size={24} className="chat-header-hash" />
-        <h2 className="chat-header-name">{channel.name}</h2>
-        {channel.topic ? (
+      <header className={`chat-header ${isDm ? 'dm-chat-header' : ''}`}>
+        {isDm ? (
           <>
-            <span className="chat-header-divider" />
-            <span className="chat-header-topic">{channel.topic}</span>
+            <Avatar
+              user={
+                channel.type === 3
+                  ? { id: channel.id, displayName: dmName }
+                  : { ...(dmOther || {}), displayName: dmName }
+              }
+              size={28}
+              status={channel.type === 1 ? dmStatus : null}
+            />
+            <h2 className="chat-header-name">{dmName}</h2>
+            <span className="dm-header-status">
+              {channel.type === 3
+                ? `${(channel.recipients || []).length} members`
+                : presenceLabel(dmStatus, dmOther)}
+            </span>
           </>
-        ) : null}
+        ) : (
+          <>
+            <HashIcon size={24} className="chat-header-hash" />
+            <h2 className="chat-header-name">{channel.name}</h2>
+            {channel.topic ? (
+              <>
+                <span className="chat-header-divider" />
+                <span className="chat-header-topic">{channel.topic}</span>
+              </>
+            ) : null}
+          </>
+        )}
         <div className="chat-header-actions">
-          <button className="icon-btn" aria-label="Invite People" title="Invite People" onClick={onInvite}>
-            <LinkIcon size={22} />
-          </button>
-          <button className="icon-btn" aria-label="Threads" title="Threads (coming soon)">
-            <GiftIcon size={22} />
-          </button>
-          <button className="icon-btn" aria-label="Notification settings" title="Notification settings (coming soon)">
-            <BellIcon size={22} />
-          </button>
-          <button className="icon-btn" aria-label="Pinned messages" title="Pinned messages" onClick={onOpenPins}>
-            <PinIcon size={22} />
-          </button>
-          <button className="icon-btn" aria-label="Show member list" title="Show Member List" onClick={onToggleMembers}>
-            <MembersIcon size={22} />
-          </button>
+          {isDm ? (
+            <>
+              <button
+                className="icon-btn"
+                aria-label="Start Voice Call"
+                title="Start Voice Call"
+                onClick={() => onStartCall && onStartCall(channel, { video: false })}
+              >
+                <PhoneIcon size={21} />
+              </button>
+              <button
+                className="icon-btn"
+                aria-label="Start Video Call"
+                title="Start Video Call"
+                onClick={() => onStartCall && onStartCall(channel, { video: true })}
+              >
+                <VideoIcon size={21} />
+              </button>
+              {channel.type === 3 ? (
+                <>
+                  {channel.ownerId === user.id ? (
+                    <button
+                      className="icon-btn"
+                      aria-label="Add member to group"
+                      title="Add Member"
+                      onClick={() => onAddDmMember && onAddDmMember(channel)}
+                    >
+                      <UserPlusIcon size={21} />
+                    </button>
+                  ) : null}
+                  <button
+                    className="icon-btn"
+                    aria-label="Group DM settings"
+                    title="Group DM Settings"
+                    onClick={() => onDmSettings && onDmSettings(channel)}
+                  >
+                    <GearIcon size={21} />
+                  </button>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <button className="icon-btn" aria-label="Invite People" title="Invite People" onClick={onInvite}>
+                <LinkIcon size={22} />
+              </button>
+              <button className="icon-btn" aria-label="Threads" title="Threads (coming soon)">
+                <GiftIcon size={22} />
+              </button>
+              <button className="icon-btn" aria-label="Notification settings" title="Notification settings (coming soon)">
+                <BellIcon size={22} />
+              </button>
+              <button className="icon-btn" aria-label="Pinned messages" title="Pinned messages" onClick={onOpenPins}>
+                <PinIcon size={22} />
+              </button>
+              <button className="icon-btn" aria-label="Show member list" title="Show Member List" onClick={onToggleMembers}>
+                <MembersIcon size={22} />
+              </button>
+            </>
+          )}
         </div>
       </header>
 
@@ -1183,16 +1265,38 @@ function Chat({
           {loading ? (
             <div className="messages-loading">Loading messages…</div>
           ) : messages.length === 0 ? (
-            <div className="channel-welcome">
-              <div className="welcome-icon">
-                <ParallaxMark size={64} />
+            isDm ? (
+              <div className="channel-welcome dm-welcome">
+                <div className="welcome-icon">
+                  {channel.type === 3 ? (
+                    <ParallaxMark size={64} />
+                  ) : (
+                    <Avatar
+                      user={{ ...(dmOther || {}), displayName: dmName }}
+                      size={80}
+                      status={dmStatus}
+                    />
+                  )}
+                </div>
+                <h3>{dmName}</h3>
+                <p>
+                  {channel.type === 3
+                    ? `This is the start of ${dmName}. Say hi to everyone!`
+                    : `This is the beginning of your direct message history with ${dmName}.`}
+                </p>
               </div>
-              <h3>Welcome to #{channel.name}!</h3>
-              <p>
-                No messages yet — say something.
-                {channel.topic ? ` ${channel.topic}` : ''}
-              </p>
-            </div>
+            ) : (
+              <div className="channel-welcome">
+                <div className="welcome-icon">
+                  <ParallaxMark size={64} />
+                </div>
+                <h3>Welcome to #{channel.name}!</h3>
+                <p>
+                  No messages yet — say something.
+                  {channel.topic ? ` ${channel.topic}` : ''}
+                </p>
+              </div>
+            )
           ) : (
             rendered
           )}
@@ -1299,8 +1403,8 @@ function Chat({
             value={draft}
             onChange={onDraftChange}
             onKeyDown={onKeyDown}
-            placeholder={`Message #${channel.name}`}
-            aria-label={`Message #${channel.name}`}
+            placeholder={composerPlaceholder}
+            aria-label={composerPlaceholder}
             maxLength={2000}
           />
           <div className="composer-right">
@@ -1733,6 +1837,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [readStates, setReadStates] = useState({});
   const [unreadLocal, setUnreadLocal] = useState({});
   const [inboxMentions, setInboxMentions] = useState(0);
+  const [dms, setDms] = useState([]);
+  const [dmsLoaded, setDmsLoaded] = useState(false);
+  const [dmModal, setDmModal] = useState(null);
   const isMobile = useIsMobile();
   const keyboardOpen = useVisualViewport(isMobile);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1740,6 +1847,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [mobileTab, setMobileTab] = useState(view === 'friends' ? 'friends' : 'messages');
   const jumpTriedRef = useRef(null);
   const lastChannelPathRef = useRef(null);
+  const conversationId = dmId || channelId;
 
   const wsRef = useRef(null);
   const handlersRef = useRef(null);
@@ -1752,7 +1860,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   guildsRef.current = guilds;
   guildDetailRef.current = guildDetail;
   guildRef.current = guildId;
-  channelRef.current = channelId;
+  channelRef.current = conversationId;
 
   const voice = useMemo(
     () =>
@@ -1825,6 +1933,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       cancelled = true;
     };
   }, [friendsNonce]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchDms()
+      .then((list) => {
+        if (cancelled) return;
+        setDms(Array.isArray(list) ? list : []);
+        setDmsLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setDmsLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1978,15 +2102,23 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const activeGuild = guilds.find((g) => g.id === guildId) || null;
   const channels = activeGuild?.channels || [];
   const activeChannel = channels.find((c) => c.id === channelId) || null;
+  const activeDm = dmId ? dms.find((c) => c.id === dmId) || null : null;
 
   // Landing on "/" while logged in with servers: open the first channel.
   useEffect(() => {
-    if (!booted || guildId || view === 'friends') return;
+    if (!booted || guildId || view === 'friends' || view === 'dm' || dmId) return;
     const first = guilds[0];
     if (!first) return;
     const ch = first.channels && first.channels[0];
     navigate(ch ? `/channels/${first.id}/${ch.id}` : `/channels/${first.id}`, { replace: true });
-  }, [booted, guildId, guilds, navigate, view]);
+  }, [booted, guildId, guilds, navigate, view, dmId]);
+
+  // A DM URL that no longer points at one of our conversations falls back to Friends.
+  useEffect(() => {
+    if (view !== 'dm' || !dmId || !dmsLoaded) return;
+    if (dms.some((c) => c.id === dmId)) return;
+    navigate('/friends', { replace: true });
+  }, [view, dmId, dmsLoaded, dms, navigate]);
 
   // Keep the URL pointed at a valid channel.
   useEffect(() => {
@@ -2002,7 +2134,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
   // Load messages for the active channel.
   useEffect(() => {
-    if (!channelId) {
+    if (!conversationId) {
       setMessages([]);
       return;
     }
@@ -2010,8 +2142,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setMessages([]);
     setMessagesLoading(true);
     setNewDividerId(null);
-    const previousRead = storageGet(`lastread:${channelId}`);
-    fetchMessages(channelId, { limit: 50 })
+    const previousRead = storageGet(`lastread:${conversationId}`);
+    fetchMessages(conversationId, { limit: 50 })
       .then((rows) => {
         if (cancelled) return;
         const chrono = [...rows].reverse();
@@ -2024,18 +2156,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         setNewDividerId(divider);
         if (chrono.length) {
           const lastId = chrono[chrono.length - 1].id;
-          storageSet(`lastread:${channelId}`, lastId);
-          ackChannel(channelId, lastId)
+          storageSet(`lastread:${conversationId}`, lastId);
+          ackChannel(conversationId, lastId)
             .then((state) => {
               if (!cancelled && state) {
-                setReadStates((prev) => ({ ...prev, [channelId]: state }));
+                setReadStates((prev) => ({ ...prev, [conversationId]: state }));
               }
             })
             .catch(() => {});
           setUnreadLocal((prev) => {
-            if (!prev[channelId]) return prev;
+            if (!prev[conversationId]) return prev;
             const next = { ...prev };
-            delete next[channelId];
+            delete next[conversationId];
             return next;
           });
         }
@@ -2050,25 +2182,25 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return () => {
       cancelled = true;
     };
-  }, [channelId, showToast]);
+  }, [conversationId, showToast]);
 
   // Deep link to a message that is not in the latest page: fetch around it.
   useEffect(() => {
-    if (!messageId || !channelId || messagesLoading) return;
+    if (!messageId || !conversationId || messagesLoading) return;
     if (messages.some((m) => m.id === messageId)) {
       jumpTriedRef.current = null;
       return;
     }
     if (jumpTriedRef.current === messageId) return;
     jumpTriedRef.current = messageId;
-    fetchMessages(channelId, { limit: 50, around: messageId })
+    fetchMessages(conversationId, { limit: 50, around: messageId })
       .then((rows) => {
         if (Array.isArray(rows) && rows.length) setMessages([...rows].reverse());
       })
       .catch(() => {
         /* older backends without around: ignore */
       });
-  }, [messageId, channelId, messages, messagesLoading]);
+  }, [messageId, conversationId, messages, messagesLoading]);
 
   // Prune stale typing entries.
   useEffect(() => {
@@ -2117,6 +2249,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           });
           setReadStates(map);
         }
+        if (Array.isArray(data?.dms)) {
+          setDms(data.dms);
+          setDmsLoaded(true);
+        }
         const ids = new Set(data?.onlineUserIds || []);
         setGuildDetail((prev) =>
           prev
@@ -2139,6 +2275,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'MESSAGE_CREATE': {
         if (!data) break;
+        setDms((prev) => {
+          const idx = prev.findIndex((c) => c.id === data.channelId);
+          if (idx <= 0) return prev;
+          const item = prev[idx];
+          return [item, ...prev.slice(0, idx), ...prev.slice(idx + 1)];
+        });
         if (data.channelId !== channelRef.current) {
           if (data.author && data.author.id !== user.id) {
             setUnreadLocal((prev) => ({
@@ -2186,6 +2328,34 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           delete next[data.channelId];
           return next;
         });
+        break;
+      }
+      case 'DM_CHANNEL_CREATE': {
+        if (!data) break;
+        setDms((prev) =>
+          prev.some((c) => c.id === data.id)
+            ? prev.map((c) => (c.id === data.id ? { ...c, ...data } : c))
+            : [data, ...prev]
+        );
+        break;
+      }
+      case 'CHANNEL_UPDATE': {
+        if (!data) break;
+        if (!data.guildId) {
+          setDms((prev) => prev.map((c) => (c.id === data.id ? { ...c, ...data } : c)));
+        }
+        break;
+      }
+      case 'CHANNEL_DELETE': {
+        if (!data) break;
+        const deletedId = data.channelId || data.id;
+        if (!data.guildId && deletedId) {
+          setDms((prev) => prev.filter((c) => c.id !== deletedId));
+          if (channelRef.current === deletedId) {
+            setDmModal(null);
+            navigate('/friends', { replace: true });
+          }
+        }
         break;
       }
       case 'FRIEND_REQUEST':
@@ -2242,6 +2412,24 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               : f
           ),
         }));
+        setDms((prev) =>
+          prev.map((c) => {
+            if (!Array.isArray(c.recipients)) return c;
+            if (!c.recipients.some((u) => u.id === data.userId)) return c;
+            return {
+              ...c,
+              recipients: c.recipients.map((u) =>
+                u.id === data.userId
+                  ? {
+                      ...u,
+                      presence: data.status,
+                      customStatus: data.customStatus !== undefined ? data.customStatus : u.customStatus,
+                    }
+                  : u
+              ),
+            };
+          })
+        );
         setGuildDetail((prev) =>
           prev
             ? {
@@ -2555,6 +2743,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           icon: <MembersIcon size={16} />,
           onClick: () => setProfilePopout({ member, x: Math.max(20, e.clientX - 140), y: e.clientY }),
         },
+        ...(member.user.id !== user.id
+          ? [
+              {
+                label: 'Message',
+                icon: <ReplyIcon size={16} />,
+                onClick: () => openDmWithUser(member.user),
+              },
+            ]
+          : []),
+        { divider: true },
         {
           label: 'Copy User ID',
           icon: <CopyIcon size={16} />,
@@ -2565,6 +2763,24 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           icon: <CopyIcon size={16} />,
           onClick: () => copyToClipboard(member.user.username),
         },
+        ...(member.user.id !== user.id
+          ? [
+              { divider: true },
+              {
+                label: 'Block User',
+                icon: <CloseIcon size={16} />,
+                danger: true,
+                onClick: () => {
+                  blockUser(member.user.id)
+                    .then(() => {
+                      setFriendsNonce((n) => n + 1);
+                      showToast(`Blocked ${member.user.displayName || member.user.username}`, 'success');
+                    })
+                    .catch((err) => showToast(err.message || 'Could not block that user'));
+                },
+              },
+            ]
+          : []),
       ],
     });
   }
@@ -2713,14 +2929,138 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     navigate(ch ? `/channels/${g.id}/${ch.id}` : `/channels/${g.id}`);
   }
 
+  async function refreshDms() {
+    try {
+      const list = await fetchDms();
+      const arr = Array.isArray(list) ? list : [];
+      setDms(arr);
+      setDmsLoaded(true);
+      return arr;
+    } catch {
+      return null;
+    }
+  }
+
+  async function openDmWithUser(targetUser) {
+    if (!targetUser || targetUser.id === user.id) return;
+    try {
+      const channel = await createDm(targetUser.id);
+      setDms((prev) => [channel, ...prev.filter((c) => c.id !== channel.id)]);
+      setMobileTab('messages');
+      setDrawerOpen(false);
+      setMobileMembersOpen(false);
+      navigate(`/channels/@me/${channel.id}`);
+    } catch (err) {
+      showToast(err.message || 'Could not open that conversation');
+    }
+  }
+
+  async function handleStartDmCall(channel, { video = false } = {}) {
+    const snap = voiceRef.current?.getSnapshot?.();
+    if (snap && snap.joined && snap.channelId === channel.id) {
+      try {
+        voiceRef.current?.leave?.();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    try {
+      await voiceRef.current?.join?.(null, channel.id);
+      if (video) {
+        try {
+          await voiceRef.current?.setVideo?.(true);
+        } catch {
+          /* camera optional */
+        }
+      }
+    } catch (err) {
+      showToast(err?.message || 'Could not start the call');
+    }
+  }
+
+  function markChannelRead(cid) {
+    ackChannel(cid)
+      .then((state) => {
+        if (state) setReadStates((prev) => ({ ...prev, [cid]: state }));
+        setUnreadLocal((prev) => {
+          if (!prev[cid]) return prev;
+          const next = { ...prev };
+          delete next[cid];
+          return next;
+        });
+      })
+      .catch(() => {});
+  }
+
+  function openDmContextMenu(channel, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const other = dmOthers(channel, user)[0];
+    const items = [];
+    if (channel.type === 3) {
+      items.push({
+        label: 'Group DM Settings',
+        icon: <GearIcon size={16} />,
+        onClick: () => setDmModal({ type: 'dmSettings', channelId: channel.id }),
+      });
+    } else if (other) {
+      items.push({
+        label: 'Message',
+        icon: <ReplyIcon size={16} />,
+        onClick: () => navigate(`/channels/@me/${channel.id}`),
+      });
+      items.push({
+        label: 'View Profile',
+        icon: <MembersIcon size={16} />,
+        onClick: () => {
+          navigate(`/channels/@me/${channel.id}`);
+        },
+      });
+    }
+    items.push({
+      label: 'Mark as Read',
+      icon: <CheckIcon size={16} />,
+      onClick: () => markChannelRead(channel.id),
+    });
+    items.push({ divider: true });
+    items.push({
+      label: 'Copy Channel ID',
+      icon: <CopyIcon size={16} />,
+      onClick: () => copyToClipboard(channel.id),
+    });
+    if (other) {
+      items.push({
+        label: 'Copy User ID',
+        icon: <CopyIcon size={16} />,
+        onClick: () => copyToClipboard(other.id),
+      });
+    }
+    setContextMenu({ x: e.clientX, y: e.clientY, header: dmChannelName(channel, user), items });
+  }
+
+  function handleDmCreated(channel) {
+    setDms((prev) => [channel, ...prev.filter((c) => c.id !== channel.id)]);
+    setDmModal(null);
+    setMobileTab('messages');
+    setDrawerOpen(false);
+    navigate(`/channels/@me/${channel.id}`);
+  }
+
+  function handleDmLeft(channelIdToRemove) {
+    setDms((prev) => prev.filter((c) => c.id !== channelIdToRemove));
+    setDmModal(null);
+    navigate('/friends', { replace: true });
+  }
+
   function gotoModal(target) {
     setModal(target);
   }
 
   const typingUsers = useMemo(() => {
-    if (!channelId) return [];
-    return Object.values(typing[channelId] || {});
-  }, [typing, channelId]);
+    if (!conversationId) return [];
+    return Object.values(typing[conversationId] || {});
+  }, [typing, conversationId]);
 
   const usersById = useMemo(() => {
     const map = {};
@@ -2742,6 +3082,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
     return { id: voiceSnap.channelId, name: 'Voice', type: 2 };
   }, [voiceSnap?.channelId, guilds, guildDetail]);
+
+  const dmUsersById = useMemo(() => {
+    const map = {};
+    (activeDm?.recipients || []).forEach((u) => {
+      if (u && u.id) map[u.id] = u;
+    });
+    map[user.id] = map[user.id] || user;
+    return map;
+  }, [activeDm, user]);
 
   useEffect(() => {
     if (guildId && channelId) lastChannelPathRef.current = `/channels/${guildId}/${channelId}`;
@@ -2802,6 +3151,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }
 
   const showFriends = view === 'friends';
+  const showDmSidebar = showFriends || !!dmId;
+  const dmOther = activeDm ? dmOthers(activeDm, user)[0] : null;
+  const dmStatus = dmOther ? dmOther.presence || 'offline' : null;
+  const activeDmName = activeDm ? dmChannelName(activeDm, user) : null;
+  const dmSettingsChannel =
+    dmModal && dmModal.type === 'dmSettings'
+      ? dms.find((c) => c.id === dmModal.channelId) || null
+      : null;
   const mobileOverlayTab = isMobile && (mobileTab === 'notifications' || mobileTab === 'you');
 
   const memberListHandlers = {
@@ -2825,14 +3182,24 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ? 'Notifications'
         : activeMobileTab === 'you'
           ? 'You'
-          : activeGuild
-            ? activeChannel
-              ? `${activeChannel.type === 0 ? '#' : ''}${activeChannel.name}`
-              : activeGuild.name
-            : 'Parallax';
+          : activeDm
+            ? activeDmName
+            : activeGuild
+              ? activeChannel
+                ? `${activeChannel.type === 0 ? '#' : ''}${activeChannel.name}`
+                : activeGuild.name
+              : 'Parallax';
 
   const topbarSubtitle =
-    activeMobileTab === 'messages' && activeGuild && activeChannel ? activeGuild.name : null;
+    activeMobileTab === 'messages'
+      ? activeDm
+        ? activeDm.type === 3
+          ? `${(activeDm.recipients || []).length} members`
+          : presenceLabel(dmStatus, dmOther)
+        : activeGuild && activeChannel
+          ? activeGuild.name
+          : null
+      : null;
 
   return (
     <div
@@ -2848,7 +3215,30 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onBack={activeMobileTab === 'notifications' || activeMobileTab === 'you' ? goBackToMessages : undefined}
           showMenu={activeMobileTab === 'messages' || activeMobileTab === 'friends'}
           right={
-            activeMobileTab === 'messages' && activeGuild && activeChannel && activeChannel.type === 0 ? (
+            activeMobileTab === 'messages' && activeDm ? (
+              <>
+                <button
+                  type="button"
+                  className="mobile-topbar-btn"
+                  aria-label="Start Voice Call"
+                  title="Start Voice Call"
+                  onClick={() => handleStartDmCall(activeDm, { video: false })}
+                >
+                  <PhoneIcon size={21} />
+                </button>
+                {activeDm.type === 3 ? (
+                  <button
+                    type="button"
+                    className="mobile-topbar-btn"
+                    aria-label="Group DM settings"
+                    title="Group DM Settings"
+                    onClick={() => setDmModal({ type: 'dmSettings', channelId: activeDm.id })}
+                  >
+                    <GearIcon size={21} />
+                  </button>
+                ) : null}
+              </>
+            ) : activeMobileTab === 'messages' && activeGuild && activeChannel && activeChannel.type === 0 ? (
               <>
                 <button
                   type="button"
@@ -2883,15 +3273,31 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onAdd={() => setModal('add')}
               onGuildContextMenu={openGuildContextMenu}
             />
-            {showFriends ? (
-              <aside className="sidebar dm-sidebar">
-                <div className="sidebar-header dm-sidebar-head">
-                  <span className="sidebar-guild-name">Direct Messages</span>
-                </div>
-                <div className="dm-sidebar-placeholder">
-                  <p>Friends and DMs live here.</p>
-                </div>
-              </aside>
+            {showDmSidebar ? (
+              <DmSidebar
+                dms={dms}
+                user={user}
+                activeDmId={dmId}
+                friendsActive={showFriends}
+                friendsData={friendsData}
+                readStates={readStates}
+                unreadLocal={unreadLocal}
+                onSelectDm={(id) => {
+                  setDrawerOpen(false);
+                  setMobileTab('messages');
+                  navigate(`/channels/@me/${id}`);
+                }}
+                onOpenFriends={() => {
+                  setDrawerOpen(false);
+                  navigate('/friends');
+                }}
+                onNewGroup={() => setDmModal({ type: 'createGroup' })}
+                onDmContextMenu={openDmContextMenu}
+                voice={voice}
+                voiceSnap={voiceSnap}
+                onUserMenu={() => setSettingsOpen(true)}
+                onUserStatusMenu={openUserStatusMenu}
+              />
             ) : activeGuild ? (
               <ChannelSidebar
                 guild={activeGuild}
@@ -2920,6 +3326,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onUserMenu={() => setSettingsOpen(true)}
                 onUserStatusMenu={openUserStatusMenu}
                 onOpenAdd={() => setModal('add')}
+                readStates={readStates}
+                unreadLocal={unreadLocal}
               />
             ) : null}
           </div>
@@ -2952,9 +3360,64 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             blocks={blocks}
             loading={friendsLoading}
             initialTab={friendsTab}
+            onOpenDm={openDmWithUser}
             onRefresh={() => setFriendsNonce((n) => n + 1)}
             onToast={showToast}
           />
+        ) : activeDm ? (
+          <main className="chat dm-chat">
+            {voiceSnap.joined && voiceSnap.channelId === activeDm.id ? (
+              <div className="dm-voice-strip-wrap">
+                <VoiceStrip
+                  client={voice}
+                  currentUser={user}
+                  users={dmUsersById}
+                  channel={activeDm}
+                  guildId={null}
+                  channelId={activeDm.id}
+                  voiceStates={voiceSnap.states}
+                  onDisconnect={() => {
+                    try {
+                      voice.leave?.();
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                />
+              </div>
+            ) : null}
+            <Chat
+              guild={{ id: null, name: activeDmName, ownerId: null }}
+              channel={activeDm}
+              channels={dms}
+              members={(activeDm.recipients || []).map((u) => ({
+                user: u,
+                status: u.presence || 'offline',
+              }))}
+              roles={[]}
+              messages={messages}
+              loading={messagesLoading}
+              user={user}
+              typingUsers={typingUsers}
+              display={messageDisplay}
+              newDividerId={newDividerId}
+              jumpMessageId={messageId}
+              onSend={handleSend}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+              onTyping={onTyping}
+              onToggleReaction={handleToggleReaction}
+              onTogglePin={handleTogglePin}
+              onOpenPins={openPins}
+              onStartCall={handleStartDmCall}
+              onDmSettings={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
+              onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
+            />
+          </main>
+        ) : dmId ? (
+          <div className="chat-empty">
+            <h3>Loading conversation…</h3>
+          </div>
         ) : activeGuild ? (
           <>
             <main className="chat">
@@ -3093,6 +3556,27 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {modal === 'invite' && invite ? <InviteModal invite={invite} guild={activeGuild || { name: 'your server' }} onClose={() => setModal(null)} /> : null}
       {modal === 'user' ? <UserModal user={user} onClose={() => setModal(null)} onLogout={onLogout} /> : null}
 
+      {dmModal && dmModal.type === 'createGroup' ? (
+        <GroupDmModal
+          friendsData={friendsData}
+          user={user}
+          onClose={() => setDmModal(null)}
+          onCreated={handleDmCreated}
+          onToast={showToast}
+        />
+      ) : null}
+      {dmModal && dmModal.type === 'dmSettings' && dmSettingsChannel ? (
+        <DmSettingsModal
+          channel={dmSettingsChannel}
+          friendsData={friendsData}
+          user={user}
+          onClose={() => setDmModal(null)}
+          onRefreshDms={refreshDms}
+          onLeft={handleDmLeft}
+          onToast={showToast}
+        />
+      ) : null}
+
       {pinsModal ? (
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPinsModal(null)}>
           <div className="modal pins-modal" role="dialog" aria-modal="true" aria-label="Pinned messages">
@@ -3156,6 +3640,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           y={profilePopout.y}
           onClose={() => setProfilePopout(null)}
           onCopyId={copyToClipboard}
+          onMessage={
+            profilePopout.member && profilePopout.member.user.id !== user.id
+              ? (u) => {
+                  setProfilePopout(null);
+                  openDmWithUser(u);
+                }
+              : null
+          }
         />
       ) : null}
       {contextMenu ? (

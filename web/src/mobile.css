@@ -1127,3 +1127,343 @@
     height: 60px;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* DMs, group DMs and group pickers                                    */
+/* ------------------------------------------------------------------ */
+
+.channel-row .channel-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dm-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 0 16px;
+  width: 100%;
+}
+.dm-new-group {
+  color: var(--muted-2);
+}
+.dm-nav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 4px 8px;
+  padding: 0 8px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  flex: 0 0 auto;
+}
+.dm-nav-row:hover {
+  background: var(--hover);
+  color: var(--text-normal);
+}
+.dm-nav-row.active {
+  background: var(--active);
+  color: var(--text-strong);
+}
+.dm-pending-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  text-align: center;
+}
+.dm-list-head {
+  padding: 12px 16px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
+}
+.dm-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+}
+.dm-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 42px;
+  padding: 0 8px;
+  margin: 2px 0;
+  border-radius: 4px;
+  color: var(--muted);
+  text-align: left;
+}
+.dm-row:hover {
+  background: var(--hover);
+  color: var(--text-normal);
+}
+.dm-row.active {
+  background: var(--active);
+  color: var(--text-strong);
+}
+.dm-row.has-unread .dm-row-name {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.dm-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+.dm-row-name {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-row-sub {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-unread-badge,
+.channel-unread-badge {
+  margin-left: auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  text-align: center;
+  flex: 0 0 auto;
+}
+.dm-empty {
+  padding: 12px 8px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.dm-empty p {
+  margin: 0;
+}
+.dm-header-status {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-chat-header > .avatar-wrap {
+  flex: 0 0 auto;
+}
+.dm-voice-strip-wrap {
+  flex: 0 0 auto;
+  padding: 8px 12px 0;
+  background: var(--lowest);
+  border-bottom: 1px solid var(--border);
+}
+.dm-welcome .welcome-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.group-pick-search {
+  max-width: none;
+  margin-bottom: 8px;
+  height: 36px;
+}
+.group-pick-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.group-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  text-align: left;
+  min-height: 46px;
+}
+.group-pick-row:hover {
+  background: var(--hover);
+}
+.group-pick-row.selected {
+  background: rgba(88, 101, 242, 0.18);
+}
+.group-pick-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.group-pick-name {
+  font-size: 14px;
+  color: var(--text-strong);
+}
+.group-pick-handle {
+  font-size: 12px;
+  color: var(--muted);
+}
+.group-pick-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  flex: 0 0 auto;
+}
+.group-pick-row.selected .group-pick-check {
+  background: var(--blurple);
+  border-color: var(--blurple);
+}
+.group-pick-empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.dm-settings-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 14px;
+}
+.dm-settings-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.dm-settings-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dm-settings-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.dm-settings-inline input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text-normal);
+  outline: 0;
+}
+.dm-settings-members {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+  background: var(--lower);
+  border-radius: 6px;
+  padding: 4px;
+}
+.dm-settings-member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px;
+}
+.dm-settings-member-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--text-normal);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-owner-tag {
+  font-size: 11px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.dm-settings-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.dm-settings-add select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  background: var(--input-bg);
+  color: var(--text-normal);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.dm-settings-actions {
+  justify-content: space-between;
+}
+.dm-settings-modal .field {
+  margin-bottom: 8px;
+}
+
+@media (max-width: 767px) {
+  .dm-row,
+  .dm-nav-row {
+    height: 48px;
+  }
+  .group-pick-row {
+    min-height: 52px;
+  }
+  .dm-settings-member {
+    min-height: 48px;
+  }
+  .dm-settings-add select,
+  .dm-settings-inline input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .dm-settings-add .btn,
+  .dm-settings-inline .btn,
+  .dm-settings-actions .btn {
+    min-height: 44px;
+  }
+  .dm-settings-members {
+    max-height: 32vh;
+  }
+  .dm-voice-strip-wrap {
+    padding: 6px 8px 0;
+  }
+}

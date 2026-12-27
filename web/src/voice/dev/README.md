@@ -64,8 +64,10 @@ Screenshots are written to `dev/screenshots/`.
 
 ## Not verified here
 
-- Live backend relay (`server/src` has no `VOICE_*` handlers yet) — the mock hub
-  covers the contract in `../INTEGRATION.md`.
+- Live backend relay — the mock hub implements the same contract that
+  `server/src/hub.js` now implements (real handlers landed in `709a1ac` /
+  `732f1ea`); a live two-account call through the API host still needs the
+  frontend mount first.
 - Cross-machine NAT traversal / TURN (loopback uses host candidates,
   `iceServers: []`).
 - `setSinkId` output switching (browser support in headless is not exercised);

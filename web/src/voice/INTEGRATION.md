@@ -46,9 +46,9 @@ Inputs / wiring:
 |---|---|
 | `currentUser` | `userId` for the client + passed to UI components for self tile name/avatar. |
 | `wsSend` | `voice.attachTransport((message) => ws.send(JSON.stringify(message)))`. Messages are `{ type, data }`. Re-attach whenever the socket instance changes. |
-| incoming WS messages | In your existing `ws.onmessage` JSON handler, add **one line before your own switch**: `if (voice.handleWsMessage(msg)) { /* optional: keep your own voiceStates map in sync too */ }`. The handler consumes only `VOICE_*` messages and returns `true` for them. |
+| incoming WS messages | In your existing `ws.onmessage` JSON handler, add **one line before your own switch**: `if (voice.handleWsMessage(msg)) { /* optional: keep your own voiceStates map in sync too */ }`. The handler consumes only `VOICE_*` messages and returns `true` for them. If the server answers a join with `ERROR` (`Missing Access`, `Unknown voice channel`), call `voice.leave()` so the UI does not sit in a phantom call. |
 | socket lifecycle | `ws.onopen` → `voice.handleSocketOpen()`; `ws.onclose` → `voice.handleSocketClose()`. Close tears down peers/media and marks `connectionStatus: 'reconnecting'`; open automatically re-joins the desired channel. |
-| `voiceStates` | Optional external map (`{ [userId]: state }`, array, or `Map`) for rendering people already sitting in a channel before you join. After joining, the client snapshot is authoritative and is merged over this prop. All components accept `voiceStates`. |
+| `voiceStates` | Optional external map (`{ [userId]: state }`, array, or `Map`) for rendering people already sitting in a channel before you join — the backend sends the initial set in `READY.data.voiceStates` and updates it via `VOICE_STATE_UPDATE`. After joining, the client snapshot is authoritative and is merged over this prop. All components accept `voiceStates`. |
 | `guildId`, `channelId` | Passed to `voice.join(guildId, channelId)` (call from a **click** so audio playback/mic permissions are allowed). Components accept `channel` and/or explicit `guildId`/`channelId` props. |
 | `users` | Optional map/array of `{ id, username, displayName, avatar }` for names/avatars. Falls back to `displayName || username || "User abcd"`. |
 
@@ -71,17 +71,17 @@ Inbound (server → client; the client accepts either `{type, data}` or flat fie
 { "type": "VOICE_SIGNAL",       "data": { "fromUserId": "…", "data": { …signal… } } }
 ```
 
+Backend status: `server/src/hub.js` + `server/src/routes/uploads.js` already implement this relay and `/api/voice/config` (voice relay landed in `709a1ac`, audience filtering in `732f1ea`) and match the payloads above. `VOICE_STATE_LIST` is sent to the joiner with `{guildId, channelId, states}` (handled); initial occupancy for the sidebar comes from `READY.data.voiceStates`.
+
 Backend duties:
-1. `VOICE_STATE_LIST` on WS auth (and/or on `VOICE_JOIN`) with all current voice states visible to the user. `VOICE_STATE_LIST.data` may also be the bare array (`data: [...]`).
+1. `VOICE_STATE_LIST` sent to the joiner after `VOICE_JOIN` (also accepted on connect or as a bare array `data: [...]`).
 2. On `VOICE_JOIN`: validate, store membership, **broadcast** `VOICE_STATE_UPDATE` for that user to the guild (or DM participants); reply to the joiner with `VOICE_STATE_LIST`.
 3. On `VOICE_STATE_UPDATE`: update `selfMute/selfDeaf/video/streaming` and broadcast to peers in the same channel/guild.
 4. On `VOICE_LEAVE` and on WS close: clear the user's state, close their voice peers, broadcast `VOICE_STATE_UPDATE` with `channelId: null` so peers tear down.
 5. On `VOICE_SIGNAL`: relay `data.data` to `data.toUserId` as `{ type: 'VOICE_SIGNAL', data: { fromUserId, data } }` (only to sockets of that user; drop if not in a voice channel).
 6. Optional but recommended: `GET /api/voice/config` → `{ "iceServers": [ { "urls": ["stun:…", "turn:…"], "username": "…", "credential": "…" } ] }`. If it 404s / times out (2.5 s), the client falls back to `stun:stun.l.google.com:19302`.
 
-DM calls: pass the DM channel id as `channelId` and `guildId: '@me'` (or any stable
-key your backend uses for DM calls). The backend only has to route signals between
-the two DM participants and echo state updates; the client mesh works identically.
+DM calls: pass the DM channel id as `channelId`; `guildId` can be `null`, `''`, or the DM channel id (the backend stores `guildId: null` for DM channels and routes by `channelId`). The client mesh works identically.
 
 ### WebRTC signalling payloads (opaque to the server)
 
@@ -216,10 +216,11 @@ stats update every 2 s — never per audio frame.
 
 ## 4. Notes / not in this lane
 
-- **Backend**: `server/src` currently has no `VOICE_*` handlers or `/api/voice/config`
-  (backend lane owns them). Until they land, joins/signals will not relay on the
-  live API; the loopback test (`web/src/voice/dev/run-loopback.mjs`) uses a mock
-  WS hub and proves the client mesh end-to-end.
+- **Backend**: the relay + `/api/voice/config` exist in `server/src` and match this
+  contract (checked 2026-12-27). This lane's verification uses a mock WS hub
+  (`web/src/voice/dev/run-loopback.mjs`); a live two-account E2E through
+  `parallax-api.kyklos.dev` is still to be run once the frontend mounts the module
+  (AppShell has no join click / voice view yet).
 - **Mesh limits**: audio good to ~8 peers; video calls ≤4–6; screen share one
   sender, ≤4 viewers. An SFU (>4 video) is out of scope for this module.
 - **Not included**: stage channels, push-to-talk/voice-activity input modes

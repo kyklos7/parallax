@@ -282,10 +282,17 @@ Also `PATCH /api/guilds/:id` `{name?,icon?,description?}` → `GuildDetail` (MAN
 | GET | `/api/channels/:id/pins` | `?limit=50&before=` | `[Message]` (READ_MESSAGE_HISTORY; pinned) |
 | PUT | `/api/channels/:id/pins/:messageId` | `{reason?}` | `204` (MANAGE_MESSAGES; audit MESSAGE_PIN; message.pinned=true) |
 | DELETE | `/api/channels/:id/pins/:messageId` | — | `204` (MANAGE_MESSAGES; audit MESSAGE_UNPIN) |
-| POST | `/api/channels/:id/threads` | `{name,type?:11\|12}` | `201 Channel` (thread; `parentId` = parent channel; SEND_MESSAGES / CREATE_PUBLIC_THREADS for public; emits `CHANNEL_CREATE`). |
-| GET | `/api/channels/:id/threads` | — | `[Channel]` (threads whose parentId = channel id) |
+| POST | `/api/channels/:id/threads` | `{name,type?:11\|12,content?,appliedTags?:[tagId],autoArchiveDuration?,pinned?,locked?}` | `201 Channel` (thread; `parentId` = parent channel; forum posts: type 11 with first message from `content`; creator auto-joined; emits `CHANNEL_CREATE` + `THREAD_UPDATE`). |
+| GET | `/api/channels/:id/threads` | `?archived=true\|false&sort=creation_date\|latest_activity\|pinned&tag=<tagId>` | `[Channel]` visible threads whose parentId = channel id. |
+| GET | `/api/guilds/:id/threads` | `?filter=active\|archived&archived=&tag=&parentId=&sort=` | `[Channel]` visible threads across the guild. |
+| PATCH | `/api/channels/:id/threads/:threadId` | `{name?,archived?,locked?,pinned?,autoArchiveDuration?,appliedTags?}` | `Channel` (thread owner, MANAGE_THREADS or MANAGE_CHANNELS; emits `THREAD_UPDATE`). |
+| GET | `/api/channels/:id/threads/:threadId/members` | — | `{threadId,members:[{userId,joinedAt,user}]}` |
+| PUT/POST | `/api/channels/:id/threads/:threadId/members/:userId` (or POST body `{userId?}`, defaults to self) | — | `{threadId,userId,joinedAt}`; emits `THREAD_MEMBERS_UPDATE` (+`CHANNEL_CREATE` if access newly granted); adding others needs thread owner/MANAGE_THREADS. |
+| DELETE | `/api/channels/:id/threads/:threadId/members/:userId` | — | `204` leave/remove; emits `THREAD_MEMBERS_UPDATE` (+`CHANNEL_DELETE` if access lost). |
+| GET/POST | `/api/channels/:id/tags` (forum channels only) | POST `{name,emoji?,moderated?,position?}` | `[Tag]/201 Tag {id,channelId,guildId,name,emoji,moderated,position,createdAt}` (MANAGE_CHANNELS). |
+| PATCH/DELETE | `/api/channels/:id/tags/:tagId` | `{name?,emoji?,moderated?,position?}` | `Tag` / `204`. |
 
-Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HISTORY required (403 `Missing Access`); posting requires SEND_MESSAGES. Mentions are parsed from `<@userId>` and `<@&roleId>` in content; `mentions` lists mentioned users. `MENTION_EVERYONE` gates @everyone/@here.
+**Thread metadata** (`Channel.threadMetadata` for types 11/12): `{archived,locked,pinned,autoArchiveDuration,archiveTimestamp,lastActivityAt,messageCount,appliedTags,ownerId}`. Default autoArchiveDuration 10080 (7d); allowed 60/3600/14400/43200/86400/10080. Public threads (11) inherit parent channel permissions; private threads (12) are visible only to `thread_members` + users with MANAGE_THREADS/admin. Posting in a public thread auto-joins; posting in an archived unlocked thread auto-unarchives it and emits `THREAD_UPDATE`; locked threads reject posts (`403 Thread is locked`). Forum posts are type-11 threads under a type-15 channel; tags live in `forum_tags`. `READY.threadCounts` maps parent channel id → active (non-archived) visible thread count. Deleting a parent channel deletes its threads.
 
 ### Notifications, inbox & highlights
 | Method | Path | Body / Query | Response |
@@ -301,6 +308,8 @@ Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HIST
 Mention counting: on message send in guild/DM channels, direct `<@id>` mentions, `<@&roleId>` role mentions (gated by `suppressRoles`), `@everyone`/`@here` (author needs `MENTION_EVERYONE`; gated by `suppressEveryone`), replies to a message, and highlight keywords create an inbox row and increment `read_states[].mentionCount`. Channel/guild `level:"none"` or an active mute suppresses them. `PUT /api/channels/:id/read` / ack resets `mentionCount` and clears inbox mentions for that channel up to the acked message. Effective setting: channel overrides guild; `suppressEveryone`/`suppressRoles` are ORed across guild+channel.
 
 `READY` payload now also includes `notificationSettings` (`{guilds,channels}`) and `highlights` (`[string]`).
+
+Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HISTORY required (403 `Missing Access`); posting requires SEND_MESSAGES. Mentions are parsed from `<@userId>` and `<@&roleId>` in content; `mentions` lists mentioned users. `MENTION_EVERYONE` gates @everyone/@here.
 
 ### Read state / ack
 | Method | Path | Body | Response |
@@ -346,7 +355,7 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 ### Server → client
 | Type | Data |
 |---|---|
-| `READY` | `{sessionId,user,guilds:[GuildDetail],guildIds:[...],dms:[Channel],friends:{friends,incoming,outgoing},readStates:[ReadState],onlineUserIds:[...],voiceStates:[VoiceState],heartbeatInterval:30000}` |
+| `READY` | `{sessionId,user,guilds:[GuildDetail],guildIds:[...],dms:[Channel],friends:{friends,incoming,outgoing},readStates:[ReadState],onlineUserIds:[...],voiceStates:[VoiceState],notificationSettings:{guilds,channels},highlights:[string],threadCounts:{[parentChannelId]:number},heartbeatInterval:30000}` |
 | `PONG` | `{time}` |
 | `ERROR` | `{code,message}` |
 | `MESSAGE_CREATE` / `MESSAGE_UPDATE` / `MESSAGE_DELETE` | `Message` (DELETE: `{id,channelId,guildId}`) |
@@ -374,6 +383,9 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `VOICE_STATE_LIST` | `{guildId,channelId,states:[VoiceState]}` (sent to joiner after `VOICE_JOIN`) |
 | `VOICE_STATE_UPDATE` | `VoiceState` |
 | `VOICE_SIGNAL` | `{fromUserId,data}` |
+| `THREAD_UPDATE` | `{guildId,thread:Channel}` (rename/archive/unarchive/lock/pin/tags or message activity updates) |
+| `THREAD_DELETE` | `{guildId,threadId,parentId}` |
+| `THREAD_MEMBERS_UPDATE` | `{guildId,threadId,added:[userId],removed:[userId]}` |
 
 Fan-out rules (security — phase 2):
 - Guild membership events (GUILD_UPDATE, GUILD_MEMBER_*, ROLE_*, FRIEND_*, PRESENCE_UPDATE guild-scoped, GUILD_BAN_*) go to **current members** of the guild.

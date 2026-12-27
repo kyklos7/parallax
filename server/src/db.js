@@ -341,8 +341,32 @@ if (db.pragma('user_version', { simple: true }) < 2) {
   migrate();
 }
 
-// ---------------------------------------------------------------------------
-// Query helpers
+if (db.pragma('user_version', { simple: true }) < 3) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS thread_members (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (channel_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_thread_members_user ON thread_members(user_id);
+      CREATE TABLE IF NOT EXISTS forum_tags (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        guild_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        emoji TEXT,
+        moderated INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_forum_tags_channel ON forum_tags(channel_id, position);
+    `);
+    db.pragma('user_version = 3');
+  });
+  migrate();
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

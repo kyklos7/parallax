@@ -29,6 +29,7 @@ import {
 } from './serialize.js';
 import { canChannel, PERMS } from './perms.js';
 import { getNotificationSettings, getHighlights } from './notify.js';
+import { threadCountsForGuild } from './threads.js';
 
 /** @type {Set<{ws: WebSocket, userId: string, status: string, alive: boolean, sessionId: string}>} */
 const clients = new Set();
@@ -274,6 +275,13 @@ export function initHub(server) {
 
     // READY
     const guilds = userGuildsDetail(user.id);
+    const threadCounts = {};
+    for (const g of guilds) {
+      Object.assign(
+        threadCounts,
+        threadCountsForGuild(g.id, user.id, (row) => canChannel(row, user.id, PERMS.VIEW_CHANNEL))
+      );
+    }
     ws.send(
       JSON.stringify({
         type: 'READY',
@@ -292,6 +300,7 @@ export function initHub(server) {
           voiceStates: visibleVoiceStates(user.id),
           notificationSettings: getNotificationSettings(user.id),
           highlights: getHighlights(user.id),
+          threadCounts,
           heartbeatInterval: 30000,
         },
       })

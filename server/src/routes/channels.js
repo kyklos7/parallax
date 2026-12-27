@@ -254,12 +254,26 @@ router.delete('/api/channels/:id', authRequired, (req, res) => {
   }
 
   if (!isMember(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Access');
-  if (!canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS)) throw httpError(403, 'Missing Permissions');
+  const isThread = [11, 12].includes(channel.type);
+  const allowedDelete = isThread
+    ? channel.owner_id === req.user.id ||
+      canChannel(channel, req.user.id, PERMS.MANAGE_THREADS) ||
+      canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS)
+    : canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS);
+  if (!allowedDelete) throw httpError(403, 'Missing Permissions');
   const children = db
     .prepare('SELECT id FROM channels WHERE parent_id = ? AND guild_id = ?')
     .all(channel.id, channel.guild_id);
+  const nestedThreads = db
+    .prepare('SELECT * FROM channels WHERE parent_id = ? AND guild_id = ? AND type IN (11, 12)')
+    .all(channel.id, channel.guild_id);
+  for (const th of nestedThreads) {
+    broadcastChannel(th, { type: 'CHANNEL_DELETE', data: { id: th.id, channelId: th.id, guildId: th.guild_id } });
+    broadcastChannel(th, { type: 'THREAD_DELETE', data: { guildId: th.guild_id, threadId: th.id, parentId: th.parent_id } });
+    db.prepare('DELETE FROM channels WHERE id = ?').run(th.id);
+  }
   const tx = db.transaction(() => {
-    db.prepare('UPDATE channels SET parent_id = NULL WHERE parent_id = ? AND guild_id = ?').run(
+    db.prepare("UPDATE channels SET parent_id = NULL WHERE parent_id = ? AND guild_id = ? AND type NOT IN (11, 12)").run(
       channel.id,
       channel.guild_id
     );
@@ -268,13 +282,20 @@ router.delete('/api/channels/:id', authRequired, (req, res) => {
   tx();
   for (const child of children) {
     const row = getChannelRow(child.id);
+    if (!row) continue;
     broadcastChannel(row, { type: 'CHANNEL_UPDATE', data: channelPublic(row) });
   }
-  writeAudit(channel.guild_id, req.user.id, 'CHANNEL_DELETE', channel.id, 'channel', { name: channel.name });
+  writeAudit(channel.guild_id, req.user.id, isThread ? 'THREAD_DELETE' : 'CHANNEL_DELETE', channel.id, isThread ? 'thread' : 'channel', { name: channel.name });
   broadcastChannel(channel, {
     type: 'CHANNEL_DELETE',
     data: { id: channel.id, channelId: channel.id, guildId: channel.guild_id },
   });
+  if (isThread) {
+    broadcastChannel(channel, {
+      type: 'THREAD_DELETE',
+      data: { guildId: channel.guild_id, threadId: channel.id, parentId: channel.parent_id },
+    });
+  }
   res.status(204).end();
 });
 

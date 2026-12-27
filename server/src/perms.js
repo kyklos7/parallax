@@ -112,7 +112,6 @@ export function channelPermissions(channel, userId) {
     if (parent) overwriteChannel = parent;
   }
   const overwrites = db.prepare('SELECT * FROM channel_overwrites WHERE channel_id = ?').all(overwriteChannel.id);
-  if (!overwrites.length) return perms;
 
   const roleIds = new Set(getMemberRoleIds(channel.guild_id, userId));
   const guildId = channel.guild_id;
@@ -136,6 +135,15 @@ export function channelPermissions(channel, userId) {
   const memberOw = overwrites.find((o) => o.type === 'member' && o.target_id === userId);
   if (memberOw) {
     perms = (perms & ~BigInt(memberOw.deny || '0')) | BigInt(memberOw.allow || '0');
+  }
+  // private threads: only members (or users with MANAGE_THREADS) can view
+  if (channel.type === 12) {
+    if (!(perms & PERMS.MANAGE_THREADS)) {
+      const isMember = db
+        .prepare('SELECT 1 AS ok FROM thread_members WHERE channel_id = ? AND user_id = ?')
+        .get(channel.id, userId);
+      if (!isMember) return 0n;
+    }
   }
   return perms;
 }

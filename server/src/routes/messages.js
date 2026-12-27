@@ -16,6 +16,7 @@ import {
 } from '../helpers.js';
 import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
+import { addThreadMember, bumpThreadActivity, isThreadMember, parseThreadMeta } from '../threads.js';
 
 const router = express.Router();
 
@@ -97,6 +98,9 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   if (channel.guild_id) {
     requireChannelPerm(channel, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
   }
+  if ([11, 12].includes(channel.type) && parseThreadMeta(channel).locked) {
+    throw httpError(403, 'Thread is locked');
+  }
   const body = req.body || {};
   const rawContent = body.content === undefined || body.content === null ? '' : body.content;
   if (typeof rawContent !== 'string') throw httpError(400, 'content must be a string');
@@ -138,6 +142,20 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   insert();
   const row = getMessageRow(id);
   processMentions(row, channel);
+  if ([11, 12].includes(channel.type)) {
+    if (!isThreadMember(channel.id, req.user.id)) {
+      addThreadMember(channel.id, req.user.id);
+      broadcastChannel(channel, {
+        type: 'THREAD_MEMBERS_UPDATE',
+        data: { guildId: channel.guild_id, threadId: channel.id, added: [req.user.id], removed: [] },
+      });
+    }
+    const { row: fresh, unarchived } = bumpThreadActivity(getChannelRow(channel.id));
+    const payload = { guildId: channel.guild_id, thread: channelPublic(fresh) };
+    broadcastChannel(fresh, { type: 'THREAD_UPDATE', data: payload });
+    const parent = fresh.parent_id ? getChannelRow(fresh.parent_id) : null;
+    if (parent && (parent.type === 15 || unarchived)) broadcastChannel(parent, { type: 'THREAD_UPDATE', data: payload });
+  }
   broadcastMessageEvent(channel, 'MESSAGE_CREATE', row);
   res.status(201).json(messagePublic(row, req.user.id));
 });
@@ -259,40 +277,5 @@ function pinToggle(req, res, pin) {
 
 router.put('/api/channels/:id/pins/:messageId', authRequired, (req, res) => pinToggle(req, res, true));
 router.delete('/api/channels/:id/pins/:messageId', authRequired, (req, res) => pinToggle(req, res, false));
-
-// ---------------------------------------------------------------------------
-// Threads (minimal)
-// ---------------------------------------------------------------------------
-
-router.post('/api/channels/:id/threads', authRequired, (req, res) => {
-  const parent = requireChannelAccess(req.params.id, req.user.id);
-  if (!parent.guild_id) throw httpError(400, 'Threads are only available in server channels');
-  requireChannelPerm(parent, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
-  const body = req.body || {};
-  const type = body.type === 12 ? 12 : 11;
-  if (type === 12 && !canChannel(parent, req.user.id, PERMS.CREATE_PRIVATE_THREADS) && !canChannel(parent, req.user.id, PERMS.MANAGE_THREADS)) {
-    throw httpError(403, 'Missing Permissions');
-  }
-  const name = cleanText(body.name, { min: 1, max: 100, field: 'name' });
-  const id = snowflake();
-  const now = Date.now();
-  const maxPos =
-    db.prepare('SELECT COALESCE(MAX(position), -1) AS m FROM channels WHERE guild_id = ?').get(parent.guild_id).m + 1;
-  db.prepare(
-    `INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at)
-     VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, ?)`
-  ).run(id, parent.guild_id, name, type, maxPos, parent.id, req.user.id, JSON.stringify({ archived: false }), now);
-  const channel = channelPublic(getChannelRow(id));
-  broadcastChannel(getChannelRow(id), { type: 'CHANNEL_CREATE', data: channel });
-  res.status(201).json(channel);
-});
-
-router.get('/api/channels/:id/threads', authRequired, (req, res) => {
-  requireChannelAccess(req.params.id, req.user.id);
-  const rows = db
-    .prepare('SELECT * FROM channels WHERE parent_id = ? AND type IN (11, 12) ORDER BY position ASC, created_at ASC')
-    .all(req.params.id);
-  res.json(rows.map(channelPublic));
-});
 
 export default router;

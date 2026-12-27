@@ -108,11 +108,25 @@ export function channelPublic(row) {
   }
   let threadMetadata = null;
   if (isThread) {
+    let raw = {};
     try {
-      threadMetadata = row.thread_metadata ? JSON.parse(row.thread_metadata) : { archived: false };
+      raw = row.thread_metadata ? JSON.parse(row.thread_metadata) : {};
     } catch {
-      threadMetadata = { archived: false };
+      raw = {};
     }
+    const autoArchiveDuration = Number(raw.autoArchiveDuration) || 10080;
+    const lastActivityAt = Number(raw.lastActivityAt) || row.created_at;
+    threadMetadata = {
+      archived: !!raw.archived,
+      locked: !!raw.locked,
+      pinned: !!raw.pinned,
+      autoArchiveDuration,
+      archiveTimestamp: Number(raw.archiveTimestamp) || lastActivityAt + autoArchiveDuration * 60 * 1000,
+      lastActivityAt,
+      messageCount: Number(raw.messageCount) || 0,
+      appliedTags: Array.isArray(raw.appliedTags) ? raw.appliedTags.map(String) : [],
+      ownerId: raw.ownerId || row.owner_id || null,
+    };
   }
   return {
     id: row.id,

@@ -19,6 +19,7 @@ import {
   MembersIcon,
   MicIcon,
   ReplyIcon,
+  SearchIcon,
   SmileIcon,
   PinIcon,
   PlusIcon,
@@ -58,6 +59,15 @@ import DmSidebar from './components/DmSidebar.jsx';
 import GroupDmModal from './components/GroupDmModal.jsx';
 import DmSettingsModal from './components/DmSettingsModal.jsx';
 import GuildSettingsModal from './components/GuildSettingsModal.jsx';
+import ChannelSettingsModal from './components/ChannelSettingsModal.jsx';
+import MemberAdminModal from './components/MemberAdminModal.jsx';
+import ThreadsPanel from './components/ThreadsPanel.jsx';
+import SearchPanel from './components/SearchPanel.jsx';
+import EventsModal from './components/EventsModal.jsx';
+import ForwardModal from './components/ForwardModal.jsx';
+import PollModal from './components/PollModal.jsx';
+import PollCard from './components/PollCard.jsx';
+import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import {
   API_BASE,
   ackChannel,
@@ -68,7 +78,10 @@ import {
   createDm,
   createGroupDm,
   createGuild,
+  createGuildChannel,
   createInvite,
+  createThread,
+  closePoll,
   deleteMyAvatar,
   deleteMyBanner,
   deleteChannel,
@@ -87,6 +100,9 @@ import {
   joinInvite,
   mediaUrl,
   pinMessage,
+  reorderChannels,
+  retractPollVote,
+  votePoll,
   removeReaction,
   removeGroupDmMember,
   sendMessage,
@@ -267,7 +283,7 @@ function ServerRail({ guilds, activeGuildId, onSelect, onAdd, onGuildContextMenu
 // channel sidebar
 // ---------------------------------------------------------------------------
 
-function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title }) {
+function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title, dragProps }) {
   const lp = useLongPress(
     ({ clientX, clientY }) =>
       onContextMenu &&
@@ -285,6 +301,7 @@ function SidebarChannelButton({ channel, className, onSelect, onContextMenu, chi
       title={title}
       onContextMenu={(e) => onContextMenu && onContextMenu(channel, e)}
       {...lp}
+      {...(dragProps || {})}
     >
       {children}
     </button>
@@ -316,10 +333,22 @@ function ChannelSidebar({
   onUserMenu,
   onUserStatusMenu,
   onOpenAdd,
+  onReorderChannels,
+  canManageChannels,
   readStates,
   unreadLocal,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const dragRef = useRef(null);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      const raw = storageGet(`sidebar-collapsed:${guild.id}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -328,8 +357,189 @@ function ChannelSidebar({
     return () => window.removeEventListener('click', close);
   }, [menuOpen]);
 
-  const textChannels = channels.filter((c) => c.type === 0);
-  const voiceChannels = channels.filter((c) => c.type !== 0);
+  const byPos = (a, b) => (a.position || 0) - (b.position || 0) || String(a.id).localeCompare(String(b.id));
+  const allChannels = channels.filter((c) => c.type !== 11 && c.type !== 12);
+  const categories = allChannels.filter((c) => c.type === 4).sort(byPos);
+  const nonCats = allChannels.filter((c) => c.type !== 4);
+  const catIds = new Set(categories.map((c) => c.id));
+  const uncategorized = nonCats.filter((c) => !c.parentId || !catIds.has(c.parentId)).sort(byPos);
+
+  function toggleCollapsed(catId) {
+    setCollapsed((prev) => {
+      const next = { ...prev, [catId]: !prev[catId] };
+      try {
+        storageSet(`sidebar-collapsed:${guild.id}`, JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
+  function buildOrder() {
+    const out = [];
+    for (const cat of categories) {
+      out.push({ ...cat, parentId: null });
+      nonCats.filter((c) => c.parentId === cat.id).sort(byPos).forEach((c) => out.push({ ...c }));
+    }
+    uncategorized.forEach((c) => out.push({ ...c }));
+    return out;
+  }
+
+  function submitOrder(order) {
+    if (!onReorderChannels) return;
+    const payload = order.map((c, i) => ({
+      id: c.id,
+      position: i + 1,
+      ...(c.type === 4 ? {} : { parentId: c.parentId || null }),
+    }));
+    onReorderChannels(payload);
+  }
+
+  function onDropChannel(e, target) {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = dragRef.current || drag;
+    setDrag(null);
+    dragRef.current = null;
+    if (!d || !canManageChannels || d.kind !== 'channel' || d.id === target.id) return;
+    let order = buildOrder();
+    const idx = order.findIndex((c) => c.id === d.id);
+    if (idx < 0) return;
+    const [moved] = order.splice(idx, 1);
+    if (target.type === 4) {
+      moved.parentId = target.id;
+      const tIdx = order.findIndex((c) => c.id === target.id);
+      order.splice(tIdx + 1, 0, moved);
+    } else {
+      moved.parentId = target.type === 4 ? target.id : target.parentId || null;
+      const tIdx = order.findIndex((c) => c.id === target.id);
+      order.splice(tIdx < 0 ? order.length : tIdx + 1, 0, moved);
+    }
+    submitOrder(order);
+  }
+
+  function onDropCategory(e, target, after) {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = dragRef.current || drag;
+    if (!d || !canManageChannels) return;
+    if (d.kind === 'channel') {
+      onDropChannel(e, target);
+      return;
+    }
+    setDrag(null);
+    dragRef.current = null;
+    if (d.id === target.id) return;
+    const cats = categories.map((c) => ({ ...c }));
+    const dIdx = cats.findIndex((c) => c.id === d.id);
+    if (dIdx < 0) return;
+    const [moved] = cats.splice(dIdx, 1);
+    let insertAt = cats.findIndex((c) => c.id === target.id);
+    if (insertAt < 0) return;
+    if (after) insertAt += 1;
+    cats.splice(insertAt, 0, moved);
+    const out = [];
+    for (const cat of cats) {
+      out.push({ ...cat, parentId: null });
+      nonCats.filter((c) => c.parentId === cat.id).sort(byPos).forEach((c) => out.push({ ...c }));
+    }
+    uncategorized.forEach((c) => out.push({ ...c }));
+    submitOrder(out);
+  }
+
+  function renderChannel(c) {
+    const active = c.id === activeChannelId;
+    const isVoice = c.type === 2 || c.type === 13;
+    const dragProps = canManageChannels
+      ? {
+          draggable: true,
+          onDragStart: (e) => {
+            e.stopPropagation();
+            dragRef.current = { kind: 'channel', id: c.id };
+            setDrag({ kind: 'channel', id: c.id });
+            try {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', c.id);
+            } catch {
+              /* ignore */
+            }
+          },
+          onDragOver: (e) => {
+            const d = dragRef.current || drag;
+            if (d && d.kind === 'channel') e.preventDefault();
+          },
+          onDrop: (e) => onDropChannel(e, c),
+        }
+      : {};
+    if (isVoice) {
+      const states = voiceSnap && voiceSnap.states ? voiceSnap.states : {};
+      const occupants = Object.values(states).filter((st) => st && st.channelId === c.id);
+      const connectedHere = voiceSnap && voiceSnap.joined && voiceSnap.channelId === c.id;
+      return (
+        <React.Fragment key={c.id}>
+          <SidebarChannelButton
+            channel={c}
+            className={`channel-row channel-voice ${active ? 'active' : ''} ${
+              connectedHere ? 'voice-connected-row' : ''
+            }`}
+            onSelect={() => onVoiceChannelClick && onVoiceChannelClick(c)}
+            onContextMenu={onChannelContextMenu}
+            title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
+            dragProps={dragProps}
+          >
+            <VolumeIcon size={22} className="channel-icon" />
+            <span className="channel-name">{c.name}</span>
+          </SidebarChannelButton>
+          {occupants.length ? (
+            <div className="voice-occupants">
+              {occupants.map((st) => {
+                const u =
+                  (usersById && usersById[st.userId]) || {
+                    id: st.userId,
+                    username: 'User',
+                    displayName: 'User',
+                  };
+                const speaking = !!(voiceSnap && voiceSnap.speaking && voiceSnap.speaking[st.userId]);
+                return (
+                  <div className="voice-occupant" key={st.userId} title={u.displayName || u.username}>
+                    <Avatar user={u} size={24} className={speaking ? 'speaking' : ''} />
+                    <span className="voice-occupant-name">{u.displayName || u.username}</span>
+                    {st.selfMute ? (
+                      <span className="voice-occupant-flag" title="Muted">
+                        <MicIcon size={14} muted />
+                      </span>
+                    ) : null}
+                    {st.selfDeaf ? (
+                      <span className="voice-occupant-flag" title="Deafened">
+                        <HeadphonesIcon size={14} />
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </React.Fragment>
+      );
+    }
+    return (
+      <SidebarChannelButton
+        key={c.id}
+        channel={c}
+        className={`channel-row ${active ? 'active' : ''} ${
+          dmUnreadCount(c.id, readStates, unreadLocal) ? 'has-unread' : ''
+        }`}
+        onSelect={() => onSelectChannel(c.id)}
+        onContextMenu={onChannelContextMenu}
+        dragProps={dragProps}
+      >
+        <HashIcon size={22} className="channel-icon" />
+        <span className="channel-name">{c.name}</span>
+        <ChannelUnreadBadge channelId={c.id} readStates={readStates} unreadLocal={unreadLocal} />
+      </SidebarChannelButton>
+    );
+  }
 
   return (
     <aside className="sidebar">
@@ -387,98 +597,73 @@ function ChannelSidebar({
       ) : null}
 
       <div className="channels-scroll">
-        <div className="category">
-          <span className="category-name">
-            <ChevronIcon size={12} /> Text Channels
-          </span>
-          <button className="category-add" aria-label="Create channel" title="Create Channel" onClick={onCreateChannel}>
-            <PlusIcon size={16} />
-          </button>
-        </div>
-        {textChannels.map((c) => {
-          const active = c.id === activeChannelId;
+        {categories.map((cat) => {
+          const isCollapsed = !!collapsed[cat.id];
+          const children = nonCats.filter((c) => c.parentId === cat.id).sort(byPos);
           return (
-            <SidebarChannelButton
-              key={c.id}
-              channel={c}
-              className={`channel-row ${active ? 'active' : ''} ${
-                dmUnreadCount(c.id, readStates, unreadLocal) ? 'has-unread' : ''
-              }`}
-              onSelect={() => onSelectChannel(c.id)}
-              onContextMenu={onChannelContextMenu}
-            >
-              <HashIcon size={22} className="channel-icon" />
-              <span className="channel-name">{c.name}</span>
-              <ChannelUnreadBadge channelId={c.id} readStates={readStates} unreadLocal={unreadLocal} />
-            </SidebarChannelButton>
+            <React.Fragment key={cat.id}>
+              <div
+                className={`category category-group ${drag && drag.kind === 'category' ? 'drag-active' : ''}`}
+                onContextMenu={(e) => onChannelContextMenu && onChannelContextMenu(cat, e)}
+                draggable={canManageChannels}
+                onDragStart={(e) => {
+                  dragRef.current = { kind: 'category', id: cat.id };
+                  setDrag({ kind: 'category', id: cat.id });
+                  try {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', cat.id);
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+                onDragOver={(e) => {
+                  if (dragRef.current || drag) e.preventDefault();
+                }}
+                onDrop={(e) => onDropCategory(e, cat, false)}
+              >
+                <button
+                  className="category-name"
+                  aria-expanded={!isCollapsed}
+                  onClick={() => toggleCollapsed(cat.id)}
+                >
+                  <ChevronIcon size={12} className={isCollapsed ? 'collapsed' : ''} /> {cat.name}
+                </button>
+                <button
+                  className="category-add"
+                  aria-label={`Create channel in ${cat.name}`}
+                  title="Create Channel"
+                  onClick={() => onCreateChannel(cat.id)}
+                >
+                  <PlusIcon size={16} />
+                </button>
+              </div>
+              {!isCollapsed ? children.map((c) => renderChannel(c)) : null}
+            </React.Fragment>
           );
         })}
 
-        {voiceChannels.length ? (
+        {!categories.length ? (
+          <div className="category">
+            <span className="category-name">
+              <ChevronIcon size={12} /> Text Channels
+            </span>
+            <button className="category-add" aria-label="Create channel" title="Create Channel" onClick={() => onCreateChannel()}>
+              <PlusIcon size={16} />
+            </button>
+          </div>
+        ) : null}
+        {uncategorized.filter((c) => c.type !== 2 && c.type !== 13).map((c) => renderChannel(c))}
+        {uncategorized.filter((c) => c.type === 2 || c.type === 13).length ? (
           <>
             <div className="category category-voice">
               <span className="category-name">
                 <ChevronIcon size={12} /> Voice Channels
               </span>
-              <button
-                className="category-add"
-                aria-label="Create voice channel"
-                title="Create Voice Channel"
-                onClick={onCreateVoiceChannel}
-              >
+              <button className="category-add" aria-label="Create voice channel" title="Create Voice Channel" onClick={() => onCreateVoiceChannel && onCreateVoiceChannel()}>
                 <PlusIcon size={16} />
               </button>
             </div>
-            {voiceChannels.map((c) => {
-              const states = voiceSnap && voiceSnap.states ? voiceSnap.states : {};
-              const occupants = Object.values(states).filter((st) => st && st.channelId === c.id);
-              const connectedHere = voiceSnap && voiceSnap.joined && voiceSnap.channelId === c.id;
-              return (
-                <React.Fragment key={c.id}>
-                  <SidebarChannelButton
-                    channel={c}
-                    className={`channel-row channel-voice ${c.id === activeChannelId ? 'active' : ''} ${
-                      connectedHere ? 'voice-connected-row' : ''
-                    }`}
-                    onSelect={() => onVoiceChannelClick && onVoiceChannelClick(c)}
-                    onContextMenu={onChannelContextMenu}
-                    title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
-                  >
-                    <VolumeIcon size={22} className="channel-icon" />
-                    <span className="channel-name">{c.name}</span>
-                  </SidebarChannelButton>
-                  {occupants.length ? (
-                    <div className="voice-occupants">
-                      {occupants.map((st) => {
-                        const u =
-                          (usersById && usersById[st.userId]) || {
-                            id: st.userId,
-                            username: 'User',
-                            displayName: 'User',
-                          };
-                        const speaking = !!(voiceSnap && voiceSnap.speaking && voiceSnap.speaking[st.userId]);
-                        return (
-                          <div className="voice-occupant" key={st.userId} title={u.displayName || u.username}>
-                            <Avatar user={u} size={24} className={speaking ? 'speaking' : ''} />
-                            <span className="voice-occupant-name">{u.displayName || u.username}</span>
-                            {st.selfMute ? (
-                              <span className="voice-occupant-flag" title="Muted">
-                                <MicIcon size={14} muted />
-                              </span>
-                            ) : null}
-                            {st.selfDeaf ? (
-                              <span className="voice-occupant-flag" title="Deafened">
-                                <HeadphonesIcon size={14} />
-                              </span>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </React.Fragment>
-              );
-            })}
+            {uncategorized.filter((c) => c.type === 2 || c.type === 13).map((c) => renderChannel(c))}
           </>
         ) : null}
         <div className="channels-spacer" />
@@ -638,6 +823,10 @@ function MessageRow({
   onOpenMenu,
   onToggleReaction,
   onJump,
+  pollUserId,
+  onPollVote,
+  onPollRetract,
+  onPollClose,
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
@@ -707,6 +896,14 @@ function MessageRow({
               </span>
             </button>
           ) : null}
+          {message.forwardedFrom && !editing ? (
+            <div className="msg-forwarded">
+              Forwarded from{' '}
+              {message.forwardedFrom.author
+                ? message.forwardedFrom.author.displayName || message.forwardedFrom.author.username
+                : 'another channel'}
+            </div>
+          ) : null}
           {editing ? (
             <div className="msg-edit">
               <textarea
@@ -757,6 +954,15 @@ function MessageRow({
                 ) : null}
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
+              {message.poll ? (
+                <PollCard
+                  poll={message.poll}
+                  userId={pollUserId}
+                  onVote={(ids) => onPollVote && onPollVote(message, ids)}
+                  onRetract={() => onPollRetract && onPollRetract(message)}
+                  onClosePoll={(p) => onPollClose && onPollClose(message, p)}
+                />
+              ) : null}
             </>
           )}
           {!editing && message.reactions && message.reactions.length ? (
@@ -824,6 +1030,16 @@ function Chat({
   onDmSettings,
   onAddDmMember,
   onOpenInbox,
+  onOpenSearch,
+  onOpenThreads,
+  onOpenEvents,
+  onCreateThread,
+  onForward,
+  onPollVote,
+  onPollRetract,
+  onPollClose,
+  onPollCreated,
+  onToast,
 }) {
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState(null);
@@ -839,6 +1055,8 @@ function Chat({
   const [menu, setMenu] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
+  const [pollOpen, setPollOpen] = useState(false);
+  const [composerMenu, setComposerMenu] = useState(false);
   const scrollRef = useRef(null);
   const taRef = useRef(null);
   const atBottomRef = useRef(true);
@@ -893,6 +1111,8 @@ function Chat({
     setReplyTarget(null);
     setReactionPicker(null);
     setReactionFor(null);
+    setComposerMenu(false);
+    setPollOpen(false);
     lastTypingRef.current = 0;
   }, [channel.id]);
 
@@ -1097,6 +1317,10 @@ function Chat({
         onClick: () => setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) }),
       },
       { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
+      ...(!isDm && onCreateThread
+        ? [{ label: 'Create Thread', icon: <GiftIcon size={16} />, onClick: () => onCreateThread(m) }]
+        : []),
+      ...(onForward ? [{ label: 'Forward', icon: <LinkIcon size={16} />, onClick: () => onForward(m) }] : []),
       {
         label: m.pinned ? 'Unpin Message' : 'Pin Message',
         icon: <PinIcon size={16} />,
@@ -1169,6 +1393,10 @@ function Chat({
         onOpenMenu={openMessageMenu}
         onToggleReaction={onToggleReaction}
         onJump={jumpTo}
+        pollUserId={user.id}
+        onPollVote={onPollVote}
+        onPollRetract={onPollRetract}
+        onPollClose={onPollClose}
       />
     );
     prev = m;
@@ -1212,6 +1440,14 @@ function Chat({
             <>
               <button
                 className="icon-btn"
+                aria-label="Search"
+                title="Search"
+                onClick={() => onOpenSearch && onOpenSearch()}
+              >
+                <SearchIcon size={21} />
+              </button>
+              <button
+                className="icon-btn"
                 aria-label="Start Voice Call"
                 title="Start Voice Call"
                 onClick={() => onStartCall && onStartCall(channel, { video: false })}
@@ -1251,10 +1487,13 @@ function Chat({
             </>
           ) : (
             <>
+              <button className="icon-btn" aria-label="Search" title="Search" onClick={() => onOpenSearch && onOpenSearch()}>
+                <SearchIcon size={21} />
+              </button>
               <button className="icon-btn" aria-label="Invite People" title="Invite People" onClick={onInvite}>
                 <LinkIcon size={22} />
               </button>
-              <button className="icon-btn" aria-label="Threads" title="Threads (coming soon)">
+              <button className="icon-btn" aria-label="Threads" title="Threads" onClick={() => onOpenThreads && onOpenThreads()}>
                 <GiftIcon size={22} />
               </button>
               <button className="icon-btn" aria-label="Notifications" title="Notifications" onClick={onOpenInbox}>
@@ -1412,7 +1651,39 @@ function Chat({
           </div>
         ) : null}
         <div className="composer">
-          <button className="composer-plus" aria-label="Add attachment" title="Attachments (coming soon)">
+          {composerMenu ? (
+            <div className="composer-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setComposerMenu(false);
+                  setPollOpen(true);
+                }}
+              >
+                Create Poll
+              </button>
+              {!isDm ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setComposerMenu(false);
+                    onOpenThreads && onOpenThreads();
+                  }}
+                >
+                  Browse Threads
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          <button
+            type="button"
+            className="composer-plus"
+            aria-label="More options"
+            title="More options"
+            onClick={() => setComposerMenu((v) => !v)}
+          >
             <PlusIcon size={20} />
           </button>
           <textarea
@@ -1465,6 +1736,17 @@ function Chat({
             </div>
           </div>
         </div>
+      ) : null}
+      {pollOpen ? (
+        <PollModal
+          channel={channel}
+          onClose={() => setPollOpen(false)}
+          onCreated={(res) => {
+            setPollOpen(false);
+            onPollCreated && onPollCreated(res);
+          }}
+          toast={(t) => onToast && onToast(t)}
+        />
       ) : null}
     </>
   );
@@ -1664,9 +1946,10 @@ function JoinServerModal({ onClose, onSubmit, goto }) {
   );
 }
 
-function CreateChannelModal({ onClose, onSubmit, initialType = 0 }) {
+function CreateChannelModal({ onClose, onSubmit, initialType = 0, initialParentId = null, categories = [] }) {
   const [name, setName] = useState('');
-  const [type, setType] = useState(initialType === 2 ? 2 : 0);
+  const [type, setType] = useState(initialType ?? 0);
+  const [parentId, setParentId] = useState(initialParentId || '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1676,7 +1959,7 @@ function CreateChannelModal({ onClose, onSubmit, initialType = 0 }) {
     setBusy(true);
     setError('');
     try {
-      await onSubmit(name.trim(), type);
+      await onSubmit(name.trim(), type, type === 4 ? null : parentId || null);
     } catch (err) {
       setError(err.message || 'Could not create the channel');
       setBusy(false);
@@ -1685,54 +1968,68 @@ function CreateChannelModal({ onClose, onSubmit, initialType = 0 }) {
 
   return (
     <Modal
-      title="Create Channel"
+      title={type === 4 ? 'Create Category' : 'Create Channel'}
       subtitle={
-        type === 2
-          ? 'Voice channels are where you hang out together by voice, video and screen share.'
-          : 'Channels are where conversations happen. Use text channels for any topic.'
+        type === 4
+          ? 'Categories group channels together so your server stays organized.'
+          : 'Channels are where conversations happen. Pick the type that fits the room.'
       }
       onClose={onClose}
+      wide
     >
       <form onSubmit={submit}>
-        <div className="channel-type-row" role="radiogroup" aria-label="Channel type">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={type === 0}
-            className={`channel-type-opt ${type === 0 ? 'active' : ''}`}
-            onClick={() => setType(0)}
-          >
-            <HashIcon size={18} /> Text
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={type === 2}
-            className={`channel-type-opt ${type === 2 ? 'active' : ''}`}
-            onClick={() => setType(2)}
-          >
-            <VolumeIcon size={18} /> Voice
-          </button>
+        <div className="channel-type-grid" role="radiogroup" aria-label="Channel type">
+          {CHANNEL_TYPES.map((t) => (
+            <button
+              type="button"
+              key={t.type}
+              role="radio"
+              aria-checked={Number(type) === t.type}
+              className={`channel-type-card ${Number(type) === t.type ? 'active' : ''}`}
+              onClick={() => setType(t.type)}
+            >
+              <span className="channel-type-glyph">
+                {t.type === 4 ? <GearIcon size={18} /> : t.type === 2 || t.type === 13 ? <VolumeIcon size={18} /> : <HashIcon size={18} />}
+              </span>
+              <span className="channel-type-copy">
+                <span className="channel-type-name">{t.label}</span>
+                <span className="channel-type-hint">{t.hint}</span>
+              </span>
+            </button>
+          ))}
         </div>
         <div className="field">
-          <label htmlFor="channel-name">CHANNEL NAME</label>
+          <label htmlFor="channel-name">{type === 4 ? 'CATEGORY NAME' : 'CHANNEL NAME'}</label>
           <input
             id="channel-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={type === 2 ? 'General' : 'new-channel'}
+            placeholder={type === 2 ? 'General' : type === 4 ? 'New Category' : 'new-channel'}
             maxLength={100}
             autoFocus
             required
           />
         </div>
+        {type !== 4 && categories.length ? (
+          <div className="field">
+            <label htmlFor="channel-parent">CATEGORY</label>
+            <select id="channel-parent" value={parentId} onChange={(e) => setParentId(e.target.value)}>
+              <option value="">No category</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         {error ? <div className="field-error">{error}</div> : null}
         <div className="modal-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-            {busy ? 'Creating…' : 'Create Channel'}
+            {busy ? 'Creating…' : type === 4 ? 'Create Category' : 'Create Channel'}
           </button>
         </div>
       </form>
@@ -1842,10 +2139,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [messageDisplay, setMessageDisplay] = useState(() => loadMessageDisplay());
   const [newDividerId, setNewDividerId] = useState(null);
   const [channelType, setChannelType] = useState(0);
+  const [channelParent, setChannelParent] = useState(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
   const [lastEvent, setLastEvent] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [threadPanel, setThreadPanel] = useState(null);
+  const [eventsOpen, setEventsOpen] = useState(false);
+  const [forwardTarget, setForwardTarget] = useState(null);
+  const [memberAdmin, setMemberAdmin] = useState(null);
+  const [channelSettings, setChannelSettings] = useState(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -1870,6 +2174,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const jumpTriedRef = useRef(null);
   const lastChannelPathRef = useRef(null);
   const conversationId = dmId || channelId;
+  const myMember = useMemo(
+    () => (guildDetail && guildDetail.members ? guildDetail.members.find((m) => m.user && m.user.id === user.id) : null),
+    [guildDetail, user.id]
+  );
+  const myPerms = useMemo(() => memberPermissions(guildDetail, myMember), [guildDetail, myMember]);
+  const canManageChannels = hasPerm(myPerms, 4);
 
   const wsRef = useRef(null);
   const handlersRef = useRef(null);
@@ -2027,6 +2337,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
 
   const addChannel = useCallback((channel) => {
+    if (!channel || channel.type === 11 || channel.type === 12) return;
     setGuilds((prev) =>
       prev.map((g) =>
         g.id === channel.guildId && !g.channels.some((c) => c.id === channel.id)
@@ -2572,6 +2883,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }));
         break;
       }
+      case 'POLL_UPDATE': {
+        if (!data || !data.poll) break;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === data.messageId || (m.poll && m.poll.id === data.poll.id) ? { ...m, poll: data.poll } : m
+          )
+        );
+        break;
+      }
+      case 'THREAD_DELETE': {
+        if (!data) break;
+        setThreadPanel((prev) =>
+          prev && prev.thread && (prev.thread.id === data.threadId || prev.thread.id === data.id) ? null : prev
+        );
+        break;
+      }
       case 'ERROR': {
         if (data?.message) showToast(data.message);
         try {
@@ -2785,7 +3112,19 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   function openChannelContextMenu(c, e) {
     e.preventDefault();
     e.stopPropagation();
-    const items = [
+    const items = [];
+    if (c.type !== 4 && canManageChannels) {
+      items.push({
+        label: 'Edit Channel',
+        icon: <GearIcon size={16} />,
+        onClick: () => {
+          setChannelSettings({ channel: c, guildId });
+          setGuildSettingsOpen(false);
+        },
+      });
+      items.push({ divider: true });
+    }
+    items.push(
       {
         label: 'Copy Channel ID',
         icon: <CopyIcon size={16} />,
@@ -2800,8 +3139,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         label: 'Notification Settings',
         icon: <BellIcon size={16} />,
         onClick: () => setNotifModal({ scope: 'channel', target: c }),
-      },
-    ];
+      }
+    );
     if (c.type === 2) {
       items.push(
         { divider: true },
@@ -2860,6 +3199,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           },
         },
         {
+          label: 'Server Events',
+          icon: <GiftIcon size={16} />,
+          onClick: () => {
+            if (g.id !== guildId) selectGuild(g.id);
+            setEventsOpen(true);
+          },
+        },
+        {
           label: 'Notification Settings',
           icon: <BellIcon size={16} />,
           onClick: () => setNotifModal({ scope: 'guild', target: g }),
@@ -2902,6 +3249,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           icon: <CopyIcon size={16} />,
           onClick: () => copyToClipboard(member.user.username),
         },
+        ...(activeGuild
+          ? [
+              {
+                label: 'Manage Member',
+                icon: <GearIcon size={16} />,
+                onClick: () => setMemberAdmin(guildDetail?.members?.find((x) => x.user.id === member.user.id) || member),
+              },
+            ]
+          : []),
         ...(member.user.id !== user.id
           ? [
               { divider: true },
@@ -3023,13 +3379,43 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setModal(null);
   }
 
-  async function handleCreateChannel(name, type = 0) {
+  async function handleCreateChannel(name, type = 0, parentId = null) {
     if (!guildId) return;
-    const channel = await createChannel(guildId, name, type);
+    const channel = await createGuildChannel(guildId, {
+      name,
+      type: Number(type) || 0,
+      ...(parentId ? { parentId } : {}),
+    });
     addChannel(channel);
     setModal(null);
     setDrawerOpen(false);
-    navigate(`/channels/${guildId}/${channel.id}`);
+    setChannelParent(null);
+    if (channel.type !== 4) navigate(`/channels/${guildId}/${channel.id}`);
+  }
+
+  async function handleReorderChannels(list) {
+    if (!guildId) return;
+    list = (list || []).filter((x) => x && x.id);
+    // optimistic update
+    const applyList = (chs) => {
+      const byId = new Map(list.map((x) => [x.id, x]));
+      return (chs || []).map((c) => {
+        const u = byId.get(c.id);
+        return u ? { ...c, position: u.position, ...(c.type === 4 ? {} : { parentId: u.parentId ?? null }) } : c;
+      });
+    };
+    setGuilds((prev) => prev.map((g) => (g.id === guildId ? { ...g, channels: applyList(g.channels) } : g)));
+    setGuildDetail((prev) => (prev && prev.id === guildId ? { ...prev, channels: applyList(prev.channels) } : prev));
+    try {
+      const updated = await reorderChannels(guildId, list);
+      if (Array.isArray(updated)) {
+        setGuilds((prev) => prev.map((g) => (g.id === guildId ? { ...g, channels: updated } : g)));
+        setGuildDetail((prev) => (prev && prev.id === guildId ? { ...prev, channels: updated } : prev));
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not reorder channels');
+      reloadGuildDetail().catch(() => {});
+    }
   }
 
   async function handleVoiceChannelClick(c) {
@@ -3210,6 +3596,105 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       mergeGuild(full);
     }
     return full;
+  }
+
+  function applyChannelUpdate(updated) {
+    if (!updated) return;
+    const upd = (chs) => (chs || []).map((c) => (c.id === updated.id ? { ...c, ...updated } : c));
+    setGuilds((prev) => prev.map((g) => (g.id === (updated.guildId || guildId) ? { ...g, channels: upd(g.channels) } : g)));
+    setGuildDetail((prev) => (prev && prev.id === (updated.guildId || guildId) ? { ...prev, channels: upd(prev.channels) } : prev));
+  }
+
+  async function handleChannelDeleted(deleted) {
+    const gid = deleted.guildId || guildId;
+    const drop = (chs) => (chs || []).filter((c) => c.id !== deleted.id);
+    setChannelSettings(null);
+    setGuilds((prev) => prev.map((g) => (g.id === gid ? { ...g, channels: drop(g.channels) } : g)));
+    const full = await reloadGuildDetail().catch(() => null);
+    const list = (full && full.channels) || [];
+    const next = list.find((c) => c.type !== 4);
+    if (next) navigate(`/channels/${gid}/${next.id}`, { replace: true });
+    else navigate(`/channels/${gid}`, { replace: true });
+  }
+
+  function openThreadList() {
+    if (!activeGuild || !activeChannel) return;
+    setThreadPanel({ channel: activeChannel, thread: null, guildId: activeGuild.id });
+    setSearchOpen(false);
+  }
+
+  async function handleCreateThread(message) {
+    if (!activeChannel) return;
+    const suggested = 'Thread';
+    const name = window.prompt('Thread name', suggested);
+    if (name === null) return;
+    const clean = name.trim() || suggested;
+    try {
+      const thread = await createThread(activeChannel.id, { name: clean, type: 11 });
+      setThreadPanel({ channel: activeChannel, thread, guildId: guildId });
+      showToast('Thread created', 'success');
+    } catch (err) {
+      showToast(err.message || 'Could not create the thread');
+    }
+  }
+
+  function handlePollUpdate(poll, messageId) {
+    if (!poll) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === messageId || (m.poll && m.poll.id === poll.id) ? { ...m, poll } : m))
+    );
+  }
+
+  async function handlePollVote(message, answerIds) {
+    if (!message?.poll) return;
+    try {
+      const poll = await votePoll(message.poll.id, { answerId: answerIds[0], answerIds });
+      handlePollUpdate(poll, message.id);
+    } catch (err) {
+      showToast(err.message || 'Could not vote');
+    }
+  }
+
+  async function handlePollRetract(message) {
+    if (!message?.poll) return;
+    try {
+      const poll = await retractPollVote(message.poll.id);
+      handlePollUpdate(poll, message.id);
+    } catch (err) {
+      showToast(err.message || 'Could not retract your vote');
+    }
+  }
+
+  async function handlePollClose(message) {
+    if (!message?.poll) return;
+    try {
+      const poll = await closePoll(message.poll.id);
+      handlePollUpdate(poll, message.id);
+      showToast('Poll ended', 'success');
+    } catch (err) {
+      showToast(err.message || 'Could not close the poll');
+    }
+  }
+
+  function handlePollCreated(res) {
+    if (!res) return;
+    const msg = res.message ? { ...res.message, poll: res.poll || res.message.poll } : null;
+    if (!msg) return;
+    setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+  }
+
+  function applyMemberUpdate(updated, action) {
+    if (!guildDetail) return;
+    if (action === 'remove') {
+      setGuildDetail((prev) => (prev ? { ...prev, members: prev.members.filter((m) => m.user.id !== updated?.user?.id) } : prev));
+      return;
+    }
+    if (!updated || !updated.user) return;
+    setGuildDetail((prev) =>
+      prev
+        ? { ...prev, members: (prev.members || []).map((m) => (m.user.id === updated.user.id ? { ...m, ...updated } : m)) }
+        : prev
+    );
   }
 
   function gotoModal(target) {
@@ -3471,14 +3956,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   setDrawerOpen(false);
                   navigate(`/channels/${activeGuild.id}/${cid}`);
                 }}
-                onCreateChannel={() => {
+                onCreateChannel={(parentId) => {
                   setChannelType(0);
+                  setChannelParent(parentId || null);
                   setModal('channel');
                 }}
-                onCreateVoiceChannel={() => {
+                onCreateVoiceChannel={(parentId) => {
                   setChannelType(2);
+                  setChannelParent(parentId || null);
                   setModal('channel');
                 }}
+                canManageChannels={canManageChannels}
+                onReorderChannels={handleReorderChannels}
                 onVoiceChannelClick={handleVoiceChannelClick}
                 onChannelContextMenu={openChannelContextMenu}
                 onInvite={openInvite}
@@ -3574,6 +4063,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onDmSettings={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onOpenInbox={() => setInboxOpen(true)}
+              onOpenSearch={() => setSearchOpen(true)}
+              onForward={(m) => setForwardTarget(m)}
+              onPollVote={handlePollVote}
+              onPollRetract={handlePollRetract}
+              onPollClose={handlePollClose}
+              onPollCreated={handlePollCreated}
+              onToast={showToast}
             />
           </main>
         ) : dmId ? (
@@ -3636,6 +4132,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onTogglePin={handleTogglePin}
                   onOpenPins={openPins}
                   onOpenInbox={() => setInboxOpen(true)}
+                  onOpenSearch={() => setSearchOpen(true)}
+                  onOpenThreads={openThreadList}
+                  onOpenEvents={() => setEventsOpen(true)}
+                  onCreateThread={handleCreateThread}
+                  onForward={(m) => setForwardTarget(m)}
+                  onPollVote={handlePollVote}
+                  onPollRetract={handlePollRetract}
+                  onPollClose={handlePollClose}
+                  onPollCreated={handlePollCreated}
+                  onToast={showToast}
                 />
               ) : (
                 <div className="chat-empty">
@@ -3703,6 +4209,39 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ) : null}
       </div>
 
+      {threadPanel ? (
+        <ThreadsPanel
+          guild={guildDetail || activeGuild}
+          channel={threadPanel.channel}
+          thread={threadPanel.thread}
+          user={user}
+          members={guildDetail?.members || []}
+          lastEvent={lastEvent}
+          toast={showToast}
+          onClose={() => setThreadPanel(null)}
+          onCloseThread={() => setThreadPanel((prev) => (prev ? { ...prev, thread: null } : prev))}
+          onSelectThread={(t) => setThreadPanel((prev) => (prev ? { ...prev, thread: t } : prev))}
+          onThreadsChanged={(t) => {
+            setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
+          }}
+        />
+      ) : null}
+      {searchOpen ? (
+        <SearchPanel
+          guild={guildDetail || activeGuild || null}
+          channel={activeChannel || activeDm || null}
+          guilds={guilds}
+          dms={dms}
+          user={user}
+          onClose={() => setSearchOpen(false)}
+          onJump={(to) => {
+            setSearchOpen(false);
+            navigate(to);
+          }}
+          toast={showToast}
+        />
+      ) : null}
+
       <div className="mobile-nav-host" hidden={!isMobile}>
         <MobileTabBar
           tab={activeMobileTab}
@@ -3715,7 +4254,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {modal === 'add' ? <AddServerModal onClose={() => setModal(null)} goto={gotoModal} /> : null}
       {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} goto={gotoModal} /> : null}
       {modal === 'join' ? <JoinServerModal onClose={() => setModal(null)} onSubmit={handleJoinServer} goto={gotoModal} /> : null}
-      {modal === 'channel' ? <CreateChannelModal onClose={() => setModal(null)} onSubmit={handleCreateChannel} initialType={channelType} /> : null}
+      {modal === 'channel' ? (
+        <CreateChannelModal
+          onClose={() => {
+            setModal(null);
+            setChannelParent(null);
+          }}
+          onSubmit={handleCreateChannel}
+          initialType={channelType}
+          initialParentId={channelParent}
+          categories={(channels || []).filter((c) => c.type === 4)}
+        />
+      ) : null}
       {modal === 'invite' && invite ? <InviteModal invite={invite} guild={activeGuild || { name: 'your server' }} onClose={() => setModal(null)} /> : null}
       {modal === 'user' ? <UserModal user={user} onClose={() => setModal(null)} onLogout={onLogout} /> : null}
 
@@ -3846,6 +4396,43 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             setGuilds((prev) => prev.map((g) => (g.id === guildId ? { ...g, ...(guildDetail || {}) } : g)));
           }}
           onToast={showToast}
+        />
+      ) : null}
+      {channelSettings ? (
+        <ChannelSettingsModal
+          channel={channelSettings.channel}
+          guild={guildDetail || activeGuild}
+          myPerms={myPerms}
+          toast={showToast}
+          onClose={() => setChannelSettings(null)}
+          onSaved={async (updated) => {
+            applyChannelUpdate(updated);
+            setChannelSettings((prev) => (prev && updated ? { ...prev, channel: { ...prev.channel, ...updated } } : prev));
+          }}
+          onDeleted={handleChannelDeleted}
+        />
+      ) : null}
+      {memberAdmin ? (
+        <MemberAdminModal
+          guild={guildDetail || activeGuild}
+          member={memberAdmin}
+          currentUser={user}
+          toast={showToast}
+          onClose={() => setMemberAdmin(null)}
+          onChanged={applyMemberUpdate}
+        />
+      ) : null}
+      {eventsOpen && activeGuild ? (
+        <EventsModal guild={guildDetail || activeGuild} user={user} onClose={() => setEventsOpen(false)} toast={showToast} />
+      ) : null}
+      {forwardTarget ? (
+        <ForwardModal
+          message={forwardTarget}
+          guilds={guilds}
+          dms={dms}
+          user={user}
+          toast={showToast}
+          onClose={() => setForwardTarget(null)}
         />
       ) : null}
       {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}

@@ -285,7 +285,7 @@ export const patchChannel = (channelId, payload) =>
   api(`/api/channels/${channelId}`, { method: 'PATCH', body: payload });
 export const removeChannel = (channelId) => api(`/api/channels/${channelId}`, { method: 'DELETE' });
 export const reorderChannels = (guildId, channels) =>
-  api(`/api/guilds/${guildId}/channels/reorder`, { method: 'POST', body: { channels } });
+  api(`/api/guilds/${guildId}/channels/reorder`, { method: 'PATCH', body: { channels } });
 export const fetchOverwrites = (channelId) => api(`/api/channels/${channelId}/overwrites`);
 export const putOverwrite = (channelId, targetId, payload) =>
   api(`/api/channels/${channelId}/overwrites/${targetId}`, { method: 'PUT', body: payload });
@@ -311,10 +311,9 @@ export const patchThread = (channelId, threadId, payload) =>
 export const fetchThreadMembers = (channelId, threadId) =>
   api(`/api/channels/${channelId}/threads/${threadId}/members`);
 export const joinThread = (channelId, threadId, userId) =>
-  api(`/api/channels/${channelId}/threads/${threadId}/members${userId ? `/${userId}` : ''}`, {
-    method: 'PUT',
-    body: userId ? {} : {},
-  });
+  userId
+    ? api(`/api/channels/${channelId}/threads/${threadId}/members/${userId}`, { method: 'PUT', body: {} })
+    : api(`/api/channels/${channelId}/threads/${threadId}/members`, { method: 'POST', body: {} });
 export const leaveThread = (channelId, threadId, userId) =>
   api(`/api/channels/${channelId}/threads/${threadId}/members/${userId}`, { method: 'DELETE' });
 

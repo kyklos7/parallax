@@ -1,13 +1,6 @@
-// Canonical API host is parallax-api.kyklos.dev. The legacy parallax.kyklos.dev
-// deploy keeps talking to parallax-api until the infra rename lands.
-function defaultApiBase() {
-  if (typeof window !== 'undefined' && window.location.hostname === 'parallax.kyklos.dev') {
-    return 'https://parallax-api.kyklos.dev';
-  }
-  return 'https://parallax-api.kyklos.dev';
-}
+import { storageGet, storageSet, storageRemove } from './lib/storage.js';
 
-export const API_BASE = (import.meta.env.VITE_API_URL || defaultApiBase()).replace(/\/+$/, '');
+export const API_BASE = (import.meta.env.VITE_API_URL || 'https://parallax-api.kyklos.dev').replace(/\/+$/, '');
 
 export function wsUrl(token) {
   const base = API_BASE.replace(/^http/, 'ws');
@@ -15,20 +8,12 @@ export function wsUrl(token) {
 }
 
 export function getToken() {
-  try {
-    return localStorage.getItem('parallax_token') || '';
-  } catch {
-    return '';
-  }
+  return storageGet('token') || '';
 }
 
 export function setToken(token) {
-  try {
-    if (token) localStorage.setItem('parallax_token', token);
-    else localStorage.removeItem('parallax_token');
-  } catch {
-    /* storage unavailable */
-  }
+  if (token) storageSet('token', token);
+  else storageRemove('token');
 }
 
 export class ApiError extends Error {

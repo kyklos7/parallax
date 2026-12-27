@@ -1,9 +1,9 @@
 # Parallax
 
-A web-based chat app: servers, text channels, realtime messaging, and (in later milestones) voice, video and screen share — with every feature free. (Placeholder product name; the final name is pending.)
+A web-based chat app: servers, text channels, realtime messaging, and (in later milestones) voice, video and screen share — with every feature free.
 
-- **Live app:** https://parallax.kyklos.dev (legacy alias: https://parallax.kyklos.dev)
-- **API + gateway:** https://parallax-api.kyklos.dev (`/api/*`, `wss://parallax-api.kyklos.dev/ws?token=JWT`; legacy: `parallax-api.kyklos.dev`)
+- **Live app:** https://parallax.kyklos.dev
+- **API + gateway:** https://parallax-api.kyklos.dev (`/api/*`, `wss://parallax-api.kyklos.dev/ws?token=JWT`)
 - **Repo:** https://github.com/kyklos7/parallax
 
 ## Layout

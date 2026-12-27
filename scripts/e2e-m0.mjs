@@ -9,7 +9,7 @@ const pwCandidates = [
 const pwPath = pwCandidates.find((p) => p === 'playwright' || fs.existsSync(p)) || 'playwright';
 const { chromium } = require(pwPath);
 
-const CANDIDATES = [process.env.WEB_URL, 'https://parallax.kyklos.dev', 'https://parallax.kyklos.dev', 'http://localhost:5173'].filter(Boolean);
+const CANDIDATES = [process.env.WEB_URL, 'https://parallax.kyklos.dev', 'http://localhost:5173'].filter(Boolean);
 async function pickWeb() {
   for (const url of CANDIDATES) {
     try {

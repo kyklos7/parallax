@@ -10,19 +10,12 @@ import {
   withSkin,
 } from '../lib/emoji.js';
 import { CloseIcon, SearchIcon, SmileIcon } from '../icons.jsx';
-
-const TONE_KEY = 'parallax_emoji_tone';
+import { storageGet, storageSet } from '../lib/storage.js';
 
 export default function EmojiPicker({ onPick, onClose }) {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState(0);
-  const [tone, setTone] = useState(() => {
-    try {
-      return Number(localStorage.getItem(TONE_KEY)) || 0;
-    } catch {
-      return 0;
-    }
-  });
+  const [tone, setTone] = useState(() => Number(storageGet('emoji_tone')) || 0);
   const [toneOpen, setToneOpen] = useState(false);
   const [recents, setRecents] = useState(() => loadRecents());
   const ref = useRef(null);
@@ -51,11 +44,7 @@ export default function EmojiPicker({ onPick, onClose }) {
   function chooseTone(id) {
     setTone(id);
     setToneOpen(false);
-    try {
-      localStorage.setItem(TONE_KEY, String(id));
-    } catch {
-      /* ignore */
-    }
+    storageSet('emoji_tone', id);
   }
 
   function pick(item) {

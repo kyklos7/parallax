@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
 import { fetchMe, getToken, loginUser, registerUser, setToken } from './api.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
+import { storageSet } from './lib/storage.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
 
 function usePath() {
@@ -359,11 +360,7 @@ export default function App() {
   useEffect(() => {
     if (route.name === 'invite') {
       setInviteCode(route.code);
-      try {
-        localStorage.setItem('parallax_pending_invite', route.code);
-      } catch {
-        /* ignore */
-      }
+      storageSet('pending_invite', route.code);
       if (!getToken()) {
         setNotice(`Sign in or create an account to accept this invite (code ${route.code}).`);
         navigate('/login', { replace: true });

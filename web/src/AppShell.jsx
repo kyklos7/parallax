@@ -31,6 +31,7 @@ import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel } from 
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
+import { storageGet, storageRemove, storageSet } from './lib/storage.js';
 import {
   API_BASE,
   createChannel,
@@ -1561,18 +1562,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     if (!booted) return;
     let code = pendingInvite;
     if (!code) {
-      try {
-        code = localStorage.getItem('parallax_pending_invite');
-      } catch {
-        code = null;
-      }
+      code = storageGet('pending_invite');
     }
     if (!code) return;
-    try {
-      localStorage.removeItem('parallax_pending_invite');
-    } catch {
-      /* ignore */
-    }
+    storageRemove('pending_invite');
     onInviteConsumed?.();
     joinByCode(code).catch((err) => showToast(err.message || 'Could not join that server'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1642,12 +1635,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setMessages([]);
     setMessagesLoading(true);
     setNewDividerId(null);
-    let previousRead = null;
-    try {
-      previousRead = localStorage.getItem(`parallax_lastread:${channelId}`);
-    } catch {
-      previousRead = null;
-    }
+    const previousRead = storageGet(`lastread:${channelId}`);
     fetchMessages(channelId, { limit: 50 })
       .then((rows) => {
         if (cancelled) return;
@@ -1660,11 +1648,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
         setNewDividerId(divider);
         if (chrono.length) {
-          try {
-            localStorage.setItem(`parallax_lastread:${channelId}`, chrono[chrono.length - 1].id);
-          } catch {
-            /* ignore */
-          }
+          storageSet(`lastread:${channelId}`, chrono[chrono.length - 1].id);
         }
       })
       .catch((err) => {
@@ -1753,11 +1737,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       case 'MESSAGE_CREATE': {
         if (!data || data.channelId !== channelRef.current) break;
         setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
-        try {
-          localStorage.setItem(`parallax_lastread:${data.channelId}`, data.id);
-        } catch {
-          /* ignore */
-        }
+        storageSet(`lastread:${data.channelId}`, data.id);
         setTyping((prev) => {
           const users = prev[data.channelId];
           if (!users || !users[data.author.id]) return prev;

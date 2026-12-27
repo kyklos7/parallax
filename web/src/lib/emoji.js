@@ -1,4 +1,5 @@
 import { EMOJIS, EMOJI_CATEGORIES } from './emojiData.js';
+import { storageGet, storageSetJson } from './storage.js';
 
 export { EMOJI_CATEGORIES };
 
@@ -76,13 +77,13 @@ export function autocompleteEmojis(query, limit = 8) {
   return [...prefix, ...contains].slice(0, limit);
 }
 
-const RECENTS_KEY = 'parallax_emoji_recents';
-
 export function loadRecents() {
+  const raw = storageGet('emoji_recents');
+  if (!raw) return [];
   try {
-    const raw = JSON.parse(localStorage.getItem(RECENTS_KEY) || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
       .map((item) => (typeof item === 'string' ? byChar.get(item) : byChar.get(item.e)))
       .filter(Boolean)
       .slice(0, 24);
@@ -93,14 +94,10 @@ export function loadRecents() {
 
 export function saveRecent(item) {
   if (!item) return [];
-  try {
-    const current = loadRecents().filter((x) => x.e !== item.e);
-    const next = [item, ...current].slice(0, 24);
-    localStorage.setItem(RECENTS_KEY, JSON.stringify(next.map((x) => ({ e: x.e, n: x.n }))));
-    return next;
-  } catch {
-    return [];
-  }
+  const current = loadRecents().filter((x) => x.e !== item.e);
+  const next = [item, ...current].slice(0, 24);
+  storageSetJson('emoji_recents', next.map((x) => ({ e: x.e, n: x.n })));
+  return next;
 }
 
 export function emojiCategories() {

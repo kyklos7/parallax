@@ -505,6 +505,42 @@ if (db.pragma('user_version', { simple: true }) < 6) {
   migrate();
   db.pragma('foreign_keys = ON');
 }
+
+if (db.pragma('user_version', { simple: true }) < 7) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    addColumn('guilds', 'discovery', 'discovery INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'tags', "tags TEXT NOT NULL DEFAULT '[]'");
+    addColumn('guilds', 'category', 'category TEXT');
+    addColumn('guilds', 'vanity_code', 'vanity_code TEXT');
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_guilds_vanity ON guilds(vanity_code) WHERE vanity_code IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS guild_templates (
+        code TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        creator_id TEXT NOT NULL,
+        snapshot TEXT NOT NULL,
+        uses INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS soundboard_sounds (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        volume INTEGER NOT NULL DEFAULT 100,
+        uploader_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_soundboard_guild ON soundboard_sounds(guild_id, created_at);
+    `);
+    db.pragma('user_version = 7');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

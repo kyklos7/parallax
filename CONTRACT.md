@@ -321,9 +321,34 @@ Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HIST
 ### Audit log
 | Method | Path | Query | Response |
 |---|---|---|---|
-| GET | `/api/guilds/:id/audit-logs` | `?limit=50&before=<entryId>&actionType=` | `[AuditLogEntry]` (VIEW_AUDIT_LOG; newest-first). |
+| GET | `/api/guilds/:id/audit-logs` | `?limit=50&before=<entryId>&actionType=A,B&userId=<actorId>&targetId=&targetType=&from=<ms>&to=<ms>` | `[AuditLogEntry]` (VIEW_AUDIT_LOG; newest-first). |
 
-Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`, `GUILD_UPDATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `EVENT_CREATE`, `EVENT_UPDATE`, `EVENT_DELETE`, `AUTOMOD_ACTION`, `AUTOMOD_RULE_CREATE`, `AUTOMOD_RULE_UPDATE`, `AUTOMOD_RULE_DELETE`, `WEBHOOK_CREATE`, `WEBHOOK_DELETE`.
+`changes` values are `{before, after}` diffs where applicable (create events carry `{after}`); `reason` is preserved when supplied (e.g. kick/ban/timeout/channel edit). `actionType` accepts a comma-separated list; `from`/`to` are inclusive epoch-ms bounds; `before` is an entry-id cursor.
+
+Audit actions: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`, `GUILD_UPDATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `EVENT_CREATE`, `EVENT_UPDATE`, `EVENT_DELETE`, `AUTOMOD_ACTION`, `AUTOMOD_RULE_CREATE`, `AUTOMOD_RULE_UPDATE`, `AUTOMOD_RULE_DELETE`, `WEBHOOK_CREATE`, `WEBHOOK_DELETE`.
+
+### Templates, discovery & vanity
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| POST | `/api/guilds/:id/templates` | `{name?,description?}` | `201 Template+counts` (MANAGE_GUILD; snapshots roles, channels, categories, role overwrites). |
+| GET | `/api/guilds/:id/templates` | — | `[Template]` (MANAGE_GUILD). |
+| GET | `/api/templates/:code` | — | Public template preview incl. `snapshot:{name,icon,description,roles:[...],channels:[{name,type,position,topic,nsfw,parentIndex,overwrites:[{roleIndex,allow,deny}]}]}`. |
+| POST | `/api/templates/:code` | `{name?}` | `201 GuildDetail` — creates a new guild from the template, maps roles/categories/overwrites, increments `uses`; emits `GUILD_CREATE`. |
+| DELETE | `/api/templates/:code` | — | `204` (creator or MANAGE_GUILD). |
+| GET | `/api/discovery/guilds` | `?q=&tag=&category=&limit=24&offset=0` | `{total,guilds:[Card]}` public (only `discoverable` guilds). |
+| GET | `/api/discovery/guilds/:id` | — | `Card + channels:[{id,name,type,position}]` (404 unless discoverable). |
+| GET | `/api/vanity/:code` | — | Public guild preview by vanity code (404 if unset). |
+
+`PATCH /api/guilds/:id` accepts `{name?,description?,icon?,discoverable?,tags?:[string],category?,vanityCode?}` (MANAGE_GUILD; `vanityCode` lowercase `[a-z0-9-]{2,32}`, unique → 409). Guild summaries now include `discoverable,tags,category,vanityCode`. Discovery `Card`: `{id,name,icon,description,memberCount,onlineCount,tags,category,createdAt}`.
+
+### Soundboard
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/soundboard` | — | `[Sound]` (member). |
+| POST | `/api/guilds/:id/soundboard` | multipart `file` (audio/*) + `name` (1-32) + `volume?` (0-200, default 100) — or JSON `{name,url}`, requires SPEAK | `201 Sound {id,guildId,name,url,volume,uploaderId,createdAt}`. |
+| DELETE | `/api/guilds/:id/soundboard/:soundId` | — | `204` (uploader or MANAGE_GUILD). |
+
+WS: client sends `{type:"SOUNDBOARD_SEND",data:{channelId,soundId}}` while in that voice channel → server broadcasts `VOICE_SOUNDBOARD_SEND {guildId,channelId,soundId,sound:{id,name,url,volume},userId}` to channel viewers; errors (`ERROR`) if not in voice or invalid sound.
 
 ### Uploads
 | Method | Path | Body | Response |
@@ -465,6 +490,7 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `AUTOMOD_RULE_DELETE` | `{guildId,ruleId}` |
 | `INTERACTION_CREATE` | `Interaction` (sent to the bot user's connections) |
 | `INTERACTION_RESPONSE_OK` | `{interactionId,status}` |
+| `VOICE_SOUNDBOARD_SEND` | `{guildId,channelId,soundId,sound:{id,name,url,volume},userId}` |
 
 Fan-out rules (security — phase 2):
 - Guild membership events (GUILD_UPDATE, GUILD_MEMBER_*, ROLE_*, FRIEND_*, PRESENCE_UPDATE guild-scoped, GUILD_BAN_*) go to **current members** of the guild.
@@ -486,6 +512,7 @@ Fan-out rules (security — phase 2):
 | `VOICE_STATE_UPDATE` | `{selfMute?,selfDeaf?,video?,streaming?}` | Updates own voice state flags; broadcasts `VOICE_STATE_UPDATE` to guild members. |
 | `VOICE_SIGNAL` | `{toUserId,data}` | Relays `{type:"VOICE_SIGNAL",data:{fromUserId,data}}` to `toUserId` (must be in the same voice channel, else dropped/ERROR). |
 | `INTERACTION_RESPONSE` | `{interactionId,type,data}` (bot token only) | Responds to a pending interaction (types 1/4/5); posts bot message and broadcasts `MESSAGE_CREATE` when type 4. |
+| `SOUNDBOARD_SEND` | `{channelId,soundId}` | Broadcasts `VOICE_SOUNDBOARD_SEND` to the voice channel's viewers; requires being in that voice channel. |
 
 Disconnect: any voice state owned by the closed connection is cleared and `VOICE_STATE_UPDATE {channelId:null}` is broadcast. Multiple connections per user are allowed; presence is online if ≥1 connection; voice state belongs to the connection.
 

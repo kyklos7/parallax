@@ -14,6 +14,7 @@ import eventRoutes from './routes/events.js';
 import automodRoutes from './routes/automod.js';
 import appRoutes from './routes/apps.js';
 import webhookRoutes from './routes/webhooks.js';
+import guildmetaRoutes from './routes/guildmeta.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -95,6 +96,7 @@ app.use(eventRoutes);
 app.use(automodRoutes);
 app.use(appRoutes);
 app.use(webhookRoutes);
+app.use(guildmetaRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });

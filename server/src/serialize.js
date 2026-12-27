@@ -151,6 +151,12 @@ export function channelPublic(row) {
 export function guildSummary(guildId) {
   const g = getGuildRow(guildId);
   if (!g) return null;
+  let tags = [];
+  try {
+    tags = JSON.parse(g.tags || '[]');
+  } catch {
+    tags = [];
+  }
   return {
     id: g.id,
     name: g.name,
@@ -158,6 +164,10 @@ export function guildSummary(guildId) {
     description: g.description || '',
     ownerId: g.owner_id,
     createdAt: g.created_at,
+    discoverable: !!g.discovery,
+    tags: Array.isArray(tags) ? tags : [],
+    category: g.category || null,
+    vanityCode: g.vanity_code || null,
     channels: getChannels(guildId).map(channelPublic),
   };
 }

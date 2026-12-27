@@ -484,6 +484,48 @@ export function initHub(server) {
         return;
       }
 
+      if (type === 'SOUNDBOARD_SEND') {
+        const channelId = String(data.channelId || '');
+        const soundId = String(data.soundId || '');
+        const channel = getChannelRow(channelId);
+        if (!channel || ![2, 13].includes(channel.type)) {
+          sendErr('Unknown voice channel');
+          return;
+        }
+        const st = voiceStates.get(user.id);
+        if (!st || st.channelId !== channelId) {
+          sendErr('Not in voice channel');
+          return;
+        }
+        if (
+          channel.guild_id &&
+          (!isMember(channel.guild_id, user.id) ||
+            !canChannel(channel, user.id, PERMS.VIEW_CHANNEL) ||
+            !canChannel(channel, user.id, PERMS.CONNECT))
+        ) {
+          sendErr('Missing Access');
+          return;
+        }
+        const sound = db
+          .prepare('SELECT * FROM soundboard_sounds WHERE id = ? AND guild_id = ?')
+          .get(soundId, channel.guild_id);
+        if (!sound) {
+          sendErr('Unknown Sound');
+          return;
+        }
+        broadcastChannel(channel, {
+          type: 'VOICE_SOUNDBOARD_SEND',
+          data: {
+            guildId: channel.guild_id || null,
+            channelId: channel.id,
+            soundId: sound.id,
+            sound: { id: sound.id, name: sound.name, url: sound.url, volume: sound.volume },
+            userId: user.id,
+          },
+        });
+        return;
+      }
+
       if (type === 'INTERACTION_RESPONSE') {
         const interactionId = String(data.interactionId || '');
         const row = db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(interactionId);

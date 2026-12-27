@@ -126,8 +126,44 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     args.push(icon);
     changes.icon = { before: guild.icon || null, after: icon };
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'discoverable')) {
+    const val = body.discoverable ? 1 : 0;
+    sets.push('discovery = ?');
+    args.push(val);
+    changes.discoverable = { before: !!guild.discovery, after: !!val };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'tags')) {
+    if (!Array.isArray(body.tags)) throw httpError(400, 'tags must be an array');
+    const tags = [...new Set(body.tags.map((t) => String(t).trim().toLowerCase()).filter(Boolean))].slice(0, 10);
+    if (tags.some((t) => t.length > 32)) throw httpError(400, 'tag too long (max 32)');
+    sets.push('tags = ?');
+    args.push(JSON.stringify(tags));
+    changes.tags = { before: guild.tags, after: tags };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'category')) {
+    const cat = body.category === null ? null : String(body.category).trim().toLowerCase().slice(0, 32) || null;
+    sets.push('category = ?');
+    args.push(cat);
+    changes.category = { before: guild.category || null, after: cat };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'vanityCode')) {
+    let code = body.vanityCode === null || body.vanityCode === '' ? null : String(body.vanityCode).trim().toLowerCase();
+    if (code !== null && !/^[a-z0-9-]{2,32}$/.test(code)) throw httpError(400, 'vanityCode must be 2-32 chars: lowercase letters, numbers, dashes');
+    if (code) {
+      const taken = db.prepare('SELECT id FROM guilds WHERE vanity_code = ? AND id != ?').get(code, guild.id);
+      if (taken) throw httpError(409, 'Vanity URL already in use');
+    }
+    sets.push('vanity_code = ?');
+    args.push(code);
+    changes.vanityCode = { before: guild.vanity_code || null, after: code };
+  }
   if (sets.length) {
-    db.prepare(`UPDATE guilds SET ${sets.join(', ')} WHERE id = ?`).run(...args, guild.id);
+    try {
+      db.prepare(`UPDATE guilds SET ${sets.join(', ')} WHERE id = ?`).run(...args, guild.id);
+    } catch (err) {
+      if (uniqueViolation(err)) throw httpError(409, 'Vanity URL already in use');
+      throw err;
+    }
     writeAudit(guild.id, req.user.id, 'GUILD_UPDATE', guild.id, 'guild', changes, body.reason || null);
     guildUpdateEmit(guild.id);
   }
@@ -401,7 +437,7 @@ router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
   ).run(id, guild.id, name, permissions, color, hoist, mentionable, position, now);
   const role = rolePublic(getRoleRow(id));
-  writeAudit(guild.id, req.user.id, 'ROLE_CREATE', id, 'role', { name, permissions });
+  writeAudit(guild.id, req.user.id, 'ROLE_CREATE', id, 'role', { name: { after: name }, permissions: { after: permissions }, color: { after: color } });
   broadcastGuild(guild.id, { type: 'ROLE_CREATE', data: role });
   res.status(201).json(role);
 });
@@ -592,11 +628,43 @@ router.get('/api/guilds/:id/audit-logs', authRequired, (req, res) => {
   const limit = clampInt(req.query.limit, 1, 100, 50);
   const before = typeof req.query.before === 'string' && req.query.before ? req.query.before : null;
   const actionType = typeof req.query.actionType === 'string' && req.query.actionType ? req.query.actionType : null;
+  const userId = typeof req.query.userId === 'string' && req.query.userId ? req.query.userId : null;
+  const targetId = typeof req.query.targetId === 'string' && req.query.targetId ? req.query.targetId : null;
+  const targetType = typeof req.query.targetType === 'string' && req.query.targetType ? req.query.targetType : null;
   let sql = 'SELECT * FROM audit_log WHERE guild_id = ?';
   const params = [guild.id];
   if (actionType) {
-    sql += ' AND action_type = ?';
-    params.push(actionType);
+    const types = actionType.split(',').map((s) => s.trim()).filter(Boolean);
+    if (types.length) {
+      sql += ` AND action_type IN (${types.map(() => '?').join(',')})`;
+      params.push(...types);
+    }
+  }
+  if (userId) {
+    sql += ' AND actor_id = ?';
+    params.push(userId);
+  }
+  if (targetId) {
+    sql += ' AND target_id = ?';
+    params.push(targetId);
+  }
+  if (targetType) {
+    sql += ' AND target_type = ?';
+    params.push(targetType);
+  }
+  if (req.query.from !== undefined || req.query.to !== undefined) {
+    if (req.query.from !== undefined) {
+      const from = Number(req.query.from);
+      if (!Number.isFinite(from)) throw httpError(400, 'Invalid from timestamp');
+      sql += ' AND created_at >= ?';
+      params.push(from);
+    }
+    if (req.query.to !== undefined) {
+      const to = Number(req.query.to);
+      if (!Number.isFinite(to)) throw httpError(400, 'Invalid to timestamp');
+      sql += ' AND created_at <= ?';
+      params.push(to);
+    }
   }
   if (before) {
     const cur = db.prepare('SELECT created_at, id FROM audit_log WHERE id = ? AND guild_id = ?').get(before, guild.id);

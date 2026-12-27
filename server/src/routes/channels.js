@@ -78,7 +78,7 @@ router.post('/api/guilds/:id/channels', authRequired, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`
   ).run(id, guild.id, name, type, position, topic, nsfw, parentId, now);
   const channel = channelPublic(getChannelRow(id));
-  writeAudit(guild.id, req.user.id, 'CHANNEL_CREATE', id, 'channel', { name, type });
+  writeAudit(guild.id, req.user.id, 'CHANNEL_CREATE', id, 'channel', { name: { after: name }, type: { after: type } });
   broadcastChannel(getChannelRow(id), { type: 'CHANNEL_CREATE', data: channel });
   res.status(201).json(channel);
 });

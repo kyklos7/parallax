@@ -1,7 +1,8 @@
-# Untitled Chat API + Gateway Contract
+# Parallax API + Gateway Contract
 
 Status: **phase 1** (M0 endpoints remain backward-compatible).
-Base URL: `https://parallax-api.kyklos.dev` · Gateway: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`
+Base URL: `https://parallax-api.kyklos.dev` (transitioning to `https://parallax-api.kyklos.dev`) · Gateway: `wss://parallax-api.kyklos.dev/ws?token=<JWT>` (transitioning to `wss://parallax-api.kyklos.dev/ws?token=<JWT>`).
+CORS allows `https://parallax.kyklos.dev` and `https://parallax.kyklos.dev` during the rebrand.
 All REST bodies are JSON unless noted (`multipart/form-data` for uploads). Auth header: `Authorization: Bearer <JWT>`.
 Errors: `{ "error": "<message>" }` with `400` bad input, `401` unauthenticated, `403` missing permission/access, `404` unknown resource, `409` conflict, `410` expired invite, `413` too large, `429` rate limited.
 

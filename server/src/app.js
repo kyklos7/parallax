@@ -16,7 +16,7 @@ app.use(express.json({ limit: '2mb' }));
 const LOCALHOST_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 function originAllowed(origin) {
   if (!origin) return false;
-  return origin === 'https://parallax.kyklos.dev' || LOCALHOST_RE.test(origin);
+  return origin === 'https://parallax.kyklos.dev' || origin === 'https://parallax.kyklos.dev' || LOCALHOST_RE.test(origin);
 }
 
 app.use((req, res, next) => {
@@ -59,7 +59,7 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/', (req, res) => {
-  res.json({ service: 'Untitled Chat API', health: '/api/health', websocket: '/ws?token=JWT' });
+  res.json({ service: 'Parallax API', health: '/api/health', websocket: '/ws?token=JWT' });
 });
 
 // static uploads

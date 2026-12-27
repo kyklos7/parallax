@@ -67,6 +67,7 @@ import EventsModal from './components/EventsModal.jsx';
 import ForwardModal from './components/ForwardModal.jsx';
 import PollModal from './components/PollModal.jsx';
 import PollCard from './components/PollCard.jsx';
+import SoundboardModal from './components/SoundboardModal.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import {
   API_BASE,
@@ -80,8 +81,10 @@ import {
   createGuild,
   createGuildChannel,
   createInvite,
+  createPoll,
   createThread,
   closePoll,
+  fetchCommands,
   deleteMyAvatar,
   deleteMyBanner,
   deleteChannel,
@@ -99,8 +102,10 @@ import {
   getToken,
   joinInvite,
   mediaUrl,
+  patchMember,
   pinMessage,
   reorderChannels,
+  sendMessageFull,
   retractPollVote,
   votePoll,
   removeReaction,
@@ -1040,8 +1045,11 @@ function Chat({
   onPollClose,
   onPollCreated,
   onToast,
+  onRunCommand,
 }) {
   const [draft, setDraft] = useState('');
+  const [commands, setCommands] = useState({ builtins: [], application: [] });
+  const [cmdIndex, setCmdIndex] = useState(0);
   const [replyTarget, setReplyTarget] = useState(null);
   const [reactionPicker, setReactionPicker] = useState(null);
   const [reactionFor, setReactionFor] = useState(null);
@@ -1066,6 +1074,28 @@ function Chat({
   const dmName = isDm ? dmChannelName(channel, user) : channel.name;
   const dmStatus = dmOther ? dmOther.presence || 'offline' : null;
   const composerPlaceholder = isDm ? `Message @${dmName}` : `Message #${channel.name}`;
+  const slashMatch = /^\/([a-z0-9_-]*)$/i.exec(draft);
+  const cmdToken = slashMatch ? slashMatch[1].toLowerCase() : null;
+  const cmdList = slashMatch
+    ? [
+        ...(commands.builtins || []).filter((c) => c.name.startsWith(cmdToken)).map((c) => ({ ...c, builtin: true })),
+        ...(commands.application || [])
+          .filter((c) => c.name.startsWith(cmdToken))
+          .map((c) => ({ ...c, builtin: false, usage: `/${c.name}` })),
+      ].slice(0, 10)
+    : [];
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCommands()
+      .then((d) => {
+        if (!cancelled && d) setCommands({ builtins: d.builtins || [], application: d.application || [] });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const ctx = useMemo(() => {
     const usersById = {};
@@ -1197,11 +1227,45 @@ function Chat({
   }
 
   async function submit() {
-    const text = draft.trim();
+    let text = draft.trim();
     if (!text) return;
+    const opts = {};
+    let runExternal = null;
+    if (cmdList.length && cmdToken !== null) {
+      chooseCommand(cmdList[0]);
+      return;
+    }
+    if (text.startsWith('/')) {
+      const m = /^\/([a-z0-9_-]+)(?:\s+([\s\S]*))?$/i.exec(text);
+      if (m) {
+        const name = m[1].toLowerCase();
+        const args = (m[2] || '').trim();
+        if (name === 'tts') {
+          if (!args) {
+            onToast && onToast('Usage: /tts <message>');
+            return;
+          }
+          text = args;
+          opts.tts = true;
+        } else if (name === 'me') {
+          text = `*${args || 'waves'}*`;
+        } else if (name === 'spoiler') {
+          text = `||${args || 'spoiler'}||`;
+        } else if (name === 'shrug') {
+          text = `${args} ¯\\_(ツ)_/¯`.trim();
+        } else if (name === 'tableflip') {
+          text = `${args} (╯°□°）╯︵ ┻━┻`.trim();
+        } else if (name === 'unflip') {
+          text = `${args} ┬─┬ノ( º _ ºノ)`.trim();
+        } else {
+          runExternal = { name, args };
+        }
+      }
+    }
     setDraft('');
     setEmojiQuery(null);
     setEmojiResults([]);
+    setCmdIndex(0);
     // Sending ends the current typing burst: the next keystroke should emit
     // TYPING_START again immediately instead of waiting out the throttle.
     lastTypingRef.current = 0;
@@ -1209,14 +1273,32 @@ function Chat({
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';
     });
+    if (runExternal) {
+      if (onRunCommand) {
+        const handled = await onRunCommand(runExternal.name, runExternal.args, channel);
+        if (!handled) setDraft(`/${runExternal.name} ${runExternal.args}`.trim());
+      } else {
+        onToast && onToast(`Unknown command /${runExternal.name}`);
+      }
+      return;
+    }
     const replyTo = replyTarget ? replyTarget.id : null;
     setReplyTarget(null);
     try {
-      await onSend(text, replyTo);
+      await onSend(text, replyTo, opts);
     } catch {
       setDraft(text);
       if (replyTo) setReplyTarget(replyTarget);
     }
+  }
+
+  function chooseCommand(cmd) {
+    if (!cmd) return;
+    setDraft(`/${cmd.name} `);
+    setCmdIndex(0);
+    requestAnimationFrame(() => {
+      if (taRef.current) taRef.current.focus();
+    });
   }
 
   function wrapSelection(marker) {
@@ -1237,6 +1319,23 @@ function Chat({
 
   function onKeyDown(e) {
     const mod = e.ctrlKey || e.metaKey;
+    if (cmdList.length) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setCmdIndex((i) => (i + 1) % cmdList.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setCmdIndex((i) => (i - 1 + cmdList.length) % cmdList.length);
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        chooseCommand(cmdList[cmdIndex] || cmdList[0]);
+        return;
+      }
+    }
     if (mod && !e.shiftKey && !e.altKey && ['b', 'i', 'u'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       wrapSelection({ b: '**', i: '*', u: '__' }[e.key.toLowerCase()]);
@@ -1580,6 +1679,26 @@ function Chat({
                 setReactionFor(null);
               }}
             />
+          </div>
+        ) : null}
+        {cmdList.length ? (
+          <div className="command-menu" role="listbox" aria-label="Slash commands">
+            {cmdList.map((c, i) => (
+              <button
+                key={`${c.builtin ? 'b' : 'a'}-${c.id || c.name}`}
+                type="button"
+                role="option"
+                aria-selected={i === cmdIndex}
+                className={`command-item ${i === cmdIndex ? 'active' : ''}`}
+                onMouseEnter={() => setCmdIndex(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => chooseCommand(c)}
+              >
+                <span className="command-name">/{c.name}</span>
+                <span className="command-desc">{c.description}</span>
+                <span className="command-usage">{c.usage}</span>
+              </button>
+            ))}
           </div>
         ) : null}
         {emojiQuery && emojiResults.length ? (
@@ -2150,6 +2269,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [forwardTarget, setForwardTarget] = useState(null);
   const [memberAdmin, setMemberAdmin] = useState(null);
   const [channelSettings, setChannelSettings] = useState(null);
+  const [soundboardOpen, setSoundboardOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -3288,11 +3408,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
 
   const handleSend = useCallback(
-    async (content, replyTo) => {
+    async (content, replyTo, opts = {}) => {
       const cid = channelRef.current;
       if (!cid) return;
       const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const msg = await sendMessage(cid, content, nonce, replyTo);
+      const msg = opts.tts
+        ? await sendMessageFull(cid, { content, nonce, ...(replyTo ? { replyTo } : {}), tts: true })
+        : await sendMessage(cid, content, nonce, replyTo);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
     },
     []
@@ -3697,6 +3819,71 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     );
   }
 
+  async function runSlashCommand(name, args, channel) {
+    try {
+      if (name === 'nick') {
+        if (!guildId) {
+          showToast('Nicknames are only available in servers');
+          return true;
+        }
+        if (!args.trim()) {
+          showToast('Usage: /nick <nickname>');
+          return true;
+        }
+        await patchMember(guildId, user.id, { nickname: args.trim() });
+        await reloadGuildDetail();
+        showToast('Nickname updated', 'success');
+        return true;
+      }
+      if (name === 'poll') {
+        const parts = args.split('|').map((x) => x.trim()).filter(Boolean);
+        if (parts.length < 3) {
+          showToast('Usage: /poll question | option 1 | option 2');
+          return true;
+        }
+        const res = await createPoll(channel.id, {
+          question: parts[0],
+          answers: parts.slice(1),
+          durationSeconds: 86400,
+        });
+        handlePollCreated(res);
+        return true;
+      }
+      if (name === 'join') {
+        const q = args.trim().toLowerCase();
+        const target = (channels || []).find(
+          (c) => (c.type === 2 || c.type === 13) && (!q || c.name.toLowerCase().includes(q))
+        );
+        if (!target) {
+          showToast('No matching voice channel');
+          return true;
+        }
+        await handleVoiceChannelClick(target);
+        return true;
+      }
+      if (name === 'leave') {
+        try {
+          voiceRef.current?.leave?.();
+        } catch {
+          /* ignore */
+        }
+        return true;
+      }
+      if (name === 'invite') {
+        await openInvite();
+        return true;
+      }
+      if (name === 'gif') {
+        showToast('GIF search is not configured on this server');
+        return true;
+      }
+      return false;
+    } catch (err) {
+      showToast(err.message || 'Command failed');
+      return true;
+    }
+  }
+
   function gotoModal(target) {
     setModal(target);
   }
@@ -4070,6 +4257,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onPollClose={handlePollClose}
               onPollCreated={handlePollCreated}
               onToast={showToast}
+              onRunCommand={runSlashCommand}
             />
           </main>
         ) : dmId ? (
@@ -4142,6 +4330,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onPollClose={handlePollClose}
                   onPollCreated={handlePollCreated}
                   onToast={showToast}
+                  onRunCommand={runSlashCommand}
                 />
               ) : (
                 <div className="chat-empty">
@@ -4209,6 +4398,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ) : null}
       </div>
 
+      {voiceSnap.joined && activeGuild && voiceSnap.channelId ? (
+        <button
+          type="button"
+          className="soundboard-fab"
+          aria-label="Open soundboard"
+          title="Soundboard"
+          onClick={() => setSoundboardOpen(true)}
+        >
+          <VolumeIcon size={18} /> Soundboard
+        </button>
+      ) : null}
+      {soundboardOpen && guildId && voiceSnap.channelId ? (
+        <SoundboardModal
+          guildId={guildId}
+          channelId={voiceSnap.channelId}
+          sendGateway={sendGateway}
+          onClose={() => setSoundboardOpen(false)}
+          toast={showToast}
+        />
+      ) : null}
       {threadPanel ? (
         <ThreadsPanel
           guild={guildDetail || activeGuild}

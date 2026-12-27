@@ -5607,3 +5607,102 @@ a:hover {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* Slash command menu */
+.command-menu {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 100%;
+  margin-bottom: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--menu);
+  border-radius: 8px;
+  padding: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.command-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--text-normal);
+}
+.command-item.active,
+.command-item:hover {
+  background: var(--hover-strong);
+}
+.command-name {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+.command-desc {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.command-usage {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Soundboard */
+.soundboard-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 88px;
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--modal);
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.soundboard-fab:hover {
+  background: var(--menu);
+}
+.soundboard-modal {
+  max-width: 520px;
+}
+.soundboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.soundboard-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--lower);
+  color: var(--text-normal);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.soundboard-btn:hover {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}

@@ -6,6 +6,7 @@ import { attachmentPublic, emojiPublic, stickerPublic } from '../serialize.js';
 import { uploadAny, uploadImage, saveUploadedFile } from '../storage.js';
 import { requireChannelAccess, requireGuildMember, requireChannelPerm } from '../helpers.js';
 import { PERMS, requireGuildPerm } from '../perms.js';
+import { enforceRateLimit } from '../ratelimit.js';
 
 const router = express.Router();
 
@@ -14,6 +15,7 @@ const router = express.Router();
 // ---------------------------------------------------------------------------
 
 router.post('/api/uploads', authRequired, uploadAny.single('file'), (req, res) => {
+  if (enforceRateLimit(req, res, 'upload', 60, 60000)) return;
   if (!req.file) throw httpError(400, 'file is required');
   const channelId = typeof (req.body || {}).channelId === 'string' ? req.body.channelId : null;
   if (channelId) {

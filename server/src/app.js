@@ -19,6 +19,8 @@ import accountRoutes from './routes/account.js';
 import messagingRoutes from './routes/messaging.js';
 import pushRoutes from './routes/push.js';
 import serverExtrasRoutes from './routes/serverextras.js';
+import { authRateLimit } from './ratelimit.js';
+import { materializeRecurringEvents } from './recurrence.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -49,6 +51,7 @@ app.use((req, res, next) => {
 });
 
 // health + root
+app.use(authRateLimit);
 app.get('/api/health', (req, res) => {
   let dbOk = false;
   try {
@@ -105,6 +108,23 @@ app.use(accountRoutes);
 app.use(messagingRoutes);
 app.use(pushRoutes);
 app.use(serverExtrasRoutes);
+
+// recurring event materialization (lazy on reads, plus periodic)
+const materializeTimer = setInterval(() => {
+  try {
+    materializeRecurringEvents();
+  } catch (err) {
+    console.error('[parallax] recurrence tick failed:', err.message);
+  }
+}, 60000);
+if (materializeTimer.unref) materializeTimer.unref();
+setTimeout(() => {
+  try {
+    materializeRecurringEvents();
+  } catch {
+    /* ignore */
+  }
+}, 1500).unref?.();
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });

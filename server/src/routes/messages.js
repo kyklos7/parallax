@@ -19,6 +19,7 @@ import { processMentions } from '../notify.js';
 import { attachAlertsToMessage, runAutomod } from '../automod.js';
 import { addThreadMember, bumpThreadActivity, isThreadMember, parseThreadMeta } from '../threads.js';
 import { sendPushToUser } from '../push.js';
+import { enforceRateLimit } from '../ratelimit.js';
 
 const router = express.Router();
 
@@ -96,6 +97,7 @@ router.get('/api/channels/:id/messages', authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.post('/api/channels/:id/messages', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'msg', 120, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   if (channel.guild_id) {
     requireChannelPerm(channel, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
@@ -245,6 +247,7 @@ router.delete('/api/messages/:id', authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 
 function react(req, res, add) {
+  if (enforceRateLimit(req, res, 'react', 180, 60000)) return;
   const { row, channel } = requireMessageWithAccess(req.params.id, req.user.id);
   const emoji = String(req.params.emoji || '').trim();
   if (!emoji || emoji.length > 64) throw httpError(400, 'Invalid emoji');

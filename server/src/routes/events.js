@@ -6,6 +6,7 @@ import { userWithLivePresence } from '../serialize.js';
 import { broadcastGuild } from '../hub.js';
 import { requireGuildMember } from '../helpers.js';
 import { PERMS, canGuild, requireGuildPerm } from '../perms.js';
+import { cancelFutureOccurrences, materializeRecurringEvents } from '../recurrence.js';
 
 const router = express.Router();
 
@@ -87,6 +88,8 @@ function eventPublic(row, viewerId = null) {
     entityType: row.entity_type,
     location: meta.location || null,
     recurrence: parseRecurrenceStored(row),
+    parentEventId: row.parent_event_id || null,
+    occurrenceIndex: row.occurrence_index || 0,
     image: row.image || null,
     interestedCount: stats.interestedCount,
     userInterest: stats.userInterest,
@@ -179,6 +182,7 @@ const COLUMN = {
 
 router.get('/api/guilds/:id/events', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
+  materializeRecurringEvents({ guildId: req.params.id });
   const now = Date.now();
   const upcoming = req.query.upcoming === 'true' || req.query.upcoming === '1';
   const status = typeof req.query.status === 'string' && req.query.status ? req.query.status.toUpperCase() : null;
@@ -206,6 +210,7 @@ router.get('/api/guilds/:id/events', authRequired, (req, res) => {
 });
 
 router.get('/api/users/@me/events/upcoming', authRequired, (req, res) => {
+  materializeRecurringEvents();
   const now = Date.now();
   const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '50'), 10) || 50));
   const rows = db
@@ -252,6 +257,7 @@ router.post('/api/guilds/:id/events', authRequired, (req, res) => {
   const payload = eventPublic(row, req.user.id);
   writeAudit(guild.id, req.user.id, 'EVENT_CREATE', id, 'event', { name: fields.name, scheduledStartTime: fields.scheduledStartTime });
   broadcastGuild(guild.id, { type: 'GUILD_SCHEDULED_EVENT_CREATE', data: payload });
+  if (fields.recurrence) materializeRecurringEvents({ guildId: guild.id });
   res.status(201).json(payload);
 });
 
@@ -289,6 +295,8 @@ router.patch('/api/guilds/:id/events/:eventId', authRequired, (req, res) => {
   const fresh = db.prepare('SELECT * FROM guild_events WHERE id = ?').get(row.id);
   const payload = eventPublic(fresh, req.user.id);
   broadcastGuild(guild.id, { type: 'GUILD_SCHEDULED_EVENT_UPDATE', data: payload });
+  if (fresh.status === 'CANCELED') cancelFutureOccurrences(fresh.id, guild.id);
+  else if (fresh.recurrence && fresh.status === 'SCHEDULED' && !fresh.parent_event_id) materializeRecurringEvents({ guildId: guild.id });
   res.json(payload);
 });
 
@@ -297,6 +305,7 @@ router.delete('/api/guilds/:id/events/:eventId', authRequired, (req, res) => {
   const row = db.prepare('SELECT * FROM guild_events WHERE id = ? AND guild_id = ?').get(req.params.eventId, guild.id);
   if (!row) throw httpError(404, 'Unknown Event');
   if (row.creator_id !== req.user.id) requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_EVENTS);
+  if (!row.parent_event_id) cancelFutureOccurrences(row.id, guild.id);
   db.prepare('DELETE FROM guild_events WHERE id = ?').run(row.id);
   writeAudit(guild.id, req.user.id, 'EVENT_DELETE', row.id, 'event', { name: row.name });
   broadcastGuild(guild.id, { type: 'GUILD_SCHEDULED_EVENT_DELETE', data: { guildId: guild.id, eventId: row.id } });
@@ -328,6 +337,17 @@ router.put('/api/guilds/:id/events/:eventId/interested', authRequired, (req, res
     `INSERT INTO event_interests (event_id, user_id, status, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(event_id, user_id) DO UPDATE SET status = excluded.status`
   ).run(row.id, req.user.id, status, Date.now());
+  // carry RSVP to future occurrences of a recurring root event
+  if (!row.parent_event_id) {
+    const children = db
+      .prepare("SELECT id FROM guild_events WHERE parent_event_id = ? AND status = 'SCHEDULED' AND scheduled_start_time >= ?")
+      .all(row.id, Date.now());
+    const ins = db.prepare(
+      `INSERT INTO event_interests (event_id, user_id, status, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(event_id, user_id) DO UPDATE SET status = excluded.status`
+    );
+    for (const c of children) ins.run(c.id, req.user.id, status, Date.now());
+  }
   const stats = interestStats(row.id, req.user.id);
   broadcastGuild(guild.id, {
     type: 'GUILD_SCHEDULED_EVENT_USER_ADD',
@@ -343,6 +363,14 @@ router.delete('/api/guilds/:id/events/:eventId/interested', authRequired, (req, 
   const removed = db
     .prepare('DELETE FROM event_interests WHERE event_id = ? AND user_id = ?')
     .run(row.id, req.user.id).changes;
+  if (!row.parent_event_id) {
+    const children = db
+      .prepare("SELECT id FROM guild_events WHERE parent_event_id = ? AND status = 'SCHEDULED' AND scheduled_start_time >= ?")
+      .all(row.id, Date.now());
+    for (const c of children) {
+      db.prepare('DELETE FROM event_interests WHERE event_id = ? AND user_id = ?').run(c.id, req.user.id);
+    }
+  }
   const stats = interestStats(row.id, req.user.id);
   if (removed) {
     broadcastGuild(guild.id, {

@@ -55,6 +55,8 @@ function runSearch(req, { channelIds, fixedChannelId = null }) {
   const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '25'), 10) || 25));
   const offset = Math.min(5000, Math.max(0, Number.parseInt(String(req.query.offset ?? '0'), 10) || 0));
   const withContext = req.query.context !== 'false' && req.query.context !== '0';
+  const sort = typeof req.query.sort === 'string' ? req.query.sort : terms.length ? 'relevance' : 'recent';
+  const scope = typeof req.query.scope === 'string' ? req.query.scope : null;
 
   const filtersPresent = !!(q || from.length || inList.length || mentions.length || has || pinned || links || files || during || before || after);
   if (!filtersPresent) throw httpError(400, 'q or at least one filter is required');
@@ -72,9 +74,28 @@ function runSearch(req, { channelIds, fixedChannelId = null }) {
   const params = [];
   where.push(`m.channel_id IN (${[...allowed].map(() => '?').join(',')})`);
   params.push(...allowed);
-  for (const term of terms) {
-    where.push("m.content LIKE ? ESCAPE '\\'");
-    params.push(`%${escapeLike(term)}%`);
+  let fromSql = 'FROM messages m';
+  let useFts = false;
+  let ftsQuery = null;
+  if (terms.length) {
+    const candidate = terms.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' AND ');
+    try {
+      db.prepare('SELECT 1 AS ok FROM messages_fts WHERE messages_fts MATCH ? LIMIT 1').get(candidate);
+      useFts = true;
+      ftsQuery = candidate;
+    } catch {
+      useFts = false;
+    }
+  }
+  if (useFts) {
+    fromSql = 'FROM messages m JOIN messages_fts ON messages_fts.rowid = m.rowid';
+    where.push('messages_fts MATCH ?');
+    params.push(ftsQuery);
+  } else {
+    for (const term of terms) {
+      where.push("m.content LIKE ? ESCAPE '\\'");
+      params.push(`%${escapeLike(term)}%`);
+    }
   }
   if (from.length) {
     where.push(`m.author_id IN (${from.map(() => '?').join(',')})`);
@@ -118,10 +139,14 @@ function runSearch(req, { channelIds, fixedChannelId = null }) {
 
   const whereSql = where.join(' AND ');
   const total = db
-    .prepare(`SELECT COUNT(*) AS n FROM messages m WHERE ${whereSql}`)
+    .prepare(`SELECT COUNT(*) AS n ${fromSql} WHERE ${whereSql}`)
     .get(...params).n;
+  const orderSql =
+    useFts && sort === 'relevance'
+      ? 'ORDER BY bm25(messages_fts) ASC, m.created_at DESC, m.id DESC'
+      : 'ORDER BY m.created_at DESC, m.id DESC';
   const rows = db
-    .prepare(`SELECT m.* FROM messages m WHERE ${whereSql} ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT m.* ${fromSql} WHERE ${whereSql} ${orderSql} LIMIT ? OFFSET ?`)
     .all(...params, limit, offset);
 
   const messages = rows.map((r) => messagePublic(r, req.user.id));
@@ -169,6 +194,24 @@ router.get('/api/channels/:id/search', authRequired, (req, res) => {
   if (channel.type === 4) throw httpError(400, 'Cannot search a category');
   const out = runSearch(req, { channelIds: new Set([channel.id]), fixedChannelId: channel.id });
   res.json({ ...out, channelId: channel.id });
+});
+
+router.get('/api/users/@me/search', authRequired, (req, res) => {
+  const scope = typeof req.query.scope === 'string' ? req.query.scope : 'all';
+  const ids = new Set();
+  if (scope !== 'guilds') {
+    for (const r of db.prepare('SELECT channel_id FROM dm_members WHERE user_id = ?').all(req.user.id)) ids.add(r.channel_id);
+  }
+  if (scope !== 'dm') {
+    const guilds = db.prepare('SELECT guild_id FROM guild_members WHERE user_id = ?').all(req.user.id);
+    for (const g of guilds) {
+      for (const ch of visibleChannelsForUser(g.guild_id, req.user.id)) {
+        if (ch.type !== 4 && canChannel(ch, req.user.id, PERMS.READ_MESSAGE_HISTORY)) ids.add(ch.id);
+      }
+    }
+  }
+  const out = runSearch(req, { channelIds: ids });
+  res.json({ ...out, scope });
 });
 
 export default router;

@@ -561,5 +561,25 @@ Background-compatible SQLite migrations, applied at boot (idempotent, `PRAGMA us
 - **Per-server profiles**: `GET/PATCH /api/guilds/:id/members/:userId/profile {avatar?,banner?,bio?}`; `Member.profile` included in member lists; update emits `GUILD_MEMBER_UPDATE`.
 - **Badges**: `GET /api/badges`; `GET /api/users/@me/badges`; `GET /api/users/:id/badges`; `PUT /api/users/@me/badges/:badgeId` (max 5); `DELETE /api/users/@me/badges/:badgeId`.
 
-## Remaining / phase 4 notes
-Search uses LIKE (no FTS); event auto-status/recurrence expansion; bot guild-install/OAuth permission flow; template member-overwrites; rate limiting; TURN via env (config endpoint ready); email delivery + payment-free boost cosmetics are client-side.
+## Phase 4 additions (rate limits, FTS search, app installs, recurrence)
+
+### Rate limiting
+In-memory fixed-window buckets; rejected requests return `429 {error:"Too many requests",retryAfter}` with a `Retry-After` header (seconds). Defaults: auth POST groups (register/login/login-2FA/reactivate/passkeys-login/QR approve/deny) **200/min per IP**; password-reset + email-verify **20/min per IP**; auth option/poll GETs **120/min per IP**; message send **120/min per user**; reactions **180/min per user**; uploads **60/min per user**; friend requests **30/min per user**; reports **20/min per user**. Env: `RATE_LIMIT_DISABLED=1` disables all buckets; `RATE_LIMIT_MULTIPLIER` scales limits (tests).
+
+### Search (FTS5)
+`GET /api/guilds/:id/search`, `GET /api/channels/:id/search`, and new `GET /api/users/@me/search?scope=all|dm|guilds` (DMs + accessible guild channels). Full-text uses SQLite **FTS5** (`messages_fts`, unicode61, prefix tokens) with triggers keeping it in sync on insert/edit/delete; existing messages are migrated at boot. When `q` is present results default to `sort=relevance` (`bm25` ranking); pass `sort=recent` for newest-first. All previous filters (`from`, `in`, `mentions`, `has`, `pinned`, `links`, `files`, `before`, `after`, `during`, `limit`, `offset`, `context`) still apply and are combined with FTS. Query text falls back to LIKE if an FTS query is invalid. Response shape unchanged (`{total,messages,results}` + `guildId`/`channelId`/`scope`).
+
+### App installation (per guild)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/apps` | — | `[Installation+commands]` (member). |
+| POST | `/api/apps/:id/install` | `{guildId,permissions?}` | `201 Installation {guildId,applicationId,installedBy,permissions,createdAt,app}` (MANAGE_GUILD; emits `GUILD_APP_INSTALL`; audit `APP_INSTALL`). |
+| DELETE | `/api/apps/:id/install/:guildId` | — | `204` (bot owner or MANAGE_GUILD; emits `GUILD_APP_UNINSTALL`; audit `APP_UNINSTALL`). |
+
+Gating: guild-scoped commands can only be registered (`POST /api/apps/@me/commands {guildId}`) and invoked (`POST /api/interactions` with a guild) when the app is installed in that guild (`403 Application is not installed in this guild`). Global commands are likewise only invocable in guilds where the app is installed; bot tokens are scoped to installed guilds for interactions/commands. Installation state is exposed via `GET /api/guilds/:id/apps`; directory/app/command shapes are unchanged.
+
+### Event auto-recurrence
+`Event` gains `parentEventId` (root id for generated occurrences, null for roots) and `occurrenceIndex` (0 root, 1..n). Recurring root events (`recurrence.frequency` daily/weekly/monthly, `interval`, optional `count`, `byWeekday`, `until`) materialize up to **10 future occurrences** at creation, on event reads, and via a 60s background tick; occurrences copy channel/entity/location/duration and are idempotent (unique on parent+start). RSVPs on the root are copied to occurrences at materialization and propagated on later `PUT/DELETE .../interested`. `PATCH` root to `status:"CANCELED"` (or `DELETE` root) cancels future scheduled occurrences and emits `GUILD_SCHEDULED_EVENT_UPDATE` for each; generation stops at `recurrence.count` or `recurrence.until`. Audit includes `APP_INSTALL`, `APP_UNINSTALL`; WS adds `GUILD_APP_INSTALL`, `GUILD_APP_UNINSTALL`.
+
+## Remaining / notes
+Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).

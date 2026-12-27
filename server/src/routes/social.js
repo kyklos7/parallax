@@ -11,6 +11,7 @@ import {
 } from '../serialize.js';
 import { sendToUser, broadcastUsers } from '../hub.js';
 import { getVisibleStatus } from '../presence.js';
+import { enforceRateLimit } from '../ratelimit.js';
 
 const router = express.Router();
 
@@ -34,6 +35,7 @@ router.get('/api/friends', authRequired, (req, res) => {
 });
 
 router.post('/api/friends/requests', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'friendreq', 30, 60000)) return;
   const body = req.body || {};
   let target = null;
   if (typeof body.userId === 'string' && body.userId) target = getUserRow(body.userId);

@@ -4,15 +4,15 @@ import { db, getChannelRow, getGuildRow, getUserRow, isMember, writeAudit } from
 import { authRequired, hashPassword } from '../auth.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { userWithLivePresence, messagePublic } from '../serialize.js';
-import { broadcastMessageEvent, sendToUser } from '../hub.js';
+import { broadcastGuild, broadcastMessageEvent, sendToUser } from '../hub.js';
 import {
   followupInteraction,
   interactionByToken,
   interactionPublic,
   respondInteraction,
 } from '../interactions.js';
-import { requireChannelAccess } from '../helpers.js';
-import { PERMS, guildBasePermissions } from '../perms.js';
+import { requireChannelAccess, requireGuildMember } from '../helpers.js';
+import { PERMS, guildBasePermissions, requireGuildPerm } from '../perms.js';
 
 const router = express.Router();
 
@@ -221,6 +221,10 @@ router.post('/api/apps/@me/commands', authRequired, (req, res) => {
   if (guildId) {
     const guild = getGuildRow(guildId);
     if (!guild) throw httpError(404, 'Unknown Guild');
+    const installed = db
+      .prepare('SELECT 1 AS ok FROM guild_app_installations WHERE guild_id = ? AND application_id = ?')
+      .get(guildId, bot.id);
+    if (!installed) throw httpError(403, 'Application is not installed in this guild');
   }
   let defaultMemberPermissions = null;
   if (body.defaultMemberPermissions !== undefined && body.defaultMemberPermissions !== null) {
@@ -316,6 +320,10 @@ router.post('/api/interactions', authRequired, (req, res) => {
   const effectiveGuild = command.guild_id || guildId;
   if (effectiveGuild) {
     if (!isMember(effectiveGuild, req.user.id)) throw httpError(403, 'Missing Access');
+    const installed = db
+      .prepare('SELECT 1 AS ok FROM guild_app_installations WHERE guild_id = ? AND application_id = ?')
+      .get(effectiveGuild, command.application_id);
+    if (!installed) throw httpError(403, 'Application is not installed in this guild');
     if (command.default_member_permissions) {
       const base = guildBasePermissions(effectiveGuild, req.user.id);
       const needed = BigInt(command.default_member_permissions);
@@ -362,6 +370,76 @@ router.post('/api/interactions/:id/:token/followup', (req, res) => {
   const result = followupInteraction(row, req.body || {});
   broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
   res.status(201).json({ interaction: interactionPublic(result.interaction), messageId: result.messageRow.id });
+});
+
+// ---------------------------------------------------------------------------
+// App installation (per guild)
+// ---------------------------------------------------------------------------
+
+function installationPublic(row) {
+  if (!row) return null;
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(row.application_id);
+  return {
+    guildId: row.guild_id,
+    applicationId: row.application_id,
+    installedBy: row.installed_by,
+    permissions: row.permissions,
+    createdAt: row.created_at,
+    app: bot ? botPublic(bot) : null,
+  };
+}
+
+router.get('/api/guilds/:id/apps', authRequired, (req, res) => {
+  requireGuildMember(req.params.id, req.user.id);
+  const rows = db.prepare('SELECT * FROM guild_app_installations WHERE guild_id = ? ORDER BY created_at ASC').all(req.params.id);
+  res.json(
+    rows.map((row) => {
+      const inst = installationPublic(row);
+      const commands = db
+        .prepare('SELECT * FROM app_commands WHERE application_id = ? AND (guild_id IS NULL OR guild_id = ?) ORDER BY created_at ASC')
+        .all(row.application_id, req.params.id)
+        .map(commandPublic);
+      return { ...inst, commands };
+    })
+  );
+});
+
+router.post('/api/apps/:id/install', authRequired, (req, res) => {
+  if (req.bot) throw httpError(403, 'Bots cannot install applications');
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(req.params.id);
+  if (!bot) throw httpError(404, 'Unknown Application');
+  const guildId = String((req.body || {}).guildId || '');
+  if (!guildId) throw httpError(400, 'guildId is required');
+  const guild = requireGuildMember(guildId, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
+  const permissions = (req.body || {}).permissions !== undefined ? String((req.body || {}).permissions) : '0';
+  if (!/^\d+$/.test(permissions)) throw httpError(400, 'permissions must be a decimal string');
+  db.prepare(
+    `INSERT INTO guild_app_installations (guild_id, application_id, installed_by, permissions, created_at)
+     VALUES (?, ?, ?, ?, ?) ON CONFLICT(guild_id, application_id) DO UPDATE SET installed_by = excluded.installed_by, permissions = excluded.permissions`
+  ).run(guild.id, bot.id, req.user.id, permissions, Date.now());
+  writeAudit(guild.id, req.user.id, 'APP_INSTALL', bot.id, 'application', { name: bot.name, permissions });
+  const row = db.prepare('SELECT * FROM guild_app_installations WHERE guild_id = ? AND application_id = ?').get(guild.id, bot.id);
+  broadcastGuild(guild.id, { type: 'GUILD_APP_INSTALL', data: installationPublic(row) });
+  res.status(201).json(installationPublic(row));
+});
+
+router.delete('/api/apps/:id/install/:guildId', authRequired, (req, res) => {
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(req.params.id);
+  if (!bot) throw httpError(404, 'Unknown Application');
+  const guild = getGuildRow(req.params.guildId);
+  if (!guild) throw httpError(404, 'Unknown Guild');
+  const allowed =
+    req.user.id === bot.owner_id ||
+    (!req.bot && isMember(guild.id, req.user.id) && !!(guildBasePermissions(guild.id, req.user.id) & PERMS.MANAGE_GUILD));
+  if (!allowed) throw httpError(403, 'Missing Permissions');
+  const removed = db
+    .prepare('DELETE FROM guild_app_installations WHERE guild_id = ? AND application_id = ?')
+    .run(guild.id, bot.id).changes;
+  if (!removed) throw httpError(404, 'Application is not installed in this guild');
+  writeAudit(guild.id, req.user.id, 'APP_UNINSTALL', bot.id, 'application', { name: bot.name });
+  broadcastGuild(guild.id, { type: 'GUILD_APP_UNINSTALL', data: { guildId: guild.id, applicationId: bot.id } });
+  res.status(204).end();
 });
 
 export default router;

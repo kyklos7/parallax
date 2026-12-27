@@ -6,6 +6,7 @@ import { memberPublicById, userWithLivePresence } from '../serialize.js';
 import { broadcastGuild } from '../hub.js';
 import { requireGuildMember } from '../helpers.js';
 import { PERMS, canChannel, requireGuildPerm } from '../perms.js';
+import { enforceRateLimit } from '../ratelimit.js';
 
 const router = express.Router();
 
@@ -290,6 +291,7 @@ function reportPublic(row) {
 }
 
 router.post('/api/reports', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'report', 20, 60000)) return;
   const body = req.body || {};
   const targetType = String(body.targetType || '');
   if (!['user', 'message', 'guild'].includes(targetType)) {

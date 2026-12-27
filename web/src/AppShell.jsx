@@ -57,6 +57,7 @@ import { dmChannelName, dmOthers, dmUnreadCount, isDmChannel, presenceLabel } fr
 import DmSidebar from './components/DmSidebar.jsx';
 import GroupDmModal from './components/GroupDmModal.jsx';
 import DmSettingsModal from './components/DmSettingsModal.jsx';
+import GuildSettingsModal from './components/GuildSettingsModal.jsx';
 import {
   API_BASE,
   ackChannel,
@@ -311,6 +312,7 @@ function ChannelSidebar({
   onVoiceChannelClick,
   onChannelContextMenu,
   onInvite,
+  onOpenSettings,
   onUserMenu,
   onUserStatusMenu,
   onOpenAdd,
@@ -353,6 +355,15 @@ function ChannelSidebar({
             }}
           >
             Invite People
+          </button>
+          <button
+            className="guild-menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              onOpenSettings && onOpenSettings();
+            }}
+          >
+            Server Settings
           </button>
           <button
             className="guild-menu-item"
@@ -1833,6 +1844,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [channelType, setChannelType] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
+  const [lastEvent, setLastEvent] = useState(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -2235,6 +2248,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   // Gateway event handling (always reads the latest closure).
   handlersRef.current = (msg) => {
     const { type, data } = msg || {};
+    setLastEvent(msg);
     switch (type) {
       case 'READY': {
         if (Array.isArray(data?.voiceStates)) {
@@ -2352,6 +2366,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         if (!data) break;
         if (!data.guildId) {
           setDms((prev) => prev.map((c) => (c.id === data.id ? { ...c, ...data } : c)));
+        } else {
+          const upd = (chs) => (chs || []).map((c) => (c.id === data.id ? { ...c, ...data } : c));
+          setGuilds((prev) => prev.map((g) => (g.id === data.guildId ? { ...g, channels: upd(g.channels) } : g)));
+          setGuildDetail((prev) => (prev && prev.id === data.guildId ? { ...prev, channels: upd(prev.channels) } : prev));
         }
         break;
       }
@@ -2364,6 +2382,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             setDmModal(null);
             navigate('/friends', { replace: true });
           }
+        } else if (data.guildId && deletedId) {
+          const drop = (chs) => (chs || []).filter((c) => c.id !== deletedId);
+          setGuilds((prev) => prev.map((g) => (g.id === data.guildId ? { ...g, channels: drop(g.channels) } : g)));
+          setGuildDetail((prev) => (prev && prev.id === data.guildId ? { ...prev, channels: drop(prev.channels) } : prev));
         }
         break;
       }
@@ -2374,6 +2396,52 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       case 'BLOCK_ADD':
       case 'BLOCK_REMOVE': {
         setFriendsNonce((n) => n + 1);
+        break;
+      }
+      case 'ROLE_CREATE':
+      case 'ROLE_UPDATE': {
+        if (!data) break;
+        setGuildDetail((prev) => {
+          if (!prev || prev.id !== data.guildId) return prev;
+          const ids = new Set((prev.roles || []).map((r) => r.id));
+          const roles = ids.has(data.id)
+            ? prev.roles.map((r) => (r.id === data.id ? data : r))
+            : [...(prev.roles || []), data];
+          return { ...prev, roles };
+        });
+        break;
+      }
+      case 'ROLE_DELETE': {
+        if (!data) break;
+        setGuildDetail((prev) =>
+          prev && prev.id === data.guildId
+            ? { ...prev, roles: (prev.roles || []).filter((r) => r.id !== data.roleId) }
+            : prev
+        );
+        break;
+      }
+      case 'GUILD_MEMBER_UPDATE': {
+        if (!data || !data.member) break;
+        setGuildDetail((prev) =>
+          prev && prev.id === data.guildId
+            ? { ...prev, members: (prev.members || []).map((m) => (m.user.id === data.member.user.id ? { ...m, ...data.member } : m)) }
+            : prev
+        );
+        break;
+      }
+      case 'GUILD_MEMBER_REMOVE': {
+        if (!data) break;
+        setGuildDetail((prev) =>
+          prev && prev.id === data.guildId
+            ? { ...prev, members: (prev.members || []).filter((m) => m.user.id !== data.userId) }
+            : prev
+        );
+        break;
+      }
+      case 'GUILD_UPDATE': {
+        if (!data || !data.id) break;
+        if (guildRef.current === data.id && Array.isArray(data.members)) setGuildDetail(data);
+        mergeGuild(data);
         break;
       }
       case 'CHANNEL_CREATE': {
@@ -2784,6 +2852,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onClick: openInvite,
         },
         {
+          label: 'Server Settings',
+          icon: <GearIcon size={16} />,
+          onClick: () => {
+            if (g.id !== guildId) selectGuild(g.id);
+            setGuildSettingsOpen(true);
+          },
+        },
+        {
           label: 'Notification Settings',
           icon: <BellIcon size={16} />,
           onClick: () => setNotifModal({ scope: 'guild', target: g }),
@@ -3125,6 +3201,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     navigate('/friends', { replace: true });
   }
 
+  async function reloadGuildDetail() {
+    const gid = guildRef.current;
+    if (!gid) return null;
+    const full = await fetchGuild(gid);
+    if (full) {
+      setGuildDetail(full);
+      mergeGuild(full);
+    }
+    return full;
+  }
+
   function gotoModal(target) {
     setModal(target);
   }
@@ -3395,6 +3482,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onVoiceChannelClick={handleVoiceChannelClick}
                 onChannelContextMenu={openChannelContextMenu}
                 onInvite={openInvite}
+                onOpenSettings={() => setGuildSettingsOpen(true)}
                 onUserMenu={() => setSettingsOpen(true)}
                 onUserStatusMenu={openUserStatusMenu}
                 onOpenAdd={() => setModal('add')}
@@ -3746,6 +3834,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onAvatarRemove={handleAvatarRemove}
           onBannerUpload={handleBannerUpload}
           onBannerRemove={handleBannerRemove}
+        />
+      ) : null}
+      {guildSettingsOpen && activeGuild ? (
+        <GuildSettingsModal
+          guild={guildDetail || activeGuild}
+          user={user}
+          onClose={() => setGuildSettingsOpen(false)}
+          reloadGuild={reloadGuildDetail}
+          onGuildUpdate={() => {
+            setGuilds((prev) => prev.map((g) => (g.id === guildId ? { ...g, ...(guildDetail || {}) } : g)));
+          }}
+          onToast={showToast}
         />
       ) : null}
       {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}

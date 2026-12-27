@@ -176,3 +176,252 @@ export const uploadMyBanner = (file) => {
   return api('/api/users/@me/banner', { method: 'PUT', body: form });
 };
 export const deleteMyBanner = () => api('/api/users/@me/banner', { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Guild / server settings (phase 1-3)
+// ---------------------------------------------------------------------------
+
+export const patchGuild = (guildId, payload) =>
+  api(`/api/guilds/${guildId}`, { method: 'PATCH', body: payload });
+export const deleteGuild = (guildId) => api(`/api/guilds/${guildId}`, { method: 'DELETE' });
+export const updateGuildTheme = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/theme`, { method: 'PATCH', body: payload });
+
+export const uploadImage = (file) => uploadFile(file);
+
+export const fetchRoles = (guildId) => api(`/api/guilds/${guildId}/roles`);
+export const createRole = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/roles`, { method: 'POST', body: payload });
+export const patchRole = (guildId, roleId, payload) =>
+  api(`/api/guilds/${guildId}/roles/${roleId}`, { method: 'PATCH', body: payload });
+export const deleteRole = (guildId, roleId) =>
+  api(`/api/guilds/${guildId}/roles/${roleId}`, { method: 'DELETE' });
+
+export const fetchMembers = (guildId) => api(`/api/guilds/${guildId}/members?limit=100`);
+export const patchMember = (guildId, userId, payload) =>
+  api(`/api/guilds/${guildId}/members/${userId}`, { method: 'PATCH', body: payload });
+export const kickMember = (guildId, userId, reason) =>
+  api(`/api/guilds/${guildId}/members/${userId}${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`, {
+    method: 'DELETE',
+  });
+export const fetchBans = (guildId) => api(`/api/guilds/${guildId}/bans`);
+export const banMember = (guildId, userId, payload = {}) =>
+  api(`/api/guilds/${guildId}/bans/${userId}`, { method: 'PUT', body: payload });
+export const unbanMember = (guildId, userId) =>
+  api(`/api/guilds/${guildId}/bans/${userId}`, { method: 'DELETE' });
+
+export const fetchGuildInvites = (guildId) => api(`/api/guilds/${guildId}/invites`);
+export const createGuildInvite = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/invites`, { method: 'POST', body: payload });
+export const deleteInvite = (code) => api(`/api/invites/${encodeURIComponent(code)}`, { method: 'DELETE' });
+
+export const fetchAuditLogs = (guildId, params = {}) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+  });
+  const s = qs.toString();
+  return api(`/api/guilds/${guildId}/audit-logs${s ? `?${s}` : ''}`);
+};
+
+export const fetchGuildEmojis = (guildId) => api(`/api/guilds/${guildId}/emojis`);
+export const uploadGuildEmoji = (guildId, name, file) => {
+  const form = new FormData();
+  form.append('name', name);
+  form.append('file', file);
+  return api(`/api/guilds/${guildId}/emojis`, { method: 'POST', body: form });
+};
+export const deleteGuildEmoji = (guildId, emojiId) =>
+  api(`/api/guilds/${guildId}/emojis/${emojiId}`, { method: 'DELETE' });
+
+export const fetchGuildStickers = (guildId) => api(`/api/guilds/${guildId}/stickers`);
+export const uploadGuildSticker = (guildId, name, description, file) => {
+  const form = new FormData();
+  form.append('name', name);
+  if (description) form.append('description', description);
+  form.append('file', file);
+  return api(`/api/guilds/${guildId}/stickers`, { method: 'POST', body: form });
+};
+export const deleteGuildSticker = (guildId, stickerId) =>
+  api(`/api/guilds/${guildId}/stickers/${stickerId}`, { method: 'DELETE' });
+
+export const fetchSoundboard = (guildId) => api(`/api/guilds/${guildId}/soundboard`);
+export const uploadSound = (guildId, name, volume, file) => {
+  const form = new FormData();
+  form.append('name', name);
+  form.append('volume', String(volume ?? 100));
+  form.append('file', file);
+  return api(`/api/guilds/${guildId}/soundboard`, { method: 'POST', body: form });
+};
+export const deleteSound = (guildId, soundId) =>
+  api(`/api/guilds/${guildId}/soundboard/${soundId}`, { method: 'DELETE' });
+
+export const fetchBoosts = (guildId) => api(`/api/guilds/${guildId}/boosts`);
+export const addBoost = (guildId) => api(`/api/guilds/${guildId}/boosts`, { method: 'POST', body: {} });
+export const removeBoost = (guildId) => api(`/api/guilds/${guildId}/boosts`, { method: 'DELETE' });
+export const fetchInsights = (guildId) => api(`/api/guilds/${guildId}/insights`);
+
+export const fetchOnboarding = (guildId) => api(`/api/guilds/${guildId}/onboarding`);
+export const patchOnboarding = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/onboarding`, { method: 'PATCH', body: payload });
+export const fetchRules = (guildId) => api(`/api/guilds/${guildId}/rules`);
+export const acceptRules = (guildId) => api(`/api/guilds/${guildId}/rules/accept`, { method: 'POST', body: {} });
+
+export const fetchTemplates = (guildId) => api(`/api/guilds/${guildId}/templates`);
+export const createTemplate = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/templates`, { method: 'POST', body: payload });
+export const deleteTemplate = (code) => api(`/api/templates/${encodeURIComponent(code)}`, { method: 'DELETE' });
+export const fetchTemplate = (code) => api(`/api/templates/${encodeURIComponent(code)}`, { token: '' });
+export const applyTemplate = (code, name) =>
+  api(`/api/templates/${encodeURIComponent(code)}`, { method: 'POST', body: name ? { name } : {}, });
+
+// ---------------------------------------------------------------------------
+// Channels, overwrites, reorder, threads
+// ---------------------------------------------------------------------------
+
+export const createGuildChannel = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/channels`, { method: 'POST', body: payload });
+export const patchChannel = (channelId, payload) =>
+  api(`/api/channels/${channelId}`, { method: 'PATCH', body: payload });
+export const removeChannel = (channelId) => api(`/api/channels/${channelId}`, { method: 'DELETE' });
+export const reorderChannels = (guildId, channels) =>
+  api(`/api/guilds/${guildId}/channels/reorder`, { method: 'POST', body: { channels } });
+export const fetchOverwrites = (channelId) => api(`/api/channels/${channelId}/overwrites`);
+export const putOverwrite = (channelId, targetId, payload) =>
+  api(`/api/channels/${channelId}/overwrites/${targetId}`, { method: 'PUT', body: payload });
+export const deleteOverwrite = (channelId, targetId, type) =>
+  api(`/api/channels/${channelId}/overwrites/${targetId}?type=${type}`, { method: 'DELETE' });
+
+export const createThread = (channelId, payload) =>
+  api(`/api/channels/${channelId}/threads`, { method: 'POST', body: payload });
+export const fetchChannelThreads = (channelId, params = {}) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && qs.set(k, String(v)));
+  const s = qs.toString();
+  return api(`/api/channels/${channelId}/threads${s ? `?${s}` : ''}`);
+};
+export const fetchGuildThreads = (guildId, params = {}) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && qs.set(k, String(v)));
+  const s = qs.toString();
+  return api(`/api/guilds/${guildId}/threads${s ? `?${s}` : ''}`);
+};
+export const patchThread = (channelId, threadId, payload) =>
+  api(`/api/channels/${channelId}/threads/${threadId}`, { method: 'PATCH', body: payload });
+export const fetchThreadMembers = (channelId, threadId) =>
+  api(`/api/channels/${channelId}/threads/${threadId}/members`);
+export const joinThread = (channelId, threadId, userId) =>
+  api(`/api/channels/${channelId}/threads/${threadId}/members${userId ? `/${userId}` : ''}`, {
+    method: 'PUT',
+    body: userId ? {} : {},
+  });
+export const leaveThread = (channelId, threadId, userId) =>
+  api(`/api/channels/${channelId}/threads/${threadId}/members/${userId}`, { method: 'DELETE' });
+
+export const sendMessageFull = (channelId, payload) =>
+  api(`/api/channels/${channelId}/messages`, { method: 'POST', body: payload });
+
+// ---------------------------------------------------------------------------
+// Search, polls, forwarding, events, commands, bookmarks
+// ---------------------------------------------------------------------------
+
+export const searchGuild = (guildId, params) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)));
+  return api(`/api/guilds/${guildId}/search?${qs.toString()}`);
+};
+export const searchChannel = (channelId, params) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)));
+  return api(`/api/channels/${channelId}/search?${qs.toString()}`);
+};
+export const searchAll = (params) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)));
+  return api(`/api/users/@me/search?${qs.toString()}`);
+};
+
+export const forwardMessage = (messageId, targetChannelId) =>
+  api(`/api/messages/${messageId}/forward`, { method: 'POST', body: { targetChannelId } });
+
+export const createPoll = (channelId, payload) =>
+  api(`/api/channels/${channelId}/polls`, { method: 'POST', body: payload });
+export const fetchPoll = (pollId) => api(`/api/polls/${pollId}`);
+export const votePoll = (pollId, payload) =>
+  api(`/api/polls/${pollId}/votes`, { method: 'PUT', body: payload });
+export const retractPollVote = (pollId) => api(`/api/polls/${pollId}/votes`, { method: 'DELETE' });
+export const closePoll = (pollId) => api(`/api/polls/${pollId}/close`, { method: 'POST', body: {} });
+
+export const fetchEvents = (guildId, params = {}) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)));
+  const s = qs.toString();
+  return api(`/api/guilds/${guildId}/events${s ? `?${s}` : ''}`);
+};
+export const createEvent = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/events`, { method: 'POST', body: payload });
+export const patchEvent = (guildId, eventId, payload) =>
+  api(`/api/guilds/${guildId}/events/${eventId}`, { method: 'PATCH', body: payload });
+export const deleteEvent = (guildId, eventId) =>
+  api(`/api/guilds/${guildId}/events/${eventId}`, { method: 'DELETE' });
+export const rsvpEvent = (guildId, eventId, status = 'interested') =>
+  api(`/api/guilds/${guildId}/events/${eventId}/interested`, { method: 'PUT', body: { status } });
+export const unrsvpEvent = (guildId, eventId) =>
+  api(`/api/guilds/${guildId}/events/${eventId}/interested`, { method: 'DELETE' });
+export const fetchEventInterested = (guildId, eventId) =>
+  api(`/api/guilds/${guildId}/events/${eventId}/interested`);
+
+export const fetchCommands = () => api('/api/commands');
+
+// ---------------------------------------------------------------------------
+// User account, privacy, connections, apps (phase 3)
+// ---------------------------------------------------------------------------
+
+export const changePassword = (currentPassword, newPassword) =>
+  api('/api/users/@me/password', { method: 'POST', body: { currentPassword, newPassword } });
+export const fetch2fa = () => api('/api/users/@me/2fa');
+export const setup2fa = () => api('/api/users/@me/2fa/setup', { method: 'POST', body: {} });
+export const enable2fa = (code) => api('/api/users/@me/2fa/enable', { method: 'POST', body: { code } });
+export const disable2fa = (payload) => api('/api/users/@me/2fa/disable', { method: 'POST', body: payload });
+export const regenerateBackupCodes = (payload) =>
+  api('/api/users/@me/2fa/backup-codes', { method: 'POST', body: payload });
+export const fetchPasskeys = () => api('/api/users/@me/passkeys');
+export const passkeyRegistrationOptions = () => api('/api/users/@me/passkeys/options', { method: 'POST', body: {} });
+export const registerPasskey = (payload) => api('/api/users/@me/passkeys', { method: 'POST', body: payload });
+export const deletePasskey = (id) => api(`/api/users/@me/passkeys/${id}`, { method: 'DELETE' });
+export const fetchSessions = () => api('/api/users/@me/sessions');
+export const revokeSession = (id) => api(`/api/users/@me/sessions/${id}`, { method: 'DELETE' });
+export const revokeOtherSessions = () => api('/api/users/@me/sessions?includeCurrent=true', { method: 'DELETE' });
+export const exportAccount = () => api('/api/users/@me/export');
+export const disableAccount = (password) => api('/api/users/@me/disable', { method: 'POST', body: { password } });
+export const deleteAccount = (password) => api('/api/users/@me', { method: 'DELETE', body: { password } });
+export const createQrLogin = () => api('/api/auth/qr', { method: 'POST', body: {}, token: '' });
+export const pollQrLogin = (id, code) =>
+  api(`/api/auth/qr/${encodeURIComponent(id)}?code=${encodeURIComponent(code)}`, { token: '' });
+export const approveQrLogin = (id, code) =>
+  api(`/api/auth/qr/${encodeURIComponent(id)}/approve`, { method: 'POST', body: { code } });
+export const denyQrLogin = (id, code) =>
+  api(`/api/auth/qr/${encodeURIComponent(id)}/deny`, { method: 'POST', body: { code } });
+
+export const fetchConnections = () => api('/api/users/@me/connections');
+export const addConnection = (payload) => api('/api/users/@me/connections', { method: 'POST', body: payload });
+export const patchConnection = (id, payload) =>
+  api(`/api/users/@me/connections/${id}`, { method: 'PATCH', body: payload });
+export const deleteConnection = (id) => api(`/api/users/@me/connections/${id}`, { method: 'DELETE' });
+
+export const fetchAuthorizedApps = () => api('/api/users/@me/authorized-apps');
+export const addAuthorizedApp = (applicationId, scopes) =>
+  api('/api/users/@me/authorized-apps', { method: 'POST', body: { applicationId, scopes } });
+export const revokeAuthorizedApp = (id) => api(`/api/users/@me/authorized-apps/${id}`, { method: 'DELETE' });
+export const revokeAllAuthorizedApps = () => api('/api/users/@me/authorized-apps', { method: 'DELETE' });
+
+// Message requests
+export const fetchMessageRequests = () => api('/api/message-requests');
+export const acceptMessageRequest = (id) => api(`/api/message-requests/${id}/accept`, { method: 'POST', body: {} });
+export const ignoreMessageRequest = (id) => api(`/api/message-requests/${id}/ignore`, { method: 'POST', body: {} });
+
+// Bookmarks
+export const fetchBookmarks = () => api('/api/users/@me/bookmarks');
+export const bookmarkMessage = (id) => api(`/api/messages/${id}/bookmark`, { method: 'PUT', body: {} });
+export const unbookmarkMessage = (id) => api(`/api/messages/${id}/bookmark`, { method: 'DELETE' });
+export const fetchGuildTheme = (guildId) => api(`/api/guilds/${guildId}/theme`);

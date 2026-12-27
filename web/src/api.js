@@ -1,4 +1,13 @@
-export const API_BASE = (import.meta.env.VITE_API_URL || 'https://parallax-api.kyklos.dev').replace(/\/+$/, '');
+// Canonical API host is parallax-api.kyklos.dev. The legacy parallax.kyklos.dev
+// deploy keeps talking to parallax-api until the infra rename lands.
+function defaultApiBase() {
+  if (typeof window !== 'undefined' && window.location.hostname === 'parallax.kyklos.dev') {
+    return 'https://parallax-api.kyklos.dev';
+  }
+  return 'https://parallax-api.kyklos.dev';
+}
+
+export const API_BASE = (import.meta.env.VITE_API_URL || defaultApiBase()).replace(/\/+$/, '');
 
 export function wsUrl(token) {
   const base = API_BASE.replace(/^http/, 'ws');
@@ -43,7 +52,7 @@ export async function api(path, { method = 'GET', body, token } = {}) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError('Cannot reach the Untitled Chat API. Check your connection and try again.', 0);
+    throw new ApiError("Can't reach Parallax. Check your connection and try again.", 0);
   }
   if (res.status === 204) return null;
   let data = null;

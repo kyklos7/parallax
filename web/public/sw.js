@@ -1,4 +1,4 @@
-/* Untitled Chat service worker — pass-through only.
+/* Parallax service worker — pass-through only.
    Keeps the app installable as a PWA without caching stale builds. */
 self.addEventListener('install', () => {
   self.skipWaiting();

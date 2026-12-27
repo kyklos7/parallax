@@ -1,12 +1,12 @@
 {
-  "name": "Untitled Chat",
-  "short_name": "Untitled",
-  "description": "A web-based chat app for your communities — messaging, voice, video and screen share.",
+  "name": "Parallax",
+  "short_name": "Parallax",
+  "description": "Parallax — a fast, free place to talk, hang out, and share your screen with your people.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#121214",
+  "background_color": "#1B1B4B",
   "theme_color": "#121214",
   "categories": ["social", "communication"],
   "icons": [
@@ -15,6 +15,6 @@
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Open Untitled Chat", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Open Parallax", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

@@ -1,4 +1,4 @@
-/* Untitled Chat — chat app visual system
+/* Parallax — chat app visual system
    Tokens per the measured Dark theme (Scout spec, 2026-12-27):
    frame #202024 · rail/chat #121214 · sidebar/members #1A1A1E · modals #242429
    menus #28282D · composer #383A43 · text #EFEFF1 · muted #96979E
@@ -1552,76 +1552,65 @@ a:hover {
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  background:
-    radial-gradient(900px 700px at 8% 4%, rgba(88, 101, 242, 0.65), transparent 60%),
-    radial-gradient(800px 620px at 92% 96%, rgba(155, 70, 220, 0.5), transparent 60%),
-    radial-gradient(700px 520px at 78% 6%, rgba(71, 82, 196, 0.4), transparent 65%),
-    linear-gradient(160deg, #101020 0%, #0c0c14 55%, #14101d 100%);
+  background: linear-gradient(140deg, #1b1b4b 0%, #252a86 46%, #4a3fd6 100%);
 }
 
-.auth-art .orb {
+.auth-art .auth-glow {
   position: absolute;
-  border-radius: 50%;
-  filter: blur(60px);
-  opacity: 0.55;
-  animation: orb-float 18s ease-in-out infinite alternate;
+  left: 50%;
+  top: 50%;
+  width: 1100px;
+  height: 1100px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.55) 0%, rgba(91, 91, 240, 0.22) 38%, transparent 68%);
+  filter: blur(24px);
 }
 
-.auth-art .orb-1 {
-  width: 420px;
-  height: 420px;
-  left: -120px;
-  top: -140px;
-  background: #5865f2;
-}
-
-.auth-art .orb-2 {
-  width: 380px;
-  height: 380px;
-  right: -100px;
-  bottom: -140px;
-  background: #8b5cf6;
-  animation-delay: -6s;
-}
-
-.auth-art .orb-3 {
-  width: 260px;
-  height: 260px;
-  left: 58%;
-  top: 12%;
-  background: #3f4bd8;
-  animation-delay: -11s;
-}
-
-.auth-art .orb-4 {
-  width: 240px;
-  height: 240px;
-  left: 18%;
-  bottom: 8%;
-  background: #6d28d9;
-  animation-delay: -3s;
-}
-
-.auth-art .auth-grid {
+.auth-art .auth-plane {
   position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1.4px);
-  background-size: 34px 34px;
-  opacity: 0.18;
-  mask-image: radial-gradient(ellipse at center, black 10%, transparent 78%);
+  border-radius: 56px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.03));
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.28);
+  transform: rotate(-14deg);
+  pointer-events: none;
 }
 
-@keyframes orb-float {
+.auth-art .plane-1 {
+  width: min(46vw, 560px);
+  height: min(78vh, 720px);
+  left: -6%;
+  top: -14%;
+}
+
+.auth-art .plane-2 {
+  width: min(44vw, 540px);
+  height: min(74vh, 680px);
+  right: -8%;
+  bottom: -22%;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.04));
+  animation: plane-drift 24s ease-in-out infinite alternate;
+}
+
+@keyframes plane-drift {
   from {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: rotate(-14deg) translate3d(0, 0, 0);
   }
   to {
-    transform: translate3d(34px, -26px, 0) scale(1.12);
+    transform: rotate(-11deg) translate3d(-28px, -22px, 0);
   }
+}
+
+.auth-art .auth-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.6'/></svg>");
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-art .orb {
+  .auth-art .auth-plane {
     animation: none;
   }
 }
@@ -1641,9 +1630,10 @@ a:hover {
 }
 
 .auth-brand-name {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 2px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #fbfbfb;
 }
 
 .auth-card {
@@ -1851,8 +1841,16 @@ a:hover {
   transform: rotate(40deg);
 }
 
+.auth-tagline {
+  margin: 14px 0 0;
+  text-align: center;
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  color: rgba(255, 255, 255, 0.72);
+}
+
 .auth-legal {
-  margin-top: 14px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   justify-content: center;

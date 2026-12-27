@@ -246,10 +246,20 @@ router.delete('/api/messages/:id/bookmark', authRequired, (req, res) => {
 // Group DM members
 // ---------------------------------------------------------------------------
 
+function requireGroupDmChannel(channel, userId) {
+  if (!channel) throw httpError(404, 'Unknown Channel');
+  if (channel.guild_id) {
+    const member = db.prepare('SELECT 1 AS ok FROM guild_members WHERE guild_id = ? AND user_id = ?').get(channel.guild_id, userId);
+    if (!member || !canChannel(channel, userId, PERMS.VIEW_CHANNEL)) throw httpError(403, 'Missing Access');
+    throw httpError(400, 'Not a group DM');
+  }
+  if (!isDmMember(channel.id, userId)) throw httpError(403, 'Missing Access');
+  if (channel.type !== 3) throw httpError(400, 'Not a group DM');
+  return channel;
+}
+
 router.post('/api/channels/:id/members', authRequired, (req, res) => {
-  const channel = getChannelRow(req.params.id);
-  if (!channel || channel.type !== 3) throw httpError(404, 'Unknown Group DM');
-  if (!isDmMember(channel.id, req.user.id)) throw httpError(403, 'Missing Access');
+  const channel = requireGroupDmChannel(getChannelRow(req.params.id), req.user.id);
   if (channel.owner_id !== req.user.id) throw httpError(403, 'Only the group owner can add members');
   const targetId = String((req.body || {}).userId || '');
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(targetId);
@@ -263,9 +273,7 @@ router.post('/api/channels/:id/members', authRequired, (req, res) => {
 });
 
 router.delete('/api/channels/:id/members/:userId', authRequired, (req, res) => {
-  const channel = getChannelRow(req.params.id);
-  if (!channel || channel.type !== 3) throw httpError(404, 'Unknown Group DM');
-  if (!isDmMember(channel.id, req.user.id)) throw httpError(403, 'Missing Access');
+  const channel = requireGroupDmChannel(getChannelRow(req.params.id), req.user.id);
   if (channel.owner_id !== req.user.id && req.params.userId !== req.user.id) throw httpError(403, 'Missing Permissions');
   db.prepare('DELETE FROM dm_members WHERE channel_id = ? AND user_id = ?').run(channel.id, req.params.userId);
   const payload = channelPublic(getChannelRow(channel.id));

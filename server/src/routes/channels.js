@@ -310,11 +310,18 @@ router.delete('/api/channels/:id', authRequired, (req, res) => {
 // Channel overwrites
 // ---------------------------------------------------------------------------
 
+function requireOverwriteChannel(channel, userId) {
+  if (!channel.guild_id) {
+    if (!isDmMember(channel.id, userId)) throw httpError(403, 'Missing Access');
+    throw httpError(400, 'Overwrites only apply to server channels');
+  }
+  if (!isMember(channel.guild_id, userId)) throw httpError(403, 'Missing Access');
+}
+
 router.get('/api/channels/:id/overwrites', authRequired, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channel) throw httpError(404, 'Unknown Channel');
-  if (!channel.guild_id) throw httpError(400, 'Overwrites only apply to server channels');
-  if (!isMember(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Access');
+  requireOverwriteChannel(channel, req.user.id);
   requireChannelPerm(channel, req.user.id, PERMS.VIEW_CHANNEL);
   const rows = db.prepare('SELECT * FROM channel_overwrites WHERE channel_id = ?').all(channel.id);
   res.json(rows.map(overwritePublic));
@@ -323,8 +330,7 @@ router.get('/api/channels/:id/overwrites', authRequired, (req, res) => {
 router.put('/api/channels/:id/overwrites/:targetId', authRequired, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channel) throw httpError(404, 'Unknown Channel');
-  if (!channel.guild_id) throw httpError(400, 'Overwrites only apply to server channels');
-  if (!isMember(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Access');
+  requireOverwriteChannel(channel, req.user.id);
   requireChannelPerm(channel, req.user.id, PERMS.MANAGE_CHANNELS);
   const body = req.body || {};
   const type = body.type === 'member' ? 'member' : body.type === 'role' ? 'role' : null;
@@ -372,8 +378,7 @@ router.put('/api/channels/:id/overwrites/:targetId', authRequired, (req, res) =>
 router.delete('/api/channels/:id/overwrites/:targetId', authRequired, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channel) throw httpError(404, 'Unknown Channel');
-  if (!channel.guild_id) throw httpError(400, 'Overwrites only apply to server channels');
-  if (!isMember(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Access');
+  requireOverwriteChannel(channel, req.user.id);
   requireChannelPerm(channel, req.user.id, PERMS.MANAGE_CHANNELS);
   const existing = db
     .prepare('SELECT * FROM channel_overwrites WHERE channel_id = ? AND target_id = ?')

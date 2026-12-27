@@ -350,12 +350,38 @@ export function messagePublic(row, viewerId = null) {
     .filter(Boolean)
     .map((u) => userWithLivePresence(u));
   const pinned = !!db.prepare('SELECT 1 AS ok FROM pins WHERE message_id = ?').get(row.id);
+  let embeds = [];
+  try {
+    embeds = JSON.parse(row.embeds || '[]');
+  } catch {
+    embeds = [];
+  }
+  let authorPublic = publicUser(author, { presence: getVisibleStatus(author?.id || '') });
+  if (row.webhook_id) {
+    const wh = db.prepare('SELECT * FROM webhooks WHERE id = ?').get(row.webhook_id);
+    const whName = row.webhook_name || wh?.name || 'Webhook';
+    authorPublic = {
+      id: row.webhook_id,
+      username: whName,
+      displayName: whName,
+      avatar: row.webhook_avatar || wh?.avatar || null,
+      banner: null,
+      accentColor: null,
+      bio: '',
+      pronouns: '',
+      customStatus: null,
+      presence: 'online',
+      createdAt: wh?.created_at ?? null,
+      bot: true,
+      webhook: true,
+    };
+  }
 
   const message = {
     id: row.id,
     channelId: row.channel_id,
     guildId: channel?.guild_id || null,
-    author: publicUser(author, { presence: getVisibleStatus(author?.id || '') }),
+    author: authorPublic,
     content: row.content,
     type: row.type,
     createdAt: row.created_at,
@@ -363,6 +389,7 @@ export function messagePublic(row, viewerId = null) {
     replyTo,
     referencedMessage: replyTo,
     attachments,
+    embeds,
     reactions,
     mentions,
     pinned,

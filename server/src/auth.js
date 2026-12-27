@@ -43,7 +43,25 @@ export function bearerToken(req) {
   return null;
 }
 
+export function botToken(req) {
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bot ')) return header.slice(4).trim();
+  return null;
+}
+
 export function authRequired(req, res, next) {
+  const btok = botToken(req);
+  if (btok) {
+    const hash = crypto.createHash('sha256').update(btok).digest('hex');
+    const bot = db.prepare('SELECT * FROM bots WHERE token_hash = ?').get(hash);
+    if (!bot) return res.status(401).json({ error: 'Unauthorized' });
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.user_id);
+    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+    req.user = user;
+    req.bot = bot;
+    req.userPublic = publicUser(user);
+    return next();
+  }
   const token = bearerToken(req);
   const payload = token ? verifyToken(token) : null;
   if (!payload) return res.status(401).json({ error: 'Unauthorized' });

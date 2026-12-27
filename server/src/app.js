@@ -12,6 +12,8 @@ import threadRoutes from './routes/threads.js';
 import searchRoutes from './routes/search.js';
 import eventRoutes from './routes/events.js';
 import automodRoutes from './routes/automod.js';
+import appRoutes from './routes/apps.js';
+import webhookRoutes from './routes/webhooks.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -91,6 +93,8 @@ app.use(threadRoutes);
 app.use(searchRoutes);
 app.use(eventRoutes);
 app.use(automodRoutes);
+app.use(appRoutes);
+app.use(webhookRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });

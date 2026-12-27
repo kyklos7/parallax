@@ -1,0 +1,367 @@
+import express from 'express';
+import crypto from 'node:crypto';
+import { db, getChannelRow, getGuildRow, getUserRow, isMember, writeAudit } from '../db.js';
+import { authRequired, hashPassword } from '../auth.js';
+import { cleanText, httpError, snowflake } from '../util.js';
+import { userWithLivePresence, messagePublic } from '../serialize.js';
+import { broadcastMessageEvent, sendToUser } from '../hub.js';
+import {
+  followupInteraction,
+  interactionByToken,
+  interactionPublic,
+  respondInteraction,
+} from '../interactions.js';
+import { requireChannelAccess } from '../helpers.js';
+import { PERMS, guildBasePermissions } from '../perms.js';
+
+const router = express.Router();
+
+function hashToken(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function botPublic(row) {
+  if (!row) return null;
+  const user = getUserRow(row.user_id);
+  return {
+    id: row.id,
+    applicationId: row.id,
+    userId: row.user_id,
+    name: row.name,
+    description: row.description || '',
+    icon: row.icon || null,
+    ownerId: row.owner_id,
+    createdAt: row.created_at,
+    botUser: user ? userWithLivePresence(user) : null,
+  };
+}
+
+function commandPublic(row) {
+  if (!row) return null;
+  let options = [];
+  try {
+    options = JSON.parse(row.options || '[]');
+  } catch {
+    options = [];
+  }
+  return {
+    id: row.id,
+    applicationId: row.application_id,
+    guildId: row.guild_id || null,
+    name: row.name,
+    description: row.description || '',
+    options,
+    type: row.type,
+    defaultMemberPermissions: row.default_member_permissions || null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || row.created_at,
+  };
+}
+
+function ownedApp(req, appId) {
+  if (req.bot) {
+    if (appId && appId !== req.bot.id) throw httpError(403, 'Not your application');
+    return req.bot;
+  }
+  const id = appId || (req.body || {}).appId || req.query.appId;
+  if (id) {
+    const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(String(id));
+    if (!bot) throw httpError(404, 'Unknown Application');
+    if (bot.owner_id !== req.user.id) throw httpError(403, 'Not your application');
+    return bot;
+  }
+  const bot = db.prepare('SELECT * FROM bots WHERE owner_id = ? ORDER BY created_at ASC LIMIT 1').get(req.user.id);
+  if (!bot) throw httpError(404, 'No application found');
+  return bot;
+}
+
+const COMMAND_NAME_RE = /^[a-z0-9_-]{1,32}$/;
+
+function validateOptions(options) {
+  if (options === undefined || options === null) return [];
+  if (!Array.isArray(options)) throw httpError(400, 'options must be an array');
+  if (options.length > 25) throw httpError(400, 'At most 25 options');
+  const walk = (list, depth) => {
+    if (depth > 2) throw httpError(400, 'Options nesting too deep');
+    return list.map((o) => {
+      if (!o || typeof o !== 'object') throw httpError(400, 'Invalid option');
+      const name = String(o.name || '');
+      if (!/^[a-z0-9_-]{1,32}$/.test(name)) throw httpError(400, 'Invalid option name');
+      const out = {
+        name,
+        description: String(o.description || '').slice(0, 100),
+        type: Number.isInteger(Number(o.type)) ? Number(o.type) : 3,
+        required: !!o.required,
+      };
+      if (Array.isArray(o.options)) out.options = walk(o.options, depth + 1);
+      return out;
+    });
+  };
+  return walk(options, 0);
+}
+
+// ---------------------------------------------------------------------------
+// App directory + bot accounts
+// ---------------------------------------------------------------------------
+
+router.get('/api/apps', (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const rows = db.prepare('SELECT * FROM bots ORDER BY created_at ASC').all();
+  const list = rows
+    .filter((b) => !q || b.name.toLowerCase().includes(q) || (b.description || '').toLowerCase().includes(q))
+    .map((b) => {
+      const commands = db
+        .prepare('SELECT * FROM app_commands WHERE application_id = ? ORDER BY created_at ASC')
+        .all(b.id)
+        .map(commandPublic);
+      return { ...botPublic(b), commandsCount: commands.length, commands };
+    });
+  res.json(list);
+});
+
+router.post('/api/apps', authRequired, (req, res) => {
+  if (req.bot) throw httpError(403, 'Bots cannot create applications');
+  const body = req.body || {};
+  const name = cleanText(body.name, { min: 2, max: 50, field: 'name' });
+  const description = typeof body.description === 'string' ? body.description.trim().slice(0, 400) : '';
+  const icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim().slice(0, 512) : null;
+  const appId = snowflake();
+  const userId = snowflake();
+  const suffix = crypto.randomBytes(3).toString('hex');
+  const slug = name.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 16) || 'app';
+  const username = `bot_${slug}_${suffix}`;
+  const token = `prx_${crypto.randomBytes(24).toString('hex')}`;
+  const now = Date.now();
+  const create = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at, is_bot)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
+    ).run(userId, username, `bot_${appId}@bots.local`, hashPassword(crypto.randomBytes(16).toString('hex')), name, icon, now);
+    db.prepare(
+      `INSERT INTO bots (id, user_id, owner_id, name, description, icon, token_hash, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(appId, userId, req.user.id, name, description, icon, hashToken(token), now);
+  });
+  create();
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(appId);
+  res.status(201).json({ app: botPublic(bot), token });
+});
+
+router.get('/api/apps/@me', authRequired, (req, res) => {
+  if (req.bot) {
+    res.json(botPublic(req.bot));
+    return;
+  }
+  const rows = db.prepare('SELECT * FROM bots WHERE owner_id = ? ORDER BY created_at ASC').all(req.user.id);
+  res.json({ apps: rows.map(botPublic) });
+});
+
+router.patch('/api/apps/@me', authRequired, (req, res) => {
+  const bot = ownedApp(req, (req.body || {}).appId || req.query.appId);
+  const body = req.body || {};
+  const sets = [];
+  const args = [];
+  if (Object.prototype.hasOwnProperty.call(body, 'name')) {
+    const name = cleanText(body.name, { min: 2, max: 50, field: 'name' });
+    sets.push('name = ?');
+    args.push(name);
+    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(name, bot.user_id);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'description')) {
+    sets.push('description = ?');
+    args.push(typeof body.description === 'string' ? body.description.trim().slice(0, 400) : '');
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'icon')) {
+    const icon = body.icon === null ? null : typeof body.icon === 'string' ? body.icon.trim().slice(0, 512) || null : null;
+    sets.push('icon = ?');
+    args.push(icon);
+    db.prepare('UPDATE users SET avatar = ? WHERE id = ?').run(icon, bot.user_id);
+  }
+  if (sets.length) db.prepare(`UPDATE bots SET ${sets.join(', ')} WHERE id = ?`).run(...args, bot.id);
+  res.json(botPublic(db.prepare('SELECT * FROM bots WHERE id = ?').get(bot.id)));
+});
+
+router.delete('/api/apps/@me', authRequired, (req, res) => {
+  const bot = ownedApp(req, (req.body || {}).appId || req.query.appId);
+  if (req.bot) throw httpError(403, 'Bots cannot delete themselves');
+  db.prepare('DELETE FROM bots WHERE id = ?').run(bot.id);
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Application commands
+// ---------------------------------------------------------------------------
+
+router.get('/api/apps/:id/commands', (req, res) => {
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(req.params.id);
+  if (!bot) throw httpError(404, 'Unknown Application');
+  const guildId = typeof req.query.guildId === 'string' && req.query.guildId ? req.query.guildId : null;
+  const rows = db
+    .prepare('SELECT * FROM app_commands WHERE application_id = ? AND (guild_id IS NULL OR guild_id = ?) ORDER BY guild_id IS NULL DESC, created_at ASC')
+    .all(bot.id, guildId || '');
+  res.json(rows.map(commandPublic));
+});
+
+router.get('/api/apps/@me/commands', authRequired, (req, res) => {
+  const bot = ownedApp(req, req.query.appId);
+  const rows = db.prepare('SELECT * FROM app_commands WHERE application_id = ? ORDER BY created_at ASC').all(bot.id);
+  res.json(rows.map(commandPublic));
+});
+
+router.post('/api/apps/@me/commands', authRequired, (req, res) => {
+  const bot = ownedApp(req, (req.body || {}).appId);
+  const body = req.body || {};
+  const name = String(body.name || '').trim().toLowerCase();
+  if (!COMMAND_NAME_RE.test(name)) throw httpError(400, 'Command name must be 1-32 chars: lowercase letters, numbers, _ and -');
+  const description = typeof body.description === 'string' ? body.description.trim().slice(0, 100) : '';
+  const options = validateOptions(body.options);
+  const type = body.type === undefined ? 1 : Number(body.type);
+  if (type !== 1 && type !== 2 && type !== 3) throw httpError(400, 'type must be 1, 2 or 3');
+  let guildId = body.guildId === undefined || body.guildId === null || body.guildId === '' ? null : String(body.guildId);
+  if (guildId) {
+    const guild = getGuildRow(guildId);
+    if (!guild) throw httpError(404, 'Unknown Guild');
+  }
+  let defaultMemberPermissions = null;
+  if (body.defaultMemberPermissions !== undefined && body.defaultMemberPermissions !== null) {
+    defaultMemberPermissions = String(body.defaultMemberPermissions);
+    if (!/^\d+$/.test(defaultMemberPermissions)) throw httpError(400, 'defaultMemberPermissions must be a decimal string');
+  }
+  const dup = db
+    .prepare('SELECT 1 AS ok FROM app_commands WHERE application_id = ? AND name = ? AND guild_id IS ?')
+    .get(bot.id, name, guildId);
+  if (dup) throw httpError(409, 'Command with that name already exists');
+  const id = snowflake();
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO app_commands (id, application_id, guild_id, name, description, options, type, default_member_permissions, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, bot.id, guildId, name, description, JSON.stringify(options), type, defaultMemberPermissions, now, now);
+  res.status(201).json(commandPublic(db.prepare('SELECT * FROM app_commands WHERE id = ?').get(id)));
+});
+
+router.patch('/api/apps/@me/commands/:id', authRequired, (req, res) => {
+  const bot = ownedApp(req, (req.body || {}).appId || req.query.appId);
+  const row = db.prepare('SELECT * FROM app_commands WHERE id = ? AND application_id = ?').get(req.params.id, bot.id);
+  if (!row) throw httpError(404, 'Unknown Command');
+  const body = req.body || {};
+  const sets = [];
+  const args = [];
+  if (Object.prototype.hasOwnProperty.call(body, 'name')) {
+    const name = String(body.name).trim().toLowerCase();
+    if (!COMMAND_NAME_RE.test(name)) throw httpError(400, 'Invalid command name');
+    sets.push('name = ?');
+    args.push(name);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'description')) {
+    sets.push('description = ?');
+    args.push(typeof body.description === 'string' ? body.description.trim().slice(0, 100) : '');
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'options')) {
+    sets.push('options = ?');
+    args.push(JSON.stringify(validateOptions(body.options)));
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'defaultMemberPermissions')) {
+    const v = body.defaultMemberPermissions === null ? null : String(body.defaultMemberPermissions);
+    if (v !== null && !/^\d+$/.test(v)) throw httpError(400, 'defaultMemberPermissions must be a decimal string');
+    sets.push('default_member_permissions = ?');
+    args.push(v);
+  }
+  if (sets.length) {
+    sets.push('updated_at = ?');
+    args.push(Date.now());
+    db.prepare(`UPDATE app_commands SET ${sets.join(', ')} WHERE id = ?`).run(...args, row.id);
+  }
+  res.json(commandPublic(db.prepare('SELECT * FROM app_commands WHERE id = ?').get(row.id)));
+});
+
+router.delete('/api/apps/@me/commands/:id', authRequired, (req, res) => {
+  const bot = ownedApp(req, req.query.appId || (req.body || {}).appId);
+  const row = db.prepare('SELECT * FROM app_commands WHERE id = ? AND application_id = ?').get(req.params.id, bot.id);
+  if (!row) throw httpError(404, 'Unknown Command');
+  db.prepare('DELETE FROM app_commands WHERE id = ?').run(row.id);
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Interactions
+// ---------------------------------------------------------------------------
+
+router.post('/api/interactions', authRequired, (req, res) => {
+  if (req.bot) throw httpError(403, 'Bots cannot invoke interactions');
+  const body = req.body || {};
+  let guildId = body.guildId ? String(body.guildId) : null;
+  const channelId = body.channelId ? String(body.channelId) : null;
+  if (!guildId && channelId) {
+    const ch = getChannelRow(channelId);
+    if (ch && ch.guild_id) guildId = ch.guild_id;
+  }
+  let command = null;
+  if (body.commandId) {
+    command = db.prepare('SELECT * FROM app_commands WHERE id = ?').get(String(body.commandId));
+    if (!command) throw httpError(404, 'Unknown Command');
+    if (command.guild_id && guildId && command.guild_id !== guildId) throw httpError(400, 'Command is not available in this guild');
+  } else if (body.applicationId && body.commandName) {
+    const name = String(body.commandName).toLowerCase();
+    command = db
+      .prepare(
+        `SELECT * FROM app_commands WHERE application_id = ? AND name = ?
+         AND (guild_id IS NULL OR guild_id = ?) ORDER BY guild_id IS NULL ASC LIMIT 1`
+      )
+      .get(String(body.applicationId), name, guildId || '');
+    if (!command) throw httpError(404, 'Unknown Command');
+  } else {
+    throw httpError(400, 'commandId or applicationId+commandName is required');
+  }
+  const effectiveGuild = command.guild_id || guildId;
+  if (effectiveGuild) {
+    if (!isMember(effectiveGuild, req.user.id)) throw httpError(403, 'Missing Access');
+    if (command.default_member_permissions) {
+      const base = guildBasePermissions(effectiveGuild, req.user.id);
+      const needed = BigInt(command.default_member_permissions);
+      if ((base & needed) !== needed) throw httpError(403, 'Missing Permissions');
+    }
+  }
+  if (channelId) {
+    const channel = getChannelRow(channelId);
+    if (!channel) throw httpError(404, 'Unknown Channel');
+    if (effectiveGuild && channel.guild_id && channel.guild_id !== effectiveGuild) throw httpError(400, 'Channel is not in this guild');
+    requireChannelAccess(channelId, req.user.id);
+  }
+  const id = snowflake();
+  const token = `ix_${crypto.randomBytes(24).toString('hex')}`;
+  const now = Date.now();
+  const data = body.options && typeof body.options === 'object' ? body.options : {};
+  db.prepare(
+    `INSERT INTO command_interactions (id, application_id, command_id, command_name, guild_id, channel_id, user_id, token, data, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`
+  ).run(id, command.application_id, command.id, command.name, effectiveGuild, channelId, req.user.id, token, JSON.stringify(data), now);
+  const row = db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(id);
+  const payload = interactionPublic(row);
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(command.application_id);
+  if (bot) sendToUser(bot.user_id, { type: 'INTERACTION_CREATE', data: payload });
+  res.status(201).json(payload);
+});
+
+router.get('/api/interactions/:id/:token', (req, res) => {
+  const row = interactionByToken(req.params.id, req.params.token);
+  res.json(interactionPublic(row));
+});
+
+router.post('/api/interactions/:id/:token/callback', (req, res) => {
+  const row = interactionByToken(req.params.id, req.params.token);
+  const result = respondInteraction(row, req.body || {});
+  if (result.messageRow && result.channel) {
+    broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
+  }
+  res.json({ interaction: interactionPublic(result.interaction), message: result.messageRow ? messagePublic(result.messageRow, null) : null });
+});
+
+router.post('/api/interactions/:id/:token/followup', (req, res) => {
+  const row = interactionByToken(req.params.id, req.params.token);
+  const result = followupInteraction(row, req.body || {});
+  broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
+  res.status(201).json({ interaction: interactionPublic(result.interaction), messageId: result.messageRow.id });
+});
+
+export default router;

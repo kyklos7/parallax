@@ -1,4 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import crypto from 'node:crypto';
 import {
   db,
   guildMemberIds,
@@ -30,6 +31,7 @@ import {
 import { canChannel, PERMS } from './perms.js';
 import { getNotificationSettings, getHighlights } from './notify.js';
 import { threadCountsForGuild } from './threads.js';
+import { respondInteraction } from './interactions.js';
 
 /** @type {Set<{ws: WebSocket, userId: string, status: string, alive: boolean, sessionId: string}>} */
 const clients = new Set();
@@ -247,7 +249,12 @@ export function initHub(server) {
       token = null;
     }
     const payload = token ? verifyToken(token) : null;
-    const user = payload ? db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) : null;
+    let user = payload ? db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) : null;
+    if (!user && token) {
+      const hash = crypto.createHash('sha256').update(token).digest('hex');
+      const bot = db.prepare('SELECT * FROM bots WHERE token_hash = ?').get(hash);
+      if (bot) user = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.user_id);
+    }
     if (!user) {
       try {
         ws.send(JSON.stringify({ type: 'ERROR', data: { code: 4004, message: 'Authentication failed' } }));
@@ -474,6 +481,37 @@ export function initHub(server) {
           type: 'VOICE_SIGNAL',
           data: { fromUserId: user.id, data: data.data ?? null },
         });
+        return;
+      }
+
+      if (type === 'INTERACTION_RESPONSE') {
+        const interactionId = String(data.interactionId || '');
+        const row = db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(interactionId);
+        if (!row) {
+          sendErr('Unknown Interaction');
+          return;
+        }
+        const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(row.application_id);
+        if (!bot || bot.user_id !== user.id) {
+          sendErr('Not your interaction', 4003);
+          return;
+        }
+        if (data.token && data.token !== row.token) {
+          sendErr('Invalid interaction token', 4003);
+          return;
+        }
+        try {
+          const result = respondInteraction(row, {
+            type: data.type,
+            data: data.data && typeof data.data === 'object' ? data.data : {},
+          });
+          if (result.messageRow && result.channel) {
+            broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
+          }
+          sendSelf({ type: 'INTERACTION_RESPONSE_OK', data: { interactionId: row.id, status: result.interaction.status } });
+        } catch (err) {
+          sendErr(err.message || 'Interaction response failed');
+        }
         return;
       }
     });

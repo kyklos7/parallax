@@ -39,7 +39,7 @@ export function publicUser(row, { presence = null } = {}) {
     customStatus: customStatusPublic(row),
     presence: presence || row.presence || 'offline',
     createdAt: row.created_at ?? null,
-    bot: false,
+    bot: !!row.is_bot,
   };
 }
 

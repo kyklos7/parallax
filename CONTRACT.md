@@ -103,6 +103,7 @@ Same shape as GuildMember: `{ user, nickname, roles, joinedAt, timeoutUntil, sta
   "replyTo": { "id": "400", "channelId": "222", "author": User, "content": "hi" },
   "referencedMessage": null,   // M0 alias, same shape as replyTo
   "attachments": [Attachment],
+  "embeds": [],
   "reactions": [ { "emoji": "👍", "count": 2, "me": true, "users": ["u1","u2"] } ],
   "mentions": [User],
   "pinned": false,
@@ -322,7 +323,7 @@ Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HIST
 |---|---|---|---|
 | GET | `/api/guilds/:id/audit-logs` | `?limit=50&before=<entryId>&actionType=` | `[AuditLogEntry]` (VIEW_AUDIT_LOG; newest-first). |
 
-Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`, `GUILD_UPDATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `EVENT_CREATE`, `EVENT_UPDATE`, `EVENT_DELETE`, `AUTOMOD_ACTION`, `AUTOMOD_RULE_CREATE`, `AUTOMOD_RULE_UPDATE`, `AUTOMOD_RULE_DELETE`.
+Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`, `GUILD_UPDATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `EVENT_CREATE`, `EVENT_UPDATE`, `EVENT_DELETE`, `AUTOMOD_ACTION`, `AUTOMOD_RULE_CREATE`, `AUTOMOD_RULE_UPDATE`, `AUTOMOD_RULE_DELETE`, `WEBHOOK_CREATE`, `WEBHOOK_DELETE`.
 
 ### Uploads
 | Method | Path | Body | Response |
@@ -344,6 +345,35 @@ Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_
 | Method | Path | Response |
 |---|---|---|
 | GET | `/api/voice/config` | `{iceServers:[{urls:["stun:stun.l.google.com:19302"]}]}`; when env `TURN_URL` is set, appends `{urls:[TURN_URL],username:TURN_USERNAME,credential:TURN_PASSWORD}`. Public. |
+
+### Webhooks
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET/POST | `/api/channels/:id/webhooks` | POST `{name,avatar?}` | `[Webhook]` / `201 Webhook` (MANAGE_WEBHOOKS; text/announcement/forum channels). |
+| GET | `/api/guilds/:id/webhooks` | — | `[Webhook]` (MANAGE_WEBHOOKS). |
+| GET/PATCH/DELETE | `/api/webhooks/:id` | PATCH `{name?,avatar?,channelId?}` | `Webhook` / `204` (creator or MANAGE_WEBHOOKS). |
+| POST | `/api/webhooks/:id/:token` | **no auth** — `{content?,username?,avatarUrl?,embeds?:[Embed],attachmentIds?:[id],threadId?,wait?}` | `200 Message` (webhook author override: `author.id` = webhook id, `author.webhook:true`, `author.bot:true`; emits `MESSAGE_CREATE`). |
+
+**Webhook**: `{id,guildId,channelId,name,avatar,type,token,creatorId,createdAt,url:"/api/webhooks/:id/:token"}`. Embeds: max 10 objects (title ≤256, description ≤4096, plus url/image/thumbnail/footer/author/fields/timestamp/color), ≤6000 chars JSON. `threadId` lets the webhook post into a thread of its channel. Invalid token → `404`. Audit: `WEBHOOK_CREATE`, `WEBHOOK_DELETE`.
+
+### Apps, bots, commands & interactions
+**Bot auth**: send `Authorization: Bot <token>` (created once on app creation, prefix `prx_`). Works on REST and on `wss://.../ws?token=<bot token>`. Bot users get `User.bot:true`.
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/apps` | `?q=` | Public directory: `[{App + commands:[Command],commandsCount}]`. |
+| POST | `/api/apps` | `{name,description?,icon?}` | `201 {app:App,token:"prx_..."}` (user auth; creates a bot user account). |
+| GET | `/api/apps/@me` | — | Bot token → `App`; user token → `{apps:[App]}`. |
+| PATCH/DELETE | `/api/apps/@me` | `{appId?,name?,description?,icon?}` (appId required for user auth) | `App` / `204` (owner or bot). |
+| GET | `/api/apps/:id/commands` | `?guildId=` | Public commands (global + guild-specific for that guild). |
+| GET/POST | `/api/apps/@me/commands` | POST `{name,description?,options?,type?:1\|2\|3,guildId?,defaultMemberPermissions?}` | `[Command]` / `201 Command` (bot or owner). |
+| PATCH/DELETE | `/api/apps/@me/commands/:id` | `{name?,description?,options?,defaultMemberPermissions?}` | `Command` / `204`. |
+| POST | `/api/interactions` | `{commandId?}` or `{applicationId,commandName}`, plus `guildId?,channelId?,options?}` | `201 Interaction` (user auth; guild from `channelId` if omitted; requires membership + command `defaultMemberPermissions`; emits `INTERACTION_CREATE` to the bot's WS connections). |
+| GET | `/api/interactions/:id/:token` | — | `Interaction`. |
+| POST | `/api/interactions/:id/:token/callback` | `{type:1\|4\|5,data?:{content?,embeds?,ephemeral?}}` | `{interaction,message?}` (token auth; `4` posts a bot message in the interaction channel, `5` defers; second callback → `409`). |
+| POST | `/api/interactions/:id/:token/followup` | `{content?,embeds?}` | `201 {interaction,messageId}` (token auth; allowed after 4/5). |
+
+**App**: `{id,applicationId,userId,name,description,icon,ownerId,createdAt,botUser}`. **Command**: `{id,applicationId,guildId,name,description,options,type,defaultMemberPermissions,createdAt,updatedAt}` (`name` lowercase `[a-z0-9_-]{1,32}`, unique per app+guild). **Interaction**: `{id,applicationId,commandId,commandName,guildId,channelId,userId,token,data,status:"PENDING"\|"RESPONDED"\|"DEFERRED",response,createdAt,respondedAt}`. Bots can also answer over WS: send `{type:"INTERACTION_RESPONSE",data:{interactionId,type,data}}` → server replies `INTERACTION_RESPONSE_OK {interactionId,status}`. Deleting an app removes its commands/interactions but keeps the bot user row (historical messages keep their author).
 
 ### Scheduled events
 | Method | Path | Body / Query | Response |
@@ -433,6 +463,8 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `AUTOMOD_ALERT` | `{id,guildId,ruleId,ruleName,channelId,userId,actions:[type],matched,createdAt}` (moderators only) |
 | `AUTOMOD_RULE_CREATE` / `AUTOMOD_RULE_UPDATE` | `Rule` |
 | `AUTOMOD_RULE_DELETE` | `{guildId,ruleId}` |
+| `INTERACTION_CREATE` | `Interaction` (sent to the bot user's connections) |
+| `INTERACTION_RESPONSE_OK` | `{interactionId,status}` |
 
 Fan-out rules (security — phase 2):
 - Guild membership events (GUILD_UPDATE, GUILD_MEMBER_*, ROLE_*, FRIEND_*, PRESENCE_UPDATE guild-scoped, GUILD_BAN_*) go to **current members** of the guild.
@@ -453,6 +485,7 @@ Fan-out rules (security — phase 2):
 | `VOICE_LEAVE` | `{}` | Clears voice state; broadcasts `VOICE_STATE_UPDATE` with `channelId:null`. |
 | `VOICE_STATE_UPDATE` | `{selfMute?,selfDeaf?,video?,streaming?}` | Updates own voice state flags; broadcasts `VOICE_STATE_UPDATE` to guild members. |
 | `VOICE_SIGNAL` | `{toUserId,data}` | Relays `{type:"VOICE_SIGNAL",data:{fromUserId,data}}` to `toUserId` (must be in the same voice channel, else dropped/ERROR). |
+| `INTERACTION_RESPONSE` | `{interactionId,type,data}` (bot token only) | Responds to a pending interaction (types 1/4/5); posts bot message and broadcasts `MESSAGE_CREATE` when type 4. |
 
 Disconnect: any voice state owned by the closed connection is cleared and `VOICE_STATE_UPDATE {channelId:null}` is broadcast. Multiple connections per user are allowed; presence is online if ≥1 connection; voice state belongs to the connection.
 

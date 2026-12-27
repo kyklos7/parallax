@@ -439,6 +439,72 @@ if (db.pragma('user_version', { simple: true }) < 5) {
   });
   migrate();
 }
+
+if (db.pragma('user_version', { simple: true }) < 6) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    addColumn('users', 'is_bot', 'is_bot INTEGER NOT NULL DEFAULT 0');
+    addColumn('messages', 'embeds', "embeds TEXT NOT NULL DEFAULT '[]'");
+    addColumn('messages', 'webhook_id', 'webhook_id TEXT');
+    addColumn('messages', 'webhook_name', 'webhook_name TEXT');
+    addColumn('messages', 'webhook_avatar', 'webhook_avatar TEXT');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS webhooks (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        creator_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        avatar TEXT,
+        token TEXT NOT NULL UNIQUE,
+        type INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_webhooks_channel ON webhooks(channel_id);
+      CREATE TABLE IF NOT EXISTS bots (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        owner_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT,
+        icon TEXT,
+        token_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS app_commands (
+        id TEXT PRIMARY KEY,
+        application_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        guild_id TEXT,
+        name TEXT NOT NULL,
+        description TEXT,
+        options TEXT NOT NULL DEFAULT '[]',
+        type INTEGER NOT NULL DEFAULT 1,
+        default_member_permissions TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_commands_app ON app_commands(application_id, guild_id);
+      CREATE TABLE IF NOT EXISTS command_interactions (
+        id TEXT PRIMARY KEY,
+        application_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        command_id TEXT,
+        command_name TEXT,
+        guild_id TEXT,
+        channel_id TEXT,
+        user_id TEXT NOT NULL,
+        token TEXT NOT NULL UNIQUE,
+        data TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        response TEXT,
+        created_at INTEGER NOT NULL,
+        responded_at INTEGER
+      );
+    `);
+    db.pragma('user_version = 6');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

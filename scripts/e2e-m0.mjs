@@ -9,7 +9,19 @@ const pwCandidates = [
 const pwPath = pwCandidates.find((p) => p === 'playwright' || fs.existsSync(p)) || 'playwright';
 const { chromium } = require(pwPath);
 
-const WEB = 'https://parallax.kyklos.dev';
+const CANDIDATES = [process.env.WEB_URL, 'https://parallax.kyklos.dev', 'https://parallax.kyklos.dev', 'http://localhost:5173'].filter(Boolean);
+async function pickWeb() {
+  for (const url of CANDIDATES) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: 'follow' });
+      if (res.ok) return url.replace(/\/+$/, '');
+    } catch {
+      /* try next */
+    }
+  }
+  return CANDIDATES[0].replace(/\/+$/, '');
+}
+const WEB = await pickWeb();
 const API = 'https://parallax-api.kyklos.dev';
 const stamp = Date.now().toString(36).slice(-5);
 const userA = { username: `pw_a_${stamp}`, email: `pw_a_${stamp}@example.com`, displayName: `Playwright A ${stamp}`, password: 'password123' };
@@ -29,6 +41,7 @@ async function register(page, u) {
   await page.click('button[type="submit"]');
 }
 
+console.log('e2e web:', WEB);
 const browser = await chromium.launch({ headless: true });
 
 // ---------------------------------------------------------------- user A

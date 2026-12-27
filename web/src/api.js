@@ -85,12 +85,20 @@ export const createInvite = (guildId, channelId) =>
 export const fetchInvite = (code) => api(`/api/invites/${encodeURIComponent(code)}`, { token: '' });
 export const joinInvite = (code) => api(`/api/invites/${encodeURIComponent(code)}`, { method: 'POST', body: {} });
 
-export const fetchMessages = (channelId, { limit = 50, before } = {}) => {
+export const fetchMessages = (channelId, { limit = 50, before, after, around } = {}) => {
   const qs = new URLSearchParams();
   qs.set('limit', String(limit));
   if (before) qs.set('before', before);
+  if (after) qs.set('after', after);
+  if (around) qs.set('around', around);
   return api(`/api/channels/${channelId}/messages?${qs.toString()}`);
 };
+
+export function mediaUrl(url) {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
+}
 export const sendMessage = (channelId, content, nonce) =>
   api(`/api/channels/${channelId}/messages`, { method: 'POST', body: { content, nonce } });
 export const editMessage = (messageId, content) =>

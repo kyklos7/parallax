@@ -13,14 +13,23 @@ import {
   HashIcon,
   HeadphonesIcon,
   LinkIcon,
+  MoreIcon,
+  CopyIcon,
   MembersIcon,
   MicIcon,
+  SmileIcon,
   PinIcon,
   PlusIcon,
   StickerIcon,
   TrashIcon,
   VolumeIcon,
 } from './icons.jsx';
+import EmojiPicker from './components/EmojiPicker.jsx';
+import Lightbox from './components/Lightbox.jsx';
+import ContextMenu from './components/ContextMenu.jsx';
+import { Markdown } from './lib/markdown.jsx';
+import { autocompleteEmojis } from './lib/emoji.js';
+import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import {
   createChannel,
   createGuild,
@@ -32,6 +41,7 @@ import {
   fetchMessages,
   getToken,
   joinInvite,
+  mediaUrl,
   sendMessage,
   wsUrl,
 } from './api.js';
@@ -341,6 +351,102 @@ function TypingIndicator({ users }) {
   );
 }
 
+function formatBytes(n) {
+  const size = Number(n) || 0;
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function detectEmbeds(content, hasAttachments) {
+  const text = String(content || '');
+  const embeds = [];
+  if (!hasAttachments) {
+    const imgRe = /https?:\/\/[^\s<>"']+?\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>"']*)?/gi;
+    let m;
+    while ((m = imgRe.exec(text))) embeds.push({ type: 'image', url: m[0] });
+  }
+  const ytRe = /https?:\/\/(?:www\.)?(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/i;
+  const yt = ytRe.exec(text);
+  if (yt) embeds.push({ type: 'youtube', id: yt[1], url: yt[0] });
+  return embeds;
+}
+
+function MessageAttachments({ message, onOpenImage }) {
+  const attachments = (message.attachments || []).map((a) =>
+    typeof a === 'string' ? { url: a, filename: String(a).split('/').pop(), contentType: '' } : a
+  );
+  const embeds = detectEmbeds(message.content, attachments.length > 0);
+  if (!attachments.length && !embeds.length) return null;
+  return (
+    <div className="msg-extras">
+      {attachments.length ? (
+        <div className="msg-attachments">
+          {attachments.map((a, i) => {
+            const url = mediaUrl(a.url);
+            const ct = a.contentType || a.content_type || '';
+            const name = a.filename || 'attachment';
+            if (ct.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url)) {
+              return (
+                <button type="button" key={i} className="msg-image-btn" onClick={() => onOpenImage(url, name)}>
+                  <img src={url} alt={name} loading="lazy" draggable="false" />
+                </button>
+              );
+            }
+            if (ct.startsWith('video/')) {
+              return <video key={i} className="msg-video" src={url} controls preload="metadata" />;
+            }
+            if (ct.startsWith('audio/')) {
+              return <audio key={i} className="msg-audio" src={url} controls preload="metadata" />;
+            }
+            return (
+              <a key={i} className="msg-file" href={url} target="_blank" rel="noreferrer noopener">
+                <span className="msg-file-icon" aria-hidden="true">
+                  📎
+                </span>
+                <span className="msg-file-meta">
+                  <span className="msg-file-name">{name}</span>
+                  {a.size ? <span className="msg-file-size">{formatBytes(a.size)}</span> : null}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+      ) : null}
+      {embeds.length ? (
+        <div className="msg-embeds">
+          {embeds.map((emb, i) =>
+            emb.type === 'image' ? (
+              <button
+                type="button"
+                key={i}
+                className="msg-image-btn embed"
+                onClick={() => onOpenImage(emb.url, 'embed')}
+              >
+                <img src={emb.url} alt="" loading="lazy" draggable="false" />
+              </button>
+            ) : (
+              <a key={i} className="msg-embed-card" href={emb.url} target="_blank" rel="noreferrer noopener">
+                <img
+                  className="msg-embed-thumb"
+                  src={`https://img.youtube.com/vi/${emb.id}/hqdefault.jpg`}
+                  alt=""
+                  loading="lazy"
+                />
+                <span className="msg-embed-body">
+                  <span className="msg-embed-provider">YouTube</span>
+                  <span className="msg-embed-title">Watch on YouTube</span>
+                  <span className="msg-embed-url">{emb.url}</span>
+                </span>
+              </a>
+            )
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function MessageRow({
   message,
   newGroup,
@@ -349,17 +455,28 @@ function MessageRow({
   isOwner,
   editing,
   editDraft,
+  ctx,
+  compact,
+  highlighted,
   onEditStart,
   onEditChange,
   onEditSave,
   onEditCancel,
   onDelete,
+  onOpenImage,
+  onOpenMenu,
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
+  const hasContent = message.content != null && message.content !== '';
 
   return (
-    <div className={`msg ${newGroup ? 'msg-group-start' : ''} ${showDay ? 'msg-after-day' : ''}`} data-message-id={message.id}>
+    <div
+      className={`msg ${newGroup ? 'msg-group-start' : ''} ${showDay ? 'msg-after-day' : ''} ${
+        compact ? 'msg-compact' : ''
+      } ${highlighted ? 'msg-highlighted' : ''}`}
+      data-message-id={message.id}
+    >
       {showDay ? (
         <div className="day-divider" role="separator">
           <span className="day-line" />
@@ -368,13 +485,17 @@ function MessageRow({
         </div>
       ) : null}
       <div className="msg-inner">
-        {newGroup ? (
+        {compact ? (
+          <span className="compact-time" aria-hidden="true">
+            {newGroup ? formatTime(message.createdAt) : ''}
+          </span>
+        ) : newGroup ? (
           <Avatar user={author} size={40} />
         ) : (
           <div className="msg-avatar-gap" aria-hidden="true" />
         )}
         <div className="msg-body">
-          {newGroup ? (
+          {newGroup && !compact ? (
             <div className="msg-head">
               <span className="msg-author">{name}</span>
               {isOwner ? (
@@ -411,32 +532,44 @@ function MessageRow({
           ) : (
             <>
               <div className="msg-content">
-                {renderContent(message.content)}
+                {compact && newGroup ? (
+                  <span className="compact-prefix">
+                    <span className="msg-author">{name}</span>
+                    {isOwner ? (
+                      <span className="msg-owner-badge" title="Server owner">
+                        <CrownIcon size={12} />
+                      </span>
+                    ) : null}
+                    <span className="msg-time" title={formatFull(message.createdAt)}>
+                      {formatTime(message.createdAt)}
+                    </span>
+                  </span>
+                ) : null}
+                {hasContent ? <Markdown content={message.content} ctx={ctx} /> : null}
                 {message.editedAt ? (
                   <span className="edited-tag" title={formatFull(message.editedAt)}>
                     (edited)
                   </span>
                 ) : null}
               </div>
-              {message.attachments && message.attachments.length ? (
-                <div className="msg-attachments">
-                  {message.attachments.map((a, i) => (
-                    <a key={i} href={a.url} target="_blank" rel="noreferrer noopener" className="msg-link">
-                      {a.filename || a.url}
-                    </a>
-                  ))}
-                </div>
-              ) : null}
+              <MessageAttachments message={message} onOpenImage={onOpenImage} />
             </>
           )}
         </div>
-        {isOwn && !editing ? (
+        {!editing ? (
           <div className="msg-actions">
-            <button aria-label="Edit message" title="Edit" onClick={() => onEditStart(message)}>
-              <EditIcon size={17} />
-            </button>
-            <button aria-label="Delete message" title="Delete" onClick={() => onDelete(message.id)}>
-              <TrashIcon size={17} />
+            {isOwn ? (
+              <button aria-label="Edit message" title="Edit" onClick={() => onEditStart(message)}>
+                <EditIcon size={17} />
+              </button>
+            ) : null}
+            {isOwn ? (
+              <button aria-label="Delete message" title="Delete" onClick={() => onDelete(message.id)}>
+                <TrashIcon size={17} />
+              </button>
+            ) : null}
+            <button aria-label="More" title="More" onClick={(e) => onOpenMenu(message, e)}>
+              <MoreIcon size={18} />
             </button>
           </div>
         ) : null}
@@ -448,10 +581,16 @@ function MessageRow({
 function Chat({
   guild,
   channel,
+  channels,
+  members,
+  roles,
   messages,
   loading,
   user,
   typingUsers,
+  display,
+  newDividerId,
+  jumpMessageId,
   onSend,
   onEdit,
   onDelete,
@@ -462,10 +601,35 @@ function Chat({
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiQuery, setEmojiQuery] = useState(null);
+  const [emojiResults, setEmojiResults] = useState([]);
+  const [emojiIndex, setEmojiIndex] = useState(0);
+  const [lightbox, setLightbox] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [highlightId, setHighlightId] = useState(null);
   const scrollRef = useRef(null);
   const taRef = useRef(null);
   const atBottomRef = useRef(true);
   const lastTypingRef = useRef(0);
+
+  const ctx = useMemo(() => {
+    const usersById = {};
+    (members || []).forEach((m) => {
+      if (m.user) usersById[m.user.id] = m.user;
+    });
+    usersById[user.id] = usersById[user.id] || user;
+    const channelsById = {};
+    (channels || []).forEach((c) => {
+      channelsById[c.id] = c;
+    });
+    const rolesById = {};
+    (roles || []).forEach((r) => {
+      rolesById[r.id] = r;
+    });
+    return { usersById, channelsById, rolesById };
+  }, [members, channels, roles, user]);
 
   useEffect(() => {
     atBottomRef.current = true;
@@ -485,7 +649,23 @@ function Chat({
   useEffect(() => {
     setDraft('');
     setEditingId(null);
+    setEmojiOpen(false);
+    setEmojiQuery(null);
+    setLightbox(null);
+    setMenu(null);
   }, [channel.id]);
+
+  // Jump-to-message highlight.
+  useEffect(() => {
+    if (!jumpMessageId) return undefined;
+    const root = scrollRef.current;
+    const el = root && root.querySelector(`[data-message-id="${jumpMessageId}"]`);
+    if (!el) return undefined;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setHighlightId(jumpMessageId);
+    const timer = setTimeout(() => setHighlightId(null), 2600);
+    return () => clearTimeout(timer);
+  }, [jumpMessageId, messages.length, channel.id]);
 
   function autoResize() {
     const el = taRef.current;
@@ -494,20 +674,62 @@ function Chat({
     el.style.height = `${Math.min(220, el.scrollHeight)}px`;
   }
 
+  function detectEmojiQuery(value, caret) {
+    const before = value.slice(0, caret);
+    const m = /(?:^|[\s(]):([A-Za-z0-9_+\-]{1,30})$/.exec(before);
+    if (!m) {
+      setEmojiQuery(null);
+      setEmojiResults([]);
+      return;
+    }
+    const results = autocompleteEmojis(m[1], 8);
+    setEmojiQuery(m[1]);
+    setEmojiResults(results);
+    setEmojiIndex(0);
+  }
+
   function onDraftChange(e) {
-    setDraft(e.target.value);
+    const value = e.target.value;
+    setDraft(value);
     autoResize();
+    detectEmojiQuery(value, e.target.selectionStart ?? value.length);
     const now = Date.now();
-    if (e.target.value.trim() && now - lastTypingRef.current > 2500) {
+    if (value.trim() && now - lastTypingRef.current > 2500) {
       lastTypingRef.current = now;
       onTyping(channel.id);
     }
+  }
+
+  function insertAtCursor(text, replaceLen = 0) {
+    const el = taRef.current;
+    const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : draft.length;
+    const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+    let before = draft.slice(0, start);
+    if (replaceLen) before = before.slice(0, Math.max(0, before.length - replaceLen));
+    const next = before + text + draft.slice(end);
+    setDraft(next);
+    setEmojiQuery(null);
+    setEmojiResults([]);
+    requestAnimationFrame(() => {
+      if (!taRef.current) return;
+      taRef.current.focus();
+      const pos = before.length + text.length;
+      taRef.current.setSelectionRange(pos, pos);
+      autoResize();
+    });
+  }
+
+  function pickAutocomplete(item) {
+    const tokenLen = (emojiQuery ? emojiQuery.length : 0) + 1;
+    insertAtCursor(`:${item.n}: `, tokenLen);
   }
 
   async function submit() {
     const text = draft.trim();
     if (!text) return;
     setDraft('');
+    setEmojiQuery(null);
+    setEmojiResults([]);
     atBottomRef.current = true;
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';
@@ -520,6 +742,28 @@ function Chat({
   }
 
   function onKeyDown(e) {
+    if (emojiQuery && emojiResults.length) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setEmojiIndex((i) => (i + 1) % emojiResults.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setEmojiIndex((i) => (i - 1 + emojiResults.length) % emojiResults.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        pickAutocomplete(emojiResults[emojiIndex] || emojiResults[0]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setEmojiQuery(null);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submit();
@@ -545,17 +789,58 @@ function Chat({
     }
   }
 
+  function copyText(text) {
+    try {
+      navigator.clipboard.writeText(text);
+    } catch {
+      /* clipboard unavailable */
+    }
+  }
+
+  function openMessageMenu(m, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const items = [
+      { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
+      {
+        label: 'Copy Message Link',
+        icon: <LinkIcon size={16} />,
+        onClick: () => copyText(`${window.location.origin}/channels/${guild.id}/${channel.id}/${m.id}`),
+      },
+      { label: 'Copy Message ID', icon: <CopyIcon size={16} />, onClick: () => copyText(m.id) },
+    ];
+    if (m.author && m.author.id === user.id) {
+      items.push(
+        { divider: true },
+        { label: 'Edit Message', icon: <EditIcon size={16} />, onClick: () => startEdit(m) },
+        { label: 'Delete Message', icon: <TrashIcon size={16} />, danger: true, onClick: () => setDeleteConfirm(m) }
+      );
+    }
+    setMenu({ x: rect.left, y: rect.bottom + 4, items });
+  }
+
+  async function confirmDelete() {
+    const target = deleteConfirm;
+    setDeleteConfirm(null);
+    if (target) await onDelete(target.id);
+  }
+
   const rendered = [];
   let prev = null;
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (!m || !m.author) continue;
+    if (newDividerId && m.id === newDividerId) {
+      rendered.push(
+        <div className="new-divider" key="new-divider" role="separator">
+          <span>New</span>
+        </div>
+      );
+    }
     const showDay = !prev || !sameDay(prev.createdAt, m.createdAt);
     const newGroup =
-      !prev ||
-      showDay ||
-      prev.author.id !== m.author.id ||
-      m.createdAt - prev.createdAt > 7 * 60 * 1000;
+      !prev || showDay || prev.author.id !== m.author.id || m.createdAt - prev.createdAt > 7 * 60 * 1000;
     rendered.push(
       <MessageRow
         key={m.id}
@@ -566,11 +851,16 @@ function Chat({
         isOwner={m.author.id === guild.ownerId}
         editing={editingId === m.id}
         editDraft={editDraft}
+        ctx={ctx}
+        compact={display === 'compact'}
+        highlighted={highlightId === m.id}
         onEditStart={startEdit}
         onEditChange={setEditDraft}
         onEditSave={saveEdit}
         onEditCancel={() => setEditingId(null)}
         onDelete={onDelete}
+        onOpenImage={(src, alt) => setLightbox({ src, alt })}
+        onOpenMenu={openMessageMenu}
       />
     );
     prev = m;
@@ -607,7 +897,7 @@ function Chat({
       </header>
 
       <div
-        className="messages"
+        className={`messages ${display === 'compact' ? 'compact' : ''}`}
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -620,7 +910,7 @@ function Chat({
           ) : messages.length === 0 ? (
             <div className="channel-welcome">
               <div className="welcome-icon">
-                <HashIcon size={44} />
+                <ParallaxMark size={64} />
               </div>
               <h3>Welcome to #{channel.name}!</h3>
               <p>
@@ -636,6 +926,36 @@ function Chat({
 
       <div className="composer-wrap">
         <TypingIndicator users={typingUsers} />
+        {emojiOpen ? (
+          <div className="composer-pop">
+            <EmojiPicker
+              onPick={(char) => {
+                insertAtCursor(char, 0);
+                setEmojiOpen(false);
+              }}
+              onClose={() => setEmojiOpen(false)}
+            />
+          </div>
+        ) : null}
+        {emojiQuery && emojiResults.length ? (
+          <div className="emoji-autocomplete" role="listbox" aria-label="Emoji suggestions">
+            {emojiResults.map((item, i) => (
+              <button
+                key={item.e}
+                type="button"
+                role="option"
+                aria-selected={i === emojiIndex}
+                className={`emoji-suggestion ${i === emojiIndex ? 'active' : ''}`}
+                onMouseEnter={() => setEmojiIndex(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pickAutocomplete(item)}
+              >
+                <span className="emoji-suggestion-char">{item.e}</span>
+                <span className="emoji-suggestion-name">:{item.n}:</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="composer">
           <button className="composer-plus" aria-label="Add attachment" title="Attachments (coming soon)">
             <PlusIcon size={20} />
@@ -651,6 +971,15 @@ function Chat({
             maxLength={2000}
           />
           <div className="composer-right">
+            <button
+              className="composer-icon"
+              aria-label="Emoji"
+              title="Emoji"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setEmojiOpen((v) => !v)}
+            >
+              <SmileIcon size={22} />
+            </button>
             <button className="composer-icon" aria-label="Gift" title="Gift (coming soon)">
               <GiftIcon size={22} />
             </button>
@@ -663,6 +992,25 @@ function Chat({
           </div>
         </div>
       </div>
+
+      {lightbox ? <Lightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} /> : null}
+      {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} header={menu.header} onClose={() => setMenu(null)} /> : null}
+      {deleteConfirm ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setDeleteConfirm(null)}>
+          <div className="modal confirm-modal" role="alertdialog" aria-modal="true">
+            <h2 className="modal-title">Delete message</h2>
+            <p className="modal-subtitle">Are you sure you want to delete this message? This can't be undone.</p>
+            <div className="modal-actions">
+              <button className="btn btn-ghost" onClick={() => setDeleteConfirm(null)}>
+                Cancel
+              </button>
+              <button className="btn btn-danger" onClick={confirmDelete}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -970,7 +1318,7 @@ function UserModal({ user, onClose, onLogout }) {
 // app shell
 // ---------------------------------------------------------------------------
 
-export default function AppShell({ token, user, guildId, channelId, navigate, onLogout, pendingInvite, onInviteConsumed }) {
+export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, pendingInvite, onInviteConsumed, theme, onThemeChange }) {
   const [guilds, setGuilds] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -982,6 +1330,9 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
   const [booted, setBooted] = useState(false);
   const [membersOpen, setMembersOpen] = useState(true);
   const [wsStatus, setWsStatus] = useState('connecting');
+  const [messageDisplay, setMessageDisplay] = useState(() => loadMessageDisplay());
+  const [newDividerId, setNewDividerId] = useState(null);
+  const jumpTriedRef = useRef(null);
 
   const wsRef = useRef(null);
   const handlersRef = useRef(null);
@@ -1162,10 +1513,31 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
     let cancelled = false;
     setMessages([]);
     setMessagesLoading(true);
+    setNewDividerId(null);
+    let previousRead = null;
+    try {
+      previousRead = localStorage.getItem(`parallax_lastread:${channelId}`);
+    } catch {
+      previousRead = null;
+    }
     fetchMessages(channelId, { limit: 50 })
       .then((rows) => {
         if (cancelled) return;
-        setMessages([...rows].reverse());
+        const chrono = [...rows].reverse();
+        setMessages(chrono);
+        let divider = null;
+        if (previousRead) {
+          const idx = chrono.findIndex((m) => m.id === previousRead);
+          if (idx >= 0 && idx < chrono.length - 1) divider = chrono[idx + 1].id;
+        }
+        setNewDividerId(divider);
+        if (chrono.length) {
+          try {
+            localStorage.setItem(`parallax_lastread:${channelId}`, chrono[chrono.length - 1].id);
+          } catch {
+            /* ignore */
+          }
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -1178,6 +1550,24 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
       cancelled = true;
     };
   }, [channelId, showToast]);
+
+  // Deep link to a message that is not in the latest page: fetch around it.
+  useEffect(() => {
+    if (!messageId || !channelId || messagesLoading) return;
+    if (messages.some((m) => m.id === messageId)) {
+      jumpTriedRef.current = null;
+      return;
+    }
+    if (jumpTriedRef.current === messageId) return;
+    jumpTriedRef.current = messageId;
+    fetchMessages(channelId, { limit: 50, around: messageId })
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length) setMessages([...rows].reverse());
+      })
+      .catch(() => {
+        /* older backends without around: ignore */
+      });
+  }, [messageId, channelId, messages, messagesLoading]);
 
   // Prune stale typing entries.
   useEffect(() => {
@@ -1228,6 +1618,11 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
       case 'MESSAGE_CREATE': {
         if (!data || data.channelId !== channelRef.current) break;
         setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
+        try {
+          localStorage.setItem(`parallax_lastread:${data.channelId}`, data.id);
+        } catch {
+          /* ignore */
+        }
         setTyping((prev) => {
           const users = prev[data.channelId];
           if (!users || !users[data.author.id]) return prev;
@@ -1496,10 +1891,16 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
               <Chat
                 guild={activeGuild}
                 channel={activeChannel}
+                channels={channels}
+                members={guildDetail?.members || []}
+                roles={guildDetail?.roles || []}
                 messages={messages}
                 loading={messagesLoading}
                 user={user}
                 typingUsers={typingUsers}
+                display={messageDisplay}
+                newDividerId={newDividerId}
+                jumpMessageId={messageId}
                 onSend={handleSend}
                 onEdit={handleEdit}
                 onDelete={handleDelete}

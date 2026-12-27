@@ -58,6 +58,8 @@ export const registerUser = (payload) => api('/api/auth/register', { method: 'PO
 export const loginUser = (payload) => api('/api/auth/login', { method: 'POST', body: payload, token: '' });
 export const fetchMe = () => api('/api/users/@me');
 
+export const updateProfile = (payload) => api('/api/users/@me', { method: 'PATCH', body: payload });
+
 export const fetchGuilds = () => api('/api/guilds');
 export const createGuild = (name) => api('/api/guilds', { method: 'POST', body: { name } });
 export const fetchGuild = (id) => api(`/api/guilds/${id}`);

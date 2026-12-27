@@ -27,6 +27,10 @@ import {
 import EmojiPicker from './components/EmojiPicker.jsx';
 import Lightbox from './components/Lightbox.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
+import QuickSwitcher from './components/QuickSwitcher.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
+import ProfilePopout from './components/ProfilePopout.jsx';
+import ShortcutsModal from './components/ShortcutsModal.jsx';
 import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel } from './voice/index.js';
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
@@ -46,6 +50,7 @@ import {
   joinInvite,
   mediaUrl,
   sendMessage,
+  updateProfile,
   wsUrl,
 } from './api.js';
 
@@ -156,7 +161,7 @@ function Toggle({ checked, onChange, label }) {
 // server rail
 // ---------------------------------------------------------------------------
 
-function ServerRail({ guilds, activeGuildId, onSelect, onAdd }) {
+function ServerRail({ guilds, activeGuildId, onSelect, onAdd, onGuildContextMenu }) {
   return (
     <nav className="server-rail" aria-label="Servers">
       <button
@@ -178,6 +183,7 @@ function ServerRail({ guilds, activeGuildId, onSelect, onAdd }) {
               title={g.name}
               aria-label={g.name}
               onClick={() => onSelect(g.id)}
+              onContextMenu={(e) => onGuildContextMenu && onGuildContextMenu(g, e)}
             >
               {g.icon ? <img src={g.icon} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}
             </button>
@@ -210,8 +216,10 @@ function ChannelSidebar({
   onCreateChannel,
   onCreateVoiceChannel,
   onVoiceChannelClick,
+  onChannelContextMenu,
   onInvite,
   onUserMenu,
+  onUserStatusMenu,
   onOpenAdd,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -288,6 +296,7 @@ function ChannelSidebar({
               key={c.id}
               className={`channel-row ${active ? 'active' : ''}`}
               onClick={() => onSelectChannel(c.id)}
+              onContextMenu={(e) => onChannelContextMenu && onChannelContextMenu(c, e)}
             >
               <HashIcon size={22} className="channel-icon" />
               <span className="channel-name">{c.name}</span>
@@ -321,6 +330,7 @@ function ChannelSidebar({
                       connectedHere ? 'voice-connected-row' : ''
                     }`}
                     onClick={() => onVoiceChannelClick && onVoiceChannelClick(c)}
+                    onContextMenu={(e) => onChannelContextMenu && onChannelContextMenu(c, e)}
                     title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
                   >
                     <VolumeIcon size={22} className="channel-icon" />
@@ -368,11 +378,15 @@ function ChannelSidebar({
       ) : null}
 
       <div className="user-panel">
-        <button className="user-panel-main" aria-label="User menu" onClick={onUserMenu}>
+        <button className="user-panel-main" aria-label="User menu" onClick={onUserStatusMenu}>
           <Avatar user={user} size={32} status="online" />
           <div className="user-panel-text">
             <div className="user-panel-name">{user.displayName || user.username}</div>
-            <div className="user-panel-tag">@{user.username}</div>
+            <div className="user-panel-tag">
+              {user.customStatus && user.customStatus.text
+                ? `${user.customStatus.emoji ? `${user.customStatus.emoji} ` : ''}${user.customStatus.text}`
+                : `@${user.username}`}
+            </div>
           </div>
         </button>
         <div className="user-panel-actions">
@@ -814,7 +828,29 @@ function Chat({
     }
   }
 
+  function wrapSelection(marker) {
+    const el = taRef.current;
+    const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : draft.length;
+    const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+    const selected = draft.slice(start, end) || 'text';
+    const next = draft.slice(0, start) + marker + selected + marker + draft.slice(end);
+    setDraft(next);
+    requestAnimationFrame(() => {
+      if (!taRef.current) return;
+      taRef.current.focus();
+      const pos = start + marker.length;
+      taRef.current.setSelectionRange(pos, pos + selected.length);
+      autoResize();
+    });
+  }
+
   function onKeyDown(e) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.shiftKey && !e.altKey && ['b', 'i', 'u'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      wrapSelection({ b: '**', i: '*', u: '__' }[e.key.toLowerCase()]);
+      return;
+    }
     if (emojiQuery && emojiResults.length) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -1092,7 +1128,7 @@ function Chat({
 // member list
 // ---------------------------------------------------------------------------
 
-function MemberList({ guild, userId }) {
+function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
   const members = guild.members || [];
   const online = members.filter((m) => m.status !== 'offline');
   const offline = members.filter((m) => m.status === 'offline');
@@ -1101,7 +1137,12 @@ function MemberList({ guild, userId }) {
     const name = (m.nickname || m.user.displayName || m.user.username) || m.user.username;
     const owner = m.user.id === guild.ownerId;
     return (
-      <div className={`member-row ${m.status === 'offline' ? 'offline' : ''}`} key={m.user.id}>
+      <div
+        className={`member-row clickable ${m.status === 'offline' ? 'offline' : ''}`}
+        key={m.user.id}
+        onClick={(e) => onMemberClick && onMemberClick(m, e)}
+        onContextMenu={(e) => onMemberContextMenu && onMemberContextMenu(m, e)}
+      >
         <Avatar user={{ ...m.user, displayName: name }} size={32} status={m.status} />
         <span className="member-name">{name}</span>
         {owner ? <CrownIcon size={13} className="member-crown" /> : null}
@@ -1420,7 +1461,7 @@ function UserModal({ user, onClose, onLogout }) {
 // app shell
 // ---------------------------------------------------------------------------
 
-export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, pendingInvite, onInviteConsumed, theme, onThemeChange }) {
+export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange }) {
   const [guilds, setGuilds] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -1435,6 +1476,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [messageDisplay, setMessageDisplay] = useState(() => loadMessageDisplay());
   const [newDividerId, setNewDividerId] = useState(null);
   const [channelType, setChannelType] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [profilePopout, setProfilePopout] = useState(null);
+  const [contextMenu, setContextMenu] = useState(null);
   const jumpTriedRef = useRef(null);
 
   const wsRef = useRef(null);
@@ -1476,8 +1522,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     [voice]
   );
 
-  const showToast = useCallback((text) => {
-    setToast(text);
+  const showToast = useCallback((text, kind = 'error') => {
+    setToast({ text, kind });
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 4000);
   }, []);
@@ -1488,6 +1534,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     },
     []
   );
+
+  // Global shortcuts: Ctrl/Cmd+K quick switcher, Ctrl+/ shortcuts sheet.
+  useEffect(() => {
+    const onKey = (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickOpen(true);
+      } else if (mod && !e.altKey && e.key === '/') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const mergeGuild = useCallback((full) => {
     const summary = {
@@ -1910,6 +1972,167 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     };
   }, [token]);
 
+  function sendGateway(payload) {
+    const sock = wsRef.current;
+    if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(payload));
+  }
+
+  const copyToClipboard = useCallback(
+    async (text) => {
+      try {
+        await navigator.clipboard.writeText(String(text));
+        showToast('Copied to clipboard', 'success');
+      } catch {
+        showToast('Clipboard is not available in this browser');
+      }
+    },
+    [showToast]
+  );
+
+  async function handleUpdateProfile(payload) {
+    const updated = await updateProfile(payload);
+    onUserUpdate?.(updated);
+    setGuildDetail((prev) =>
+      prev
+        ? {
+            ...prev,
+            members: prev.members.map((m) =>
+              m.user && m.user.id === updated.id ? { ...m, user: { ...m.user, ...updated } } : m
+            ),
+          }
+        : prev
+    );
+    showToast('Profile updated', 'success');
+    return updated;
+  }
+
+  async function setPresence(status) {
+    try {
+      const updated = await updateProfile({ presence: status });
+      onUserUpdate?.(updated);
+    } catch (err) {
+      showToast(err.message || 'Could not update your status');
+    }
+  }
+
+  function openUserStatusMenu(e) {
+    const rect = e.currentTarget ? e.currentTarget.getBoundingClientRect() : null;
+    const x = e.clientX || (rect ? rect.left : 16);
+    const y = e.clientY || (rect ? rect.top - 160 : 300);
+    setContextMenu({
+      x,
+      y,
+      header: user.displayName || user.username,
+      items: [
+        { label: 'Online', icon: <span className="status-menu-dot status-online" />, onClick: () => setPresence('online') },
+        { label: 'Idle', icon: <span className="status-menu-dot status-idle" />, onClick: () => setPresence('idle') },
+        { label: 'Do Not Disturb', icon: <span className="status-menu-dot status-dnd" />, onClick: () => setPresence('dnd') },
+        { label: 'Invisible', icon: <span className="status-menu-dot status-offline" />, onClick: () => setPresence('invisible') },
+        { divider: true },
+        { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => setSettingsOpen(true) },
+        { label: 'Copy User ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(user.id) },
+        { divider: true },
+        { label: 'Log Out', icon: <CloseIcon size={16} />, danger: true, onClick: onLogout },
+      ],
+    });
+  }
+
+  function openChannelContextMenu(c, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const items = [
+      {
+        label: 'Copy Channel ID',
+        icon: <CopyIcon size={16} />,
+        onClick: () => copyToClipboard(c.id),
+      },
+      {
+        label: 'Copy Channel Link',
+        icon: <LinkIcon size={16} />,
+        onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
+      },
+    ];
+    if (c.type === 2) {
+      items.push(
+        { divider: true },
+        {
+          label: 'Join Voice',
+          icon: <VolumeIcon size={16} />,
+          onClick: () => handleVoiceChannelClick(c),
+        }
+      );
+    } else {
+      items.push(
+        { divider: true },
+        {
+          label: 'Invite People',
+          icon: <LinkIcon size={16} />,
+          onClick: openInvite,
+        }
+      );
+    }
+    setContextMenu({ x: e.clientX, y: e.clientY, items });
+  }
+
+  function openGuildContextMenu(g, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      header: g.name,
+      items: [
+        { label: 'Open Server', onClick: () => selectGuild(g.id) },
+        {
+          label: 'Copy Server ID',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(g.id),
+        },
+        {
+          label: 'Copy Server Name',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(g.name),
+        },
+        { divider: true },
+        {
+          label: 'Invite People',
+          icon: <LinkIcon size={16} />,
+          disabled: g.id !== guildId,
+          hint: g.id !== guildId ? 'open first' : undefined,
+          onClick: openInvite,
+        },
+      ],
+    });
+  }
+
+  function openMemberContextMenu(m, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const member = guildDetail?.members?.find((x) => x.user.id === m.user.id) || m;
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      header: member.user.displayName || member.user.username,
+      items: [
+        {
+          label: 'View Profile',
+          icon: <MembersIcon size={16} />,
+          onClick: () => setProfilePopout({ member, x: Math.max(20, e.clientX - 140), y: e.clientY }),
+        },
+        {
+          label: 'Copy User ID',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(member.user.id),
+        },
+        {
+          label: 'Copy Username',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(member.user.username),
+        },
+      ],
+    });
+  }
+
   const onTyping = useCallback((cid) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -2042,7 +2265,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
   return (
     <div className="app">
-      <ServerRail guilds={guilds} activeGuildId={activeGuild ? guildId : null} onSelect={selectGuild} onAdd={() => setModal('add')} />
+      <ServerRail
+        guilds={guilds}
+        activeGuildId={activeGuild ? guildId : null}
+        onSelect={selectGuild}
+        onAdd={() => setModal('add')}
+        onGuildContextMenu={openGuildContextMenu}
+      />
 
       {activeGuild ? (
         <>
@@ -2065,8 +2294,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               setModal('channel');
             }}
             onVoiceChannelClick={handleVoiceChannelClick}
+            onChannelContextMenu={openChannelContextMenu}
             onInvite={openInvite}
-            onUserMenu={() => setModal('user')}
+            onUserMenu={() => setSettingsOpen(true)}
+            onUserStatusMenu={openUserStatusMenu}
             onOpenAdd={() => setModal('add')}
           />
           <main className="chat">
@@ -2135,7 +2366,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               </div>
             ) : null}
           </main>
-          {membersOpen ? <MemberList guild={guildDetail || activeGuild} userId={user.id} /> : null}
+          {membersOpen ? (
+            <MemberList
+              guild={guildDetail || activeGuild}
+              userId={user.id}
+              onMemberClick={(m, e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setProfilePopout({ member: m, x: Math.max(16, rect.left - 300), y: Math.min(rect.bottom, window.innerHeight - 420) });
+              }}
+              onMemberContextMenu={openMemberContextMenu}
+            />
+          ) : null}
         </>
       ) : (
         <div className="no-guild">
@@ -2177,9 +2418,54 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {modal === 'invite' && invite ? <InviteModal invite={invite} guild={activeGuild || { name: 'your server' }} onClose={() => setModal(null)} /> : null}
       {modal === 'user' ? <UserModal user={user} onClose={() => setModal(null)} onLogout={onLogout} /> : null}
 
+      {quickOpen ? (
+        <QuickSwitcher
+          guilds={guilds}
+          activeGuildId={guildId}
+          onClose={() => setQuickOpen(false)}
+          onNavigate={(to) => navigate(to)}
+        />
+      ) : null}
+      {settingsOpen ? (
+        <SettingsModal
+          user={user}
+          theme={theme}
+          onThemeChange={onThemeChange}
+          messageDisplay={messageDisplay}
+          onMessageDisplayChange={(value) => {
+            setMessageDisplay(value);
+            saveMessageDisplay(value);
+          }}
+          voice={voice}
+          onClose={() => setSettingsOpen(false)}
+          onLogout={onLogout}
+          onUpdateProfile={handleUpdateProfile}
+          onCopyId={copyToClipboard}
+        />
+      ) : null}
+      {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
+      {profilePopout ? (
+        <ProfilePopout
+          member={profilePopout.member}
+          guild={guildDetail || activeGuild}
+          x={profilePopout.x}
+          y={profilePopout.y}
+          onClose={() => setProfilePopout(null)}
+          onCopyId={copyToClipboard}
+        />
+      ) : null}
+      {contextMenu ? (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          header={contextMenu.header}
+          onClose={() => setContextMenu(null)}
+        />
+      ) : null}
       {toast ? (
-        <div className="toast" role="alert">
-          {toast}
+        <div className={`toast ${toast.kind || 'error'}`} role="alert">
+          {toast.text}
         </div>
       ) : null}
     </div>

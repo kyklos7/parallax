@@ -367,6 +367,41 @@ if (db.pragma('user_version', { simple: true }) < 3) {
   });
   migrate();
 }
+
+if (db.pragma('user_version', { simple: true }) < 4) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS guild_events (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        channel_id TEXT,
+        creator_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT,
+        scheduled_start_time INTEGER NOT NULL,
+        scheduled_end_time INTEGER,
+        status TEXT NOT NULL DEFAULT 'SCHEDULED',
+        privacy_level INTEGER NOT NULL DEFAULT 2,
+        entity_type INTEGER NOT NULL DEFAULT 2,
+        entity_metadata TEXT,
+        recurrence TEXT,
+        image TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_guild_events_guild ON guild_events(guild_id, scheduled_start_time);
+      CREATE TABLE IF NOT EXISTS event_interests (
+        event_id TEXT NOT NULL REFERENCES guild_events(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'interested',
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (event_id, user_id)
+      );
+    `);
+    db.pragma('user_version = 4');
+  });
+  migrate();
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

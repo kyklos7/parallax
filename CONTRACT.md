@@ -345,6 +345,21 @@ Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_
 |---|---|---|
 | GET | `/api/voice/config` | `{iceServers:[{urls:["stun:stun.l.google.com:19302"]}]}`; when env `TURN_URL` is set, appends `{urls:[TURN_URL],username:TURN_USERNAME,credential:TURN_PASSWORD}`. Public. |
 
+### Scheduled events
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/events` | `?upcoming=true&status=SCHEDULED\|ACTIVE\|COMPLETED\|CANCELED&before=<startMs>&limit=50` | `[Event]` ordered by start time. |
+| GET | `/api/users/@me/events/upcoming` | `?limit=50` | `[Event]` across the user's guilds, starting/ending in the future. |
+| POST | `/api/guilds/:id/events` | `{name,description?,channelId?,scheduledStartTime,scheduledEndTime?,status?,privacyLevel?:2,entityType?:1\|2\|3,location?,recurrence?,image?}` | `201 Event` (MANAGE_EVENTS; emits `GUILD_SCHEDULED_EVENT_CREATE` to guild). |
+| GET | `/api/guilds/:id/events/:eventId` | — | `Event` (member). |
+| PATCH | `/api/guilds/:id/events/:eventId` | same fields + `status` | `Event` (creator or MANAGE_EVENTS; emits `GUILD_SCHEDULED_EVENT_UPDATE`; audit `EVENT_UPDATE`). |
+| DELETE | `/api/guilds/:id/events/:eventId` | — | `204` (creator or MANAGE_EVENTS; emits `GUILD_SCHEDULED_EVENT_DELETE {guildId,eventId}`). |
+| GET | `/api/guilds/:id/events/:eventId/interested` | — | `[{user,status,createdAt}]` |
+| PUT | `/api/guilds/:id/events/:eventId/interested` | `{status?:"interested"\|"going"}` | `{eventId,userId,status,interestedCount,userInterest}`; emits `GUILD_SCHEDULED_EVENT_USER_ADD {guildId,eventId,userId,status,interestedCount}`. |
+| DELETE | `/api/guilds/:id/events/:eventId/interested` | — | `204`; emits `GUILD_SCHEDULED_EVENT_USER_REMOVE {guildId,eventId,userId,interestedCount}`. |
+
+**Event**: `{id,guildId,channelId,creatorId,creator,name,description,scheduledStartTime,scheduledEndTime,status,privacyLevel,entityType,location,recurrence,image,interestedCount,userInterest,createdAt,updatedAt}`. `entityType`: 1 stage, 2 voice, 3 external (requires `location`). `recurrence`: `{frequency:"daily"\|"weekly"\|"monthly",interval:1-52,count?:1-100,byWeekday?:[0-6],until?:ms}` or null. `channelId` must be a text/voice/stage/forum channel in the guild. `scheduledEndTime` must be ≥ start. Events emit WS events guild-wide.
+
 ### Search
 | Method | Path | Query | Response |
 |---|---|---|---|
@@ -394,6 +409,9 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `THREAD_UPDATE` | `{guildId,thread:Channel}` (rename/archive/unarchive/lock/pin/tags or message activity updates) |
 | `THREAD_DELETE` | `{guildId,threadId,parentId}` |
 | `THREAD_MEMBERS_UPDATE` | `{guildId,threadId,added:[userId],removed:[userId]}` |
+| `GUILD_SCHEDULED_EVENT_CREATE` / `GUILD_SCHEDULED_EVENT_UPDATE` | `Event` |
+| `GUILD_SCHEDULED_EVENT_DELETE` | `{guildId,eventId}` |
+| `GUILD_SCHEDULED_EVENT_USER_ADD` / `GUILD_SCHEDULED_EVENT_USER_REMOVE` | `{guildId,eventId,userId,status?,interestedCount}` |
 
 Fan-out rules (security — phase 2):
 - Guild membership events (GUILD_UPDATE, GUILD_MEMBER_*, ROLE_*, FRIEND_*, PRESENCE_UPDATE guild-scoped, GUILD_BAN_*) go to **current members** of the guild.

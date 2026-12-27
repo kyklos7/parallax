@@ -1,4 +1,4 @@
-# PARALLAX — full Discord feature checklist (Kyklos: "every damn feature, don't leave out one")
+# Parallax — full Discord feature checklist (Kyklos: "every damn feature, don't leave out one")
 
 Source basis: Scout `research/parallax-discord-spec.md` (live 2026-12-27 Discord CSS + support docs) + Discord's feature surface. **Everything is free** — every ★ (former Nitro) item ships unlocked for all users. No commerce (nothing to buy), no paywall, no ads.
 
@@ -189,7 +189,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [ ] H6 Desktop notifications (Web Notifications API): permission, click-to-focus/jump, show-content toggle
 - [ ] H7 Web push notifications (service worker, PWA) for background tabs
 - [ ] H8 Inbox panel (Ctrl+I): unread + mentions tabs, per-guild groups, jump, mark all read, badges
-- [ ] H9 Unread badges: rail pill/badge, channel dot/badge, DM badge, tab title "(n) PARALLAX", favicon badge
+- [ ] H9 Unread badges: rail pill/badge, channel dot/badge, DM badge, tab title "(n) Parallax", favicon badge
 - [ ] H10 New-messages bar, mark channel read, mark server read
 - [ ] H11 Tab/Screen flash on highlight, taskbar-style title changes
 - [ ] H12 Notification settings modal: when to send, notification overrides list, per-guild, channel, mute, highlights, advanced (mobile push once PWA), sounds
@@ -235,7 +235,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [ ] J14 Connections/rich presence integrations (A15/A22)
 - [ ] J15 Game detection → activity status (F26)
 - [ ] J16 Reusable "Server Guide" / welcome screen / onboarding flow (C15)
-- [ ] J17 "What's New" changelog panel / announcements from PARALLAX (nice-to-have)
+- [ ] J17 "What's New" changelog panel / announcements from Parallax (nice-to-have)
 - [ ] J18 Report a problem / user & server reporting flow into local admin queue
 - [ ] J19 Search across DMs + servers (E30)
 - [ ] J20 Mentions of "new Discord features 2026" gap check: Scout delta pass (server themes, favorites, voice message transcription, etc.) recorded before final parity sign-off

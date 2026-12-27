@@ -1,4 +1,4 @@
-# PARALLAX progress
+# Parallax progress
 
 **Live:** https://parallax.kyklos.dev · **API:** https://parallax-api.kyklos.dev · **Repo:** https://github.com/kyklos7/parallax
 

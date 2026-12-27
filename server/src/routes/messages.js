@@ -281,7 +281,7 @@ router.post('/api/channels/:id/threads', authRequired, (req, res) => {
      VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, ?)`
   ).run(id, parent.guild_id, name, type, maxPos, parent.id, req.user.id, JSON.stringify({ archived: false }), now);
   const channel = channelPublic(getChannelRow(id));
-  broadcastGuild(parent.guild_id, { type: 'CHANNEL_CREATE', data: channel });
+  broadcastChannel(getChannelRow(id), { type: 'CHANNEL_CREATE', data: channel });
   res.status(201).json(channel);
 });
 

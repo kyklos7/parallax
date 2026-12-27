@@ -13,8 +13,15 @@ import {
 } from '../db.js';
 import { authRequired } from '../auth.js';
 import { clampInt, cleanText, httpError, normalizeColor, snowflake } from '../util.js';
-import { channelPublic, overwritePublic, readStatePublic } from '../serialize.js';
-import { broadcastChannel, broadcastGuild, sendToUser } from '../hub.js';
+import { channelPublic, overwritePublic, readStatePublic, visibleChannelsForUser } from '../serialize.js';
+import {
+  applyChannelViewDiffs,
+  broadcastChannel,
+  broadcastGuild,
+  channelViewers,
+  sendToUser,
+  snapshotGuildChannelViewers,
+} from '../hub.js';
 import {
   DM_CHANNEL_TYPES,
   GUILD_CHANNEL_TYPES,
@@ -33,7 +40,7 @@ const router = express.Router();
 
 router.get('/api/guilds/:id/channels', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
-  res.json(getChannels(req.params.id).map(channelPublic));
+  res.json(visibleChannelsForUser(req.params.id, req.user.id).map(channelPublic));
 });
 
 function validateParent(guildId, parentId, selfId = null) {
@@ -71,7 +78,7 @@ router.post('/api/guilds/:id/channels', authRequired, (req, res) => {
   ).run(id, guild.id, name, type, position, topic, nsfw, parentId, now);
   const channel = channelPublic(getChannelRow(id));
   writeAudit(guild.id, req.user.id, 'CHANNEL_CREATE', id, 'channel', { name, type });
-  broadcastGuild(guild.id, { type: 'CHANNEL_CREATE', data: channel });
+  broadcastChannel(getChannelRow(id), { type: 'CHANNEL_CREATE', data: channel });
   res.status(201).json(channel);
 });
 
@@ -105,9 +112,10 @@ router.patch('/api/guilds/:id/channels/reorder', authRequired, (req, res) => {
   });
   tx();
   for (const u of updates) {
-    broadcastGuild(guild.id, { type: 'CHANNEL_UPDATE', data: channelPublic(getChannelRow(u.id)) });
+    const row = getChannelRow(u.id);
+    broadcastChannel(row, { type: 'CHANNEL_UPDATE', data: channelPublic(row) });
   }
-  res.json(getChannels(guild.id).map(channelPublic));
+  res.json(visibleChannelsForUser(guild.id, req.user.id).map(channelPublic));
 });
 
 // ---------------------------------------------------------------------------
@@ -140,6 +148,7 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
   const sets = [];
   const args = [];
   const changes = {};
+  const viewSnapshot = snapshotGuildChannelViewers(channel.guild_id);
   const nextType = Object.prototype.hasOwnProperty.call(body, 'type') ? Number(body.type) : channel.type;
   if (Object.prototype.hasOwnProperty.call(body, 'type')) {
     if (!GUILD_CHANNEL_TYPES.has(nextType)) throw httpError(400, 'Invalid channel type');
@@ -182,8 +191,10 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
   if (sets.length) {
     db.prepare(`UPDATE channels SET ${sets.join(', ')} WHERE id = ?`).run(...args, channel.id);
     writeAudit(channel.guild_id, req.user.id, 'CHANNEL_UPDATE', channel.id, 'channel', changes);
-    const payload = channelPublic(getChannelRow(channel.id));
-    broadcastGuild(channel.guild_id, { type: 'CHANNEL_UPDATE', data: payload });
+    applyChannelViewDiffs(channel.guild_id, viewSnapshot);
+    const fresh = getChannelRow(channel.id);
+    const payload = channelPublic(fresh);
+    broadcastChannel(fresh, { type: 'CHANNEL_UPDATE', data: payload });
     res.json(payload);
     return;
   }
@@ -255,10 +266,11 @@ router.delete('/api/channels/:id', authRequired, (req, res) => {
   });
   tx();
   for (const child of children) {
-    broadcastGuild(channel.guild_id, { type: 'CHANNEL_UPDATE', data: channelPublic(getChannelRow(child.id)) });
+    const row = getChannelRow(child.id);
+    broadcastChannel(row, { type: 'CHANNEL_UPDATE', data: channelPublic(row) });
   }
   writeAudit(channel.guild_id, req.user.id, 'CHANNEL_DELETE', channel.id, 'channel', { name: channel.name });
-  broadcastGuild(channel.guild_id, {
+  broadcastChannel(channel, {
     type: 'CHANNEL_DELETE',
     data: { id: channel.id, channelId: channel.id, guildId: channel.guild_id },
   });
@@ -303,6 +315,7 @@ router.put('/api/channels/:id/overwrites/:targetId', authRequired, (req, res) =>
   const existing = db
     .prepare('SELECT * FROM channel_overwrites WHERE channel_id = ? AND target_id = ?')
     .get(channel.id, targetId);
+  const viewSnapshot = snapshotGuildChannelViewers(channel.guild_id);
   const allow = Object.prototype.hasOwnProperty.call(body, 'allow')
     ? toBigIntPerm(body.allow).toString()
     : existing?.allow || '0';
@@ -322,7 +335,8 @@ router.put('/api/channels/:id/overwrites/:targetId', authRequired, (req, res) =>
     allow,
     deny,
   }, body.reason || null);
-  broadcastGuild(channel.guild_id, { type: 'CHANNEL_OVERWRITE_UPDATE', data: payload });
+  applyChannelViewDiffs(channel.guild_id, viewSnapshot);
+  broadcastChannel(channel, { type: 'CHANNEL_OVERWRITE_UPDATE', data: payload });
   res.json(payload);
 });
 
@@ -337,12 +351,14 @@ router.delete('/api/channels/:id/overwrites/:targetId', authRequired, (req, res)
     .get(channel.id, req.params.targetId);
   if (!existing) throw httpError(404, 'Unknown Overwrite');
   if (req.query.type && req.query.type !== existing.type) throw httpError(400, 'Overwrite type mismatch');
+  const viewSnapshot = snapshotGuildChannelViewers(channel.guild_id);
   db.prepare('DELETE FROM channel_overwrites WHERE channel_id = ? AND target_id = ?').run(channel.id, req.params.targetId);
   writeAudit(channel.guild_id, req.user.id, 'CHANNEL_OVERWRITE_DELETE', channel.id, 'channel', {
     targetId: existing.target_id,
     type: existing.type,
   });
-  broadcastGuild(channel.guild_id, {
+  applyChannelViewDiffs(channel.guild_id, viewSnapshot);
+  broadcastChannel(channel, {
     type: 'CHANNEL_OVERWRITE_DELETE',
     data: { channelId: channel.id, guildId: channel.guild_id, targetId: existing.target_id, type: existing.type },
   });

@@ -81,17 +81,55 @@ export function broadcastGuild(guildId, payload, { exceptUserId = null, exceptWs
   broadcastUsers(memberIds, payload, { exceptUserId, exceptWs });
 }
 
-/** Broadcast a channel-scoped event: guild members for guild channels, DM recipients otherwise. */
+/** Set of user ids allowed to view a channel (guild perms, categories, DM members). */
+export function channelViewers(channel) {
+  if (!channel) return new Set();
+  if (!channel.guild_id) return new Set(getDmMemberIds(channel.id));
+  const members = guildMemberIds(channel.guild_id);
+  if (channel.type === 4) return members; // categories are visible to all members
+  const out = new Set();
+  for (const uid of members) {
+    if (canChannel(channel, uid, PERMS.VIEW_CHANNEL)) out.add(uid);
+  }
+  return out;
+}
+
+export function snapshotGuildChannelViewers(guildId) {
+  const map = new Map();
+  for (const ch of db.prepare('SELECT * FROM channels WHERE guild_id = ?').all(guildId)) {
+    map.set(ch.id, channelViewers(ch));
+  }
+  return map;
+}
+
+/** After permission/membership changes, send CHANNEL_CREATE/DELETE to users who gained/lost visibility. */
+export function applyChannelViewDiffs(guildId, before) {
+  for (const ch of db.prepare('SELECT * FROM channels WHERE guild_id = ?').all(guildId)) {
+    const beforeSet = before.get(ch.id) || new Set();
+    const afterSet = channelViewers(ch);
+    const payload = ch.type === 4 ? null : channelPublic(ch);
+    for (const uid of afterSet) {
+      if (!beforeSet.has(uid) && payload) sendToUser(uid, { type: 'CHANNEL_CREATE', data: payload });
+    }
+    for (const uid of beforeSet) {
+      if (!afterSet.has(uid) && ch.type !== 4) {
+        sendToUser(uid, { type: 'CHANNEL_DELETE', data: { id: ch.id, channelId: ch.id, guildId } });
+      }
+    }
+  }
+}
+
+/** Broadcast a channel-scoped event: only users who can VIEW_CHANNEL for guild channels, DM recipients otherwise. */
 export function broadcastChannel(channel, payload, opts = {}) {
   if (!channel) return;
-  if (channel.guild_id) return broadcastGuild(channel.guild_id, payload, opts);
+  if (channel.guild_id) return broadcastUsers(channelViewers(channel), payload, opts);
   return broadcastUsers(getDmMemberIds(channel.id), payload, opts);
 }
 
 /** Message events carry per-viewer reaction `me` flags, so serialize per recipient. */
 export function broadcastMessageEvent(channel, type, row, { exceptWs = null } = {}) {
   if (!channel || !row) return;
-  const ids = channel.guild_id ? guildMemberIds(channel.guild_id) : new Set(getDmMemberIds(channel.id));
+  const ids = channel.guild_id ? channelViewers(channel) : new Set(getDmMemberIds(channel.id));
   for (const client of clients) {
     if (client.ws.readyState !== WebSocket.OPEN) continue;
     if (exceptWs && client.ws === exceptWs) continue;
@@ -159,22 +197,27 @@ function visibleVoiceStates(userId) {
   const guilds = new Set(userGuildIds(userId));
   const out = [];
   for (const st of voiceStates.values()) {
-    if (st.guildId && guilds.has(st.guildId)) out.push(publicVoiceState(st));
+    if (!st.guildId || !guilds.has(st.guildId)) continue;
+    const ch = getChannelRow(st.channelId);
+    if (!ch) continue;
+    const viewers = channelViewers(ch);
+    if (viewers.has(userId)) out.push(publicVoiceState(st));
   }
   return out;
 }
 
-function broadcastVoiceState(st) {
+function broadcastVoiceState(st, channel = null) {
   if (!st) return;
   const payload = { type: 'VOICE_STATE_UPDATE', data: publicVoiceState(st) };
-  const channel = getChannelRow(st.channelId);
-  if (st.guildId) broadcastGuild(st.guildId, payload);
-  else if (channel) broadcastUsers(getDmMemberIds(channel.id), payload);
+  const ch = channel || getChannelRow(st.channelId);
+  if (ch) broadcastChannel(ch, payload);
+  else if (st.guildId) broadcastGuild(st.guildId, payload);
 }
 
 function clearVoice(client, { announce = true } = {}) {
   const st = voiceStates.get(client.userId);
   if (!st || st.ws !== client.ws) return;
+  const oldChannel = getChannelRow(st.channelId);
   voiceStates.delete(client.userId);
   if (announce) {
     const cleared = {
@@ -186,7 +229,7 @@ function clearVoice(client, { announce = true } = {}) {
       video: false,
       streaming: false,
     };
-    broadcastVoiceState(cleared);
+    broadcastVoiceState(cleared, oldChannel);
   }
 }
 
@@ -348,7 +391,7 @@ export function initHub(server) {
             sendErr('Channel does not belong to guild');
             return;
           }
-          if (!isMember(channel.guild_id, user.id) || !canChannel(channel, user.id, PERMS.CONNECT)) {
+          if (!isMember(channel.guild_id, user.id) || !canChannel(channel, user.id, PERMS.VIEW_CHANNEL) || !canChannel(channel, user.id, PERMS.CONNECT)) {
             sendErr('Missing Access');
             return;
           }

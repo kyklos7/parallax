@@ -360,11 +360,13 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `VOICE_STATE_UPDATE` | `VoiceState` |
 | `VOICE_SIGNAL` | `{fromUserId,data}` |
 
-Fan-out rules:
-- Guild-scoped events go to **current members** of the guild only (plus the acting user where relevant).
-- Channel-scoped events in guilds (typing, reactions, acks, message deletes) are filtered by guild membership at minimum; `MESSAGE_*` go to guild members (phase 2 will add per-channel VIEW_CHANNEL filtering).
-- DM/group-DM events go to recipients only.
-- Friend/block/presence-direct events go to the two users involved (presence also to shared guilds).
+Fan-out rules (security — phase 2):
+- Guild membership events (GUILD_UPDATE, GUILD_MEMBER_*, ROLE_*, FRIEND_*, PRESENCE_UPDATE guild-scoped, GUILD_BAN_*) go to **current members** of the guild.
+- **Channel-scoped events** (`MESSAGE_CREATE/UPDATE/DELETE`, `REACTION_ADD/REMOVE`, `TYPING_START`, `CHANNEL_CREATE/UPDATE/DELETE`, `CHANNEL_OVERWRITE_*`, `VOICE_STATE_UPDATE`, threads) are delivered **only to users with VIEW_CHANNEL on that channel** (computed from roles + overwrites; owner/admin bypass; category channels are visible to all guild members; threads inherit parent channel permissions). DM/group-DM events go to recipients only.
+- `GUILD_CREATE`/`READY.guilds[].channels`, `GET /api/guilds`, `GET /api/guilds/:id`, `GET /api/guilds/:id/channels` are filtered to channels the viewer can see. REST reads/posts on a hidden channel return `403 Missing Access`.
+- `VOICE_JOIN` requires `VIEW_CHANNEL` + `CONNECT`; voice states are only visible to users who can view the voice channel.
+- When overwrites, role permissions, or member roles change channel visibility, newly-allowed users receive `CHANNEL_CREATE` and newly-denied users receive `CHANNEL_DELETE`.
+- Friend/block events go to the two users involved (presence also to shared guilds).
 - `GUILD_MEMBER_ADD`/`UPDATE`/`REMOVE`, `ROLE_*`, `CHANNEL_*` go to guild members (the acted-on user receives `GUILD_MEMBER_REMOVE` too).
 
 ### Client → server

@@ -9,6 +9,15 @@ import {
 } from './db.js';
 import { publicUser, customStatusPublic } from './util.js';
 import { getVisibleStatus, getStatus, visibleStatus } from './presence.js';
+import { channelPermissions, guildBasePermissions, PERMS } from './perms.js';
+
+/** Channels a user may see (categories always, others need VIEW_CHANNEL; admins/owners see all). */
+export function visibleChannelsForUser(guildId, userId) {
+  const all = getChannels(guildId);
+  const base = guildBasePermissions(guildId, userId);
+  if (base & PERMS.ADMINISTRATOR) return all;
+  return all.filter((ch) => ch.type === 4 || (channelPermissions(ch, userId) & PERMS.VIEW_CHANNEL));
+}
 
 /** Users see their own stored preference when not connected via WS. */
 export function selfUser(row) {
@@ -151,8 +160,10 @@ export function guildDetail(guildId, viewerId) {
     .all(guildId)
     .map(memberPublic);
   const roles = getRoles(guildId).map(rolePublic);
+  const channels = (viewerId ? visibleChannelsForUser(guildId, viewerId) : getChannels(guildId)).map(channelPublic);
   return {
     ...guildSummary(guildId),
+    channels,
     members,
     roles,
     memberCount: members.length,
@@ -166,7 +177,11 @@ export function userGuilds(userId) {
        WHERE gm.user_id = ? ORDER BY gm.joined_at ASC`
     )
     .all(userId);
-  return rows.map((g) => guildSummary(g.id));
+  return rows.map((g) => {
+    const detail = guildSummary(g.id);
+    detail.channels = visibleChannelsForUser(g.id, userId).map(channelPublic);
+    return detail;
+  });
 }
 
 export function userGuildsDetail(userId) {

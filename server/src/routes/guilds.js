@@ -24,7 +24,7 @@ import {
   userGuilds,
   userWithLivePresence,
 } from '../serialize.js';
-import { broadcastGuild, sendToUser } from '../hub.js';
+import { applyChannelViewDiffs, broadcastChannel, broadcastGuild, sendToUser, snapshotGuildChannelViewers } from '../hub.js';
 import { requireGuildMember } from '../helpers.js';
 import {
   PERMS,
@@ -185,6 +185,7 @@ router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   const body = req.body || {};
   const isSelf = actor === targetId;
   const actorPerms = guildBasePermissions(guild.id, actor);
+  const viewSnapshot = snapshotGuildChannelViewers(guild.id);
 
   if (Object.prototype.hasOwnProperty.call(body, 'nickname')) {
     if (targetId === guild.owner_id && actor !== guild.owner_id) throw httpError(403, 'Cannot edit the server owner');
@@ -239,6 +240,7 @@ router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
     writeAudit(guild.id, actor, 'MEMBER_TIMEOUT', targetId, 'member', { timeoutUntil: { after: until } });
   }
 
+  applyChannelViewDiffs(guild.id, viewSnapshot);
   const member = emitMemberUpdate(guild.id, targetId);
   res.json(member);
 });
@@ -260,6 +262,7 @@ function changeMemberRole(req, res, assign) {
     throw httpError(403, 'Cannot assign a role at or above your highest role');
   }
   const before = getMemberRoleIds(guild.id, targetId);
+  const viewSnapshot = snapshotGuildChannelViewers(guild.id);
   if (assign) {
     db.prepare('INSERT OR IGNORE INTO member_roles (guild_id, user_id, role_id) VALUES (?, ?, ?)').run(
       guild.id,
@@ -276,6 +279,7 @@ function changeMemberRole(req, res, assign) {
   writeAudit(guild.id, req.user.id, 'MEMBER_ROLE_UPDATE', targetId, 'member', {
     roles: { before, after: getMemberRoleIds(guild.id, targetId) },
   });
+  applyChannelViewDiffs(guild.id, viewSnapshot);
   const member = emitMemberUpdate(guild.id, targetId);
   res.json(member);
 }
@@ -452,8 +456,10 @@ router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
     changes.position = { before: role.position, after: pos };
   }
   if (sets.length) {
+    const viewSnapshot = snapshotGuildChannelViewers(guild.id);
     db.prepare(`UPDATE roles SET ${sets.join(', ')} WHERE id = ?`).run(...args, role.id);
     writeAudit(guild.id, req.user.id, 'ROLE_UPDATE', role.id, 'role', changes);
+    applyChannelViewDiffs(guild.id, viewSnapshot);
     broadcastGuild(guild.id, { type: 'ROLE_UPDATE', data: rolePublic(getRoleRow(role.id)) });
   }
   res.json(rolePublic(getRoleRow(role.id)));
@@ -473,6 +479,7 @@ router.delete('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
     .prepare('SELECT user_id FROM member_roles WHERE guild_id = ? AND role_id = ?')
     .all(guild.id, role.id)
     .map((r) => r.user_id);
+  const viewSnapshot = snapshotGuildChannelViewers(guild.id);
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM member_roles WHERE role_id = ?').run(role.id);
     db.prepare('DELETE FROM channel_overwrites WHERE target_id = ? AND type = ?').run(role.id, 'role');
@@ -481,6 +488,7 @@ router.delete('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
   tx();
   writeAudit(guild.id, req.user.id, 'ROLE_DELETE', role.id, 'role', { name: role.name });
   broadcastGuild(guild.id, { type: 'ROLE_DELETE', data: { guildId: guild.id, roleId: role.id } });
+  applyChannelViewDiffs(guild.id, viewSnapshot);
   for (const uid of affected) emitMemberUpdate(guild.id, uid);
   res.status(204).end();
 });

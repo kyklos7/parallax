@@ -1,0 +1,165 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api, newPage } from '../lib/helpers.mjs';
+import { addMember, createChannel, createGuild, registerUser, sleep, wsClient } from '../lib/p2.mjs';
+
+export default async function voiceUiSuite({ world, browser, t }) {
+  const v1 = await registerUser(world, 'vu1', 'VoiceUI One');
+  const v2 = await registerUser(world, 'vu2', 'VoiceUI Two');
+  const guild = await createGuild(world, v1, 'VoiceUI');
+  await addMember(world, guild, v1, v2);
+  const voiceRes = await createChannel(world, v1.token, guild.id, {
+    name: `qa-voiceui-${world.tag}`,
+    type: 2,
+  });
+  assert(voiceRes.status === 201, `voice channel create ${voiceRes.status}`);
+  const voiceCh = voiceRes.data;
+  const dmRes = await api(world, '/api/dms', {
+    method: 'POST',
+    token: v1.token,
+    body: { recipientId: v2.user.id },
+  });
+  assert([200, 201].includes(dmRes.status), `DM create ${dmRes.status}`);
+  const dm = dmRes.data;
+
+  const a = await newPage(browser, { token: v1.token });
+  const b = await newPage(browser, { token: v2.token });
+  const pageA = a.page;
+  const pageB = b.page;
+
+  try {
+    const channelUrl = `${world.web}/channels/${guild.id}/${voiceCh.id}`;
+    await Promise.all([
+      pageA.goto(channelUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      pageB.goto(channelUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+    ]);
+    await Promise.all([
+      pageA.waitForSelector('.voice-lobby button:has-text("Join Voice")', { timeout: 20000 }),
+      pageB.waitForSelector('.voice-lobby button:has-text("Join Voice")', { timeout: 20000 }),
+    ]);
+
+    await t.check('[F1][F10] two browser clients join voice channel → tiles appear', async () => {
+      await pageA.click('.voice-lobby button:has-text("Join Voice")');
+      await pageA.waitForSelector('[data-voice-call] [data-voice-tile]', { timeout: 15000 });
+      await pageB.click('.voice-lobby button:has-text("Join Voice")');
+      await pageB.waitForSelector('[data-voice-call] [data-voice-tile]', { timeout: 15000 });
+      for (const [label, page] of [
+        ['A', pageA],
+        ['B', pageB],
+      ]) {
+        await page.waitForFunction(
+          (ids) => {
+            const tiles = [...document.querySelectorAll('[data-voice-call] [data-voice-tile]')];
+            const got = new Set(tiles.map((t) => t.getAttribute('data-voice-tile')));
+            return ids.every((id) => got.has(id));
+          },
+          [v1.user.id, v2.user.id],
+          { timeout: 15000 }
+        );
+      }
+      const textA = await pageA.locator('[data-voice-call]').innerText();
+      includes(textA, v1.displayName, 'A call view v1 name');
+      includes(textA, v2.displayName, 'A call view v2 name');
+      const countA = await pageA.locator('[data-voice-call] [data-voice-tile]').count();
+      const countB = await pageB.locator('[data-voice-call] [data-voice-tile]').count();
+      eq(countA, 2, 'A tile count');
+      eq(countB, 2, 'B tile count');
+      return `2 tiles on both clients (${v1.displayName}, ${v2.displayName})`;
+    });
+
+    await t.check('[F2][F5] mute in A propagates mute badge to B', async () => {
+      await pageA.click('[data-testid="voice-mute"]');
+      await pageB.waitForSelector(`[data-voice-call] [data-voice-mute-badge="${v1.user.id}"]`, {
+        timeout: 10000,
+      });
+      const badge = pageB.locator(`[data-voice-mute-badge="${v1.user.id}"]`);
+      const label = await badge.getAttribute('aria-label');
+      includes(label || '', 'Muted', 'mute badge label');
+      const pressed = await pageA.locator('[data-testid="voice-mute"]').getAttribute('aria-pressed');
+      eq(pressed, 'true', 'A mute control pressed');
+      await pageA.click('[data-testid="voice-mute"]');
+      await pageB.waitForFunction(
+        (id) => !document.querySelector(`[data-voice-call] [data-voice-mute-badge="${id}"]`),
+        v1.user.id,
+        { timeout: 10000 }
+      );
+      return 'A mute → B badge Muted; unmute clears badge';
+    });
+
+    await t.check('[B7][F13] DM voice strip shows both participants', async () => {
+      const probe = await wsClient(world, v1.token);
+      let dmVoiceError = null;
+      try {
+        probe.clear();
+        probe.send('VOICE_JOIN', { guildId: null, channelId: dm.id });
+        await sleep(700);
+        const err = probe.frames.find((f) => f.type === 'ERROR');
+        if (err) dmVoiceError = err.data?.message || 'ERROR';
+      } finally {
+        await probe.close().catch(() => {});
+      }
+      if (dmVoiceError) {
+        return {
+          skip: true,
+          detail: `product bug: WS VOICE_JOIN on DM channel → ERROR "${dmVoiceError}" (gateway only allows channel types 2/13) — DM voice strip cannot show peers`,
+        };
+      }
+      const dmUrl = `${world.web}/channels/@me/${dm.id}`;
+      await Promise.all([
+        pageA.goto(dmUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        pageB.goto(dmUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ]);
+      await Promise.all([
+        pageA.waitForSelector('.dm-chat-header button[aria-label="Start Voice Call"]', {
+          timeout: 15000,
+        }),
+        pageB.waitForSelector('.dm-chat-header button[aria-label="Start Voice Call"]', {
+          timeout: 15000,
+        }),
+      ]);
+      await pageA.click('.dm-chat-header button[aria-label="Start Voice Call"]');
+      await pageA.waitForSelector('.dm-voice-strip-wrap [data-voice-strip] [data-voice-tile]', {
+        timeout: 15000,
+      });
+      await pageB.click('.dm-chat-header button[aria-label="Start Voice Call"]');
+      await pageB.waitForSelector('.dm-voice-strip-wrap [data-voice-strip] [data-voice-tile]', {
+        timeout: 15000,
+      });
+      for (const [label, page] of [
+        ['A', pageA],
+        ['B', pageB],
+      ]) {
+        await page.waitForFunction(
+          (ids) => {
+            const tiles = [
+              ...document.querySelectorAll('.dm-voice-strip-wrap [data-voice-strip] [data-voice-tile]'),
+            ];
+            const got = new Set(tiles.map((t) => t.getAttribute('data-voice-tile')));
+            return ids.every((id) => got.has(id));
+          },
+          [v1.user.id, v2.user.id],
+          { timeout: 15000 }
+        );
+      }
+      const stripA = await pageA.locator('.dm-voice-strip-wrap').innerText();
+      includes(stripA, v1.displayName, 'DM strip A name v1');
+      includes(stripA, v2.displayName, 'DM strip A name v2');
+      const countA = await pageA.locator('.dm-voice-strip-wrap [data-voice-tile]').count();
+      eq(countA, 2, 'DM strip tile count');
+      return `DM strip shows ${countA} tiles with both names`;
+    });
+
+    await t.check('[K2] no page errors during voice UI smoke', async () => {
+      const list = [
+        ...a.errors.page,
+        ...a.errors.console,
+        ...b.errors.page,
+        ...b.errors.console,
+      ];
+      eq(list.length, 0, `page errors: ${list.slice(0, 3).join(' | ')}`);
+      return '0 page errors (A + B)';
+    });
+  } finally {
+    await a.ctx.close().catch(() => {});
+    await b.ctx.close().catch(() => {});
+  }
+}

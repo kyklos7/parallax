@@ -126,6 +126,28 @@ Node lookup table (`tests/lib/net.mjs`).
     tabs (messages/notifications/friends/you) switching + active state, slide-
     over drawer open → channel navigate → close, member slide-in sheet.
     Tags: I18, K5, K2.
+18. **18-friends-dms-ui** — Friends home tabs, add friend by username, accept
+    incoming request, open DM from friend row + realtime both-ways messages +
+    DM header presence, unread badge + read ack (`PUT /api/channels/:id/read`
+    + `CHANNEL_ACK` WS), group DM create/add/remove/rename/leave via UI,
+    block/unblock via UI, logout POSTs `/api/auth/logout` + token rejected,
+    in-app 401 routes to `/login`. Tags: B1, B2, B3, B5, B7, B8, H10, E22,
+    A3, H2, K2.
+19. **19-mobile-deeper** — 360×800 shell/composer-in-viewport/no overflow,
+    drawer + backdrop close, member sheet, bottom tabs; 390×844 drawer channel
+    switch + send message from mobile composer; pointer long-press opens the
+    message context menu. Tags: I18, I11, E1, K2.
+20. **20-audit-regressions** — audit-1 locks: generic duplicate-register 409,
+    non-admin cannot grant ADMIN via role create/@everyone/assign, lower-role
+    kick/ban/timeout 403 (positive lower targets allowed), HTML/SVG uploads
+    rejected regardless of MIME, revoking a session closes its live WS with
+    4001, `/api/auth/logout` + `/api/auth/logout-all` (WS 4001 + REST 401).
+    Tags: m1, C2, G4, G9, M2, H1, H2, A3, A9.
+21. **21-voice-ui** — browser voice smoke with fake media: two clients join a
+    voice channel → 2 tiles + names, mute in A propagates mute badge to B
+    (and clears on unmute), DM voice strip shows both participants (probes WS
+    `VOICE_JOIN` on the DM channel first and skips with a reason if DM voice
+    is unavailable). Tags: F1, F2, F5, F10, B7, F13, K2.
 
 ## Artifacts
 

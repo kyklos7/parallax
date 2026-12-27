@@ -249,8 +249,15 @@ export async function wsClient(world, token, { ready = true, timeoutMs = 12000 }
   const frames = [];
   const waiters = [];
   const errors = [];
+  const closeWaiters = [];
+  const closeInfo = { code: null, reason: '' };
 
   ws.on('error', (e) => errors.push(String((e && e.message) || e)));
+  ws.on('close', (code, reason) => {
+    closeInfo.code = code;
+    closeInfo.reason = String(reason || '');
+    for (const w of closeWaiters.splice(0)) w(closeInfo);
+  });
   ws.on('message', (raw) => {
     let msg;
     try {
@@ -318,6 +325,24 @@ export async function wsClient(world, token, { ready = true, timeoutMs = 12000 }
         ws.once('close', () => {
           clearTimeout(timer);
           resolve();
+        });
+      });
+    },
+    closeState: closeInfo,
+    waitClose({ timeout = 6000 } = {}) {
+      if (closeInfo.code !== null || ws.readyState === 3) return Promise.resolve(closeInfo);
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          reject(new Error(`WS did not close within ${timeout}ms`));
+        }, timeout);
+        closeWaiters.push((info) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(info);
         });
       });
     },

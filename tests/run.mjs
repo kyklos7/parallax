@@ -31,6 +31,10 @@ import messagingP3Suite from './suites/14-messaging-p3.mjs';
 import serverExtrasSuite from './suites/15-server-extras.mjs';
 import eventsRecurrenceSuite from './suites/16-events-recurrence.mjs';
 import mobileSuite from './suites/17-mobile.mjs';
+import friendsDmsUiSuite from './suites/18-friends-dms-ui.mjs';
+import mobileDeeperSuite from './suites/19-mobile-deeper.mjs';
+import auditRegressionsSuite from './suites/20-audit-regressions.mjs';
+import voiceUiSuite from './suites/21-voice-ui.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -50,6 +54,10 @@ const SUITES = [
   ['15-server-extras', serverExtrasSuite],
   ['16-events-recurrence', eventsRecurrenceSuite],
   ['17-mobile', mobileSuite],
+  ['18-friends-dms-ui', friendsDmsUiSuite],
+  ['19-mobile-deeper', mobileDeeperSuite],
+  ['20-audit-regressions', auditRegressionsSuite],
+  ['21-voice-ui', voiceUiSuite],
 ];
 
 const startedAt = Date.now();
@@ -81,7 +89,13 @@ for (let attempt = 0; attempt < 4; attempt++) {
 
 const browser = await chromium.launch({
   headless: process.env.QA_HEADED !== '1',
-  args: hostResolverArgs(dnsInfo),
+  args: [
+    ...hostResolverArgs(dnsInfo),
+    // Fake media for the voice UI browser smoke tests (mic/camera permissions).
+    '--use-fake-ui-for-media-stream',
+    '--use-fake-device-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+  ],
 });
 
 try {

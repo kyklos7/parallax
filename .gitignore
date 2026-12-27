@@ -1,0 +1,7 @@
+node_modules/
+data/
+uploads/
+certs/
+*.log
+.DS_Store
+web/node_modules/

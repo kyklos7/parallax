@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
 import { fetchMe, getToken, loginUser, registerUser, setToken } from './api.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
-import { PasskeyIcon, QrGlyph, ParallaxMark, Spinner } from './icons.jsx';
+import { ChatMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
 
 function usePath() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -41,7 +41,7 @@ function Splash() {
   return (
     <div className="splash">
       <Spinner size={40} />
-      <span>Connecting to PARALLAX…</span>
+      <span>Connecting to Untitled Chat…</span>
     </div>
   );
 }
@@ -118,15 +118,15 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
       <AuthArt />
       <div className="auth-wrap">
         <div className="auth-brand">
-          <ParallaxMark size={42} />
-          <span className="auth-brand-name">PARALLAX</span>
+          <ChatMark size={42} />
+          <span className="auth-brand-name">Untitled</span>
         </div>
         <div className="auth-card">
           <div className="auth-main">
             {notice ? <div className="auth-notice">{notice}</div> : null}
             <h1>{isLogin ? 'Welcome back!' : 'Create an account'}</h1>
             <p className="auth-sub">
-              {isLogin ? "We're so excited to see you again!" : 'Join PARALLAX and jump into the conversation.'}
+              {isLogin ? "We're so excited to see you again!" : 'Join Untitled Chat and jump into the conversation.'}
             </p>
             {error ? (
               <div className="auth-error" role="alert">
@@ -244,7 +244,7 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
                   )}
                 </div>
                 <div className="auth-side-title">Log in with QR Code</div>
-                <p className="auth-side-sub">Scan this with the PARALLAX mobile app to log in instantly.</p>
+                <p className="auth-side-sub">Scan this with the Untitled Chat mobile app to log in instantly.</p>
                 <button
                   type="button"
                   className="auth-passkey"
@@ -256,14 +256,14 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
               </>
             ) : (
               <>
-                <ParallaxMark size={64} />
-                <div className="auth-side-title">Welcome to PARALLAX</div>
-                <p className="auth-side-sub">Everything you love about Discord — chat, voice, video and screen share.</p>
+                <ChatMark size={64} />
+                <div className="auth-side-title">Welcome to Untitled Chat</div>
+                <p className="auth-side-sub">Chat, voice, video and screen share — everything you need to stay connected.</p>
                 <ul className="auth-side-list">
                   <li>Servers, channels &amp; DMs</li>
                   <li>Realtime chat with reactions</li>
                   <li>Voice, video &amp; screen share</li>
-                  <li>All features free — no Nitro</li>
+                  <li>All features free — no paywall</li>
                 </ul>
               </>
             )}
@@ -291,7 +291,7 @@ function NotFound({ navigate }) {
       <div className="notfound-code">404</div>
       <p>This page drifted away.</p>
       <button className="btn btn-primary" onClick={() => navigate('/')}>
-        Back to PARALLAX
+        Back to Untitled Chat
       </button>
     </div>
   );

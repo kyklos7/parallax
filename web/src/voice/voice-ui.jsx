@@ -1,0 +1,1044 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useVoice, useVoiceDevices } from './useVoice.js';
+
+// ---------------------------------------------------------------------------
+// shared helpers
+// ---------------------------------------------------------------------------
+
+const PALETTE = ['#5865f2', '#3ba55c', '#faa81a', '#ed4245', '#eb459e', '#7289da', '#00a8fc', '#9b59b6', '#1abc9c'];
+
+export function colorForUser(id = '') {
+  let h = 0;
+  const s = String(id);
+  for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+
+function initials(name = '?') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+
+function normalizeUsers(users) {
+  if (!users) return {};
+  if (Array.isArray(users)) {
+    const out = {};
+    for (const u of users) {
+      if (u && (u.id != null || u.userId != null)) out[String(u.id != null ? u.id : u.userId)] = u;
+    }
+    return out;
+  }
+  if (typeof Map !== 'undefined' && users instanceof Map) return Object.fromEntries(users);
+  return users;
+}
+
+/** Accepts a plain map, a Map, or an array of voice states. */
+export function normalizeVoiceStates(states) {
+  if (!states) return {};
+  if (Array.isArray(states)) {
+    const out = {};
+    for (const s of states) {
+      if (s && s.userId != null) out[String(s.userId)] = s;
+    }
+    return out;
+  }
+  if (typeof Map !== 'undefined' && states instanceof Map) {
+    const out = {};
+    for (const [k, v] of states) {
+      if (v) out[String(k)] = v;
+    }
+    return out;
+  }
+  return states;
+}
+
+/** Merge external WS voiceStates (lower priority) with the client's states. */
+export function mergeVoiceStates(external, internal) {
+  const ext = normalizeVoiceStates(external);
+  const out = { ...ext };
+  const int = internal || {};
+  for (const [uid, s] of Object.entries(int)) out[uid] = { ...(ext[uid] || {}), ...s };
+  return out;
+}
+
+function filterMembers(states, guildId, channelId) {
+  if (!channelId) return [];
+  return Object.values(states).filter((s) => {
+    if (!s || !s.channelId || String(s.channelId) !== String(channelId)) return false;
+    if (guildId && s.guildId && String(s.guildId) !== String(guildId)) return false;
+    return true;
+  });
+}
+
+function personName(user, userId) {
+  if (user) {
+    const n = user.displayName || user.display_name || user.globalName || user.global_name || user.username;
+    if (n) return n;
+  }
+  return userId ? `User ${String(userId).slice(-4)}` : 'Unknown';
+}
+
+function sortedMembers(list, currentUserId, users) {
+  const seen = new Set();
+  const out = [];
+  for (const m of list) {
+    const uid = String(m.userId);
+    if (seen.has(uid)) continue;
+    seen.add(uid);
+    out.push({ ...m, userId: uid });
+  }
+  out.sort((a, b) => {
+    if (a.userId === currentUserId) return 1;
+    if (b.userId === currentUserId) return -1;
+    return personName(users[a.userId], a.userId).localeCompare(personName(users[b.userId], b.userId));
+  });
+  return out;
+}
+
+export function formatDuration(ms) {
+  const total = Math.max(0, Math.floor((ms || 0) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+// ---------------------------------------------------------------------------
+// inline icons (self-contained; 20 px default, currentColor stroke)
+// ---------------------------------------------------------------------------
+
+function Svg({ size = 20, children, className = '', ...rest }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+      {...rest}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const MicIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 10a7 7 0 0 0 14 0" />
+    <path d="M12 17v5M8 22h8" />
+  </Svg>
+);
+
+export const MicOffIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.8-1" />
+    <path d="M5 10a7 7 0 0 0 11.2 5.6M19 10a7 7 0 0 1-.6 2.8" />
+    <path d="M12 17v5M8 22h8" />
+    <path d="M3 3l18 18" />
+  </Svg>
+);
+
+export const HeadphonesIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
+    <rect x="2" y="14" width="5" height="8" rx="2" />
+    <rect x="17" y="14" width="5" height="8" rx="2" />
+  </Svg>
+);
+
+export const HeadphonesOffIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 14v-2a8 8 0 0 1 12.9-6.2M20 12v2" />
+    <rect x="2" y="14" width="5" height="8" rx="2" />
+    <rect x="17" y="14" width="5" height="8" rx="2" />
+    <path d="M3 3l18 18" />
+  </Svg>
+);
+
+export const CameraIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="2" y="6" width="13" height="12" rx="2" />
+    <path d="M15 10l7-4v12l-7-4z" />
+  </Svg>
+);
+
+export const CameraOffIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M10.7 6H13a2 2 0 0 1 2 2v1.5l7-3.5v12l-7-4V16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1.3" />
+    <path d="M3 3l18 18" />
+  </Svg>
+);
+
+export const ScreenIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="2" y="4" width="20" height="13" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+    <path d="M12 12V8M10 10l2-2 2 2" />
+  </Svg>
+);
+
+export const PhoneOffIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 14c5-4 13-4 18 0l-2.2 2.4a1.5 1.5 0 0 1-1.8.3l-2.4-1.3a1.5 1.5 0 0 1-.8-1.5l.2-1.4a12.6 12.6 0 0 0-4 0l.2 1.4a1.5 1.5 0 0 1-.8 1.5l-2.4 1.3a1.5 1.5 0 0 1-1.8-.3z" />
+  </Svg>
+);
+
+export const EyeIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+
+export const GridIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+  </Svg>
+);
+
+export const FocusIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M7 20h10" />
+  </Svg>
+);
+
+export const FullscreenIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5" />
+  </Svg>
+);
+
+export const SpeakerOffIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M11 5L6 9H2v6h4l5 4z" />
+    <path d="M22 9l-6 6M16 9l6 6" />
+  </Svg>
+);
+
+export const SignalIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 20v-3M9 20v-7M14 20V9M19 20V4" />
+  </Svg>
+);
+
+// ---------------------------------------------------------------------------
+// avatars + media surfaces
+// ---------------------------------------------------------------------------
+
+export function VoiceAvatar({ user, userId, size = 80, className = '' }) {
+  const name = personName(user, userId);
+  const bg = colorForUser((user && (user.id || user.userId)) || userId || name);
+  return (
+    <div
+      className={`voice-avatar ${className}`}
+      style={{ width: size, height: size, background: bg, fontSize: Math.max(11, Math.round(size * 0.4)) }}
+      title={name}
+      aria-label={name}
+    >
+      {user && user.avatar ? <img src={user.avatar} alt="" /> : <span>{initials(name)}</span>}
+    </div>
+  );
+}
+
+export function VideoSurface({ stream, muted = false, mirror = false, className = '', ...rest }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) el.srcObject = stream || null;
+    if (stream && typeof el.play === 'function') {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  }, [stream]);
+  return (
+    <video
+      ref={ref}
+      className={`voice-video ${mirror ? 'voice-mirror' : ''} ${className}`}
+      autoPlay
+      playsInline
+      muted={muted}
+      {...rest}
+    />
+  );
+}
+
+function RemoteAudio({ stream, muted, sinkId }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) el.srcObject = stream || null;
+    if (stream && typeof el.play === 'function') {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+  }, [stream]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.muted = !!muted;
+    if (sinkId && typeof el.setSinkId === 'function') {
+      el.setSinkId(sinkId).catch(() => {});
+    }
+  }, [muted, sinkId]);
+  return <audio ref={ref} autoPlay playsInline />;
+}
+
+/**
+ * Hidden <audio> elements for every remote peer. Deafen mutes every remote
+ * audio element here (not just the local mic track); setSinkId is applied when
+ * the browser supports output selection.
+ */
+export function VoiceAudioSinks({ snapshot }) {
+  if (!snapshot) return null;
+  const peers = snapshot.peers || {};
+  return (
+    <div className="voice-audio-sinks" aria-hidden="true">
+      {Object.values(peers).map((peer) =>
+        peer.audioStream ? (
+          <RemoteAudio
+            key={peer.userId}
+            stream={peer.audioStream}
+            muted={snapshot.selfDeaf}
+            sinkId={snapshot.audioOutputId}
+          />
+        ) : null
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// tiles
+// ---------------------------------------------------------------------------
+
+function MuteBadge({ member }) {
+  if (!member.selfMute && !member.selfDeaf) return null;
+  const deaf = member.selfDeaf && !member.selfMute;
+  return (
+    <span
+      className="voice-mute-badge"
+      data-voice-mute-badge={member.userId}
+      title={deaf ? 'Deafened' : 'Muted'}
+      aria-label={deaf ? 'Deafened' : 'Muted'}
+    >
+      {deaf ? <HeadphonesOffIcon size={13} /> : <MicOffIcon size={13} />}
+    </span>
+  );
+}
+
+function LiveBadge({ small = false }) {
+  return (
+    <span className={`voice-live-badge ${small ? 'voice-live-badge-sm' : ''}`}>
+      <span className="voice-live-dot" />
+      LIVE
+    </span>
+  );
+}
+
+function VoiceTile({
+  member,
+  user,
+  peer,
+  snapshot,
+  isSelf,
+  speaking,
+  variant = 'grid',
+  onClick,
+  showName = true,
+}) {
+  const selfCam = snapshot.video && snapshot.localVideoStream ? snapshot.localVideoStream : null;
+  const selfScreen = snapshot.localScreenStream || null;
+  const camStream = isSelf ? selfCam : member.video && peer && peer.videoStream ? peer.videoStream : null;
+  const screenStream = isSelf
+    ? selfScreen
+    : member.streaming && peer && peer.screenStream
+      ? peer.screenStream
+      : null;
+  const showCam = !!camStream;
+  const showScreenThumb = !showCam && !!screenStream && !!member.streaming;
+  const media = showCam ? camStream : showScreenThumb ? screenStream : null;
+  const name = personName(user, member.userId);
+  const CompTag = onClick ? 'button' : 'div';
+  return (
+    <CompTag
+      type={onClick ? 'button' : undefined}
+      className={`voice-tile voice-tile-${variant} ${speaking ? 'voice-tile-speaking' : ''} ${
+        showCam ? 'voice-tile-camera' : ''
+      } ${showScreenThumb ? 'voice-tile-sharing' : ''}`}
+      data-voice-tile={member.userId}
+      data-speaking={speaking ? 'true' : 'false'}
+      onClick={onClick}
+      title={onClick ? `Focus ${name}` : undefined}
+    >
+      {media ? (
+        <VideoSurface stream={media} muted mirror={isSelf && showCam} className="voice-tile-media" />
+      ) : (
+        <div className="voice-tile-avatar">
+          <VoiceAvatar user={user} userId={member.userId} size={variant === 'strip' ? 40 : variant === 'focus' ? 104 : 76} />
+        </div>
+      )}
+      {showCam && isSelf ? <span className="voice-mirror-tag">You</span> : null}
+      {member.streaming ? (
+        <span className="voice-tile-live">
+          <LiveBadge small={variant === 'strip'} />
+        </span>
+      ) : null}
+      {showName ? (
+        <span className="voice-tile-bottom">
+          <span className="voice-name-pill">
+            <span className="voice-name-text">
+              {name}
+              {isSelf ? ' (You)' : ''}
+            </span>
+          </span>
+        </span>
+      ) : null}
+      <MuteBadge member={member} />
+      {speaking ? <span className="voice-speak-caption">Speaking</span> : null}
+    </CompTag>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// controls
+// ---------------------------------------------------------------------------
+
+export function VoiceControls({ client, snapshot, compact = false, onDisconnect, className = '' }) {
+  const live = useVoice(client);
+  const snap = snapshot || live;
+  const leave = () => {
+    try {
+      client && client.leave && client.leave();
+    } catch {
+      /* ignore */
+    }
+    if (onDisconnect) onDisconnect();
+  };
+  const toggleMute = () => client && client.toggleMute && client.toggleMute();
+  const toggleDeaf = () => client && client.toggleDeaf && client.toggleDeaf();
+  const toggleVideo = () => client && client.setVideo && client.setVideo(!snap.video);
+  const toggleScreen = () => client && client.toggleScreenShare && client.toggleScreenShare();
+
+  return (
+    <div className={`voice-controls ${compact ? 'voice-controls-compact' : ''} ${className}`} role="group" aria-label="Call controls">
+      <button
+        type="button"
+        className={`voice-btn ${snap.selfMute ? 'voice-btn-off' : ''}`}
+        data-testid="voice-mute"
+        aria-pressed={!!snap.selfMute}
+        aria-label={snap.selfMute ? 'Unmute microphone' : 'Mute microphone'}
+        title={snap.selfMute ? 'Unmute (M)' : 'Mute (M)'}
+        onClick={toggleMute}
+      >
+        {snap.selfMute ? <MicOffIcon size={compact ? 18 : 22} /> : <MicIcon size={compact ? 18 : 22} />}
+      </button>
+      <button
+        type="button"
+        className={`voice-btn ${snap.selfDeaf ? 'voice-btn-off' : ''}`}
+        data-testid="voice-deaf"
+        aria-pressed={!!snap.selfDeaf}
+        aria-label={snap.selfDeaf ? 'Undeafen' : 'Deafen'}
+        title={snap.selfDeaf ? 'Undeafen (D)' : 'Deafen (D)'}
+        onClick={toggleDeaf}
+      >
+        {snap.selfDeaf ? <HeadphonesOffIcon size={compact ? 18 : 22} /> : <HeadphonesIcon size={compact ? 18 : 22} />}
+      </button>
+      <button
+        type="button"
+        className={`voice-btn ${snap.video ? 'voice-btn-on' : 'voice-btn-off'}`}
+        data-testid="voice-video"
+        aria-pressed={!!snap.video}
+        aria-label={snap.video ? 'Turn off camera' : 'Turn on camera'}
+        title={snap.video ? 'Stop camera' : 'Start camera'}
+        onClick={toggleVideo}
+      >
+        {snap.video ? <CameraIcon size={compact ? 18 : 22} /> : <CameraOffIcon size={compact ? 18 : 22} />}
+      </button>
+      <button
+        type="button"
+        className={`voice-btn ${snap.streaming ? 'voice-btn-share-active' : ''} ${
+          snap.screenShareStarting ? 'voice-btn-busy' : ''
+        }`}
+        data-testid="voice-screen"
+        aria-pressed={!!snap.streaming}
+        aria-label={snap.streaming ? 'Stop screen share' : 'Share your screen'}
+        title={snap.streaming ? 'Stop sharing' : 'Share your screen'}
+        onClick={toggleScreen}
+        disabled={!!snap.screenShareStarting}
+      >
+        <ScreenIcon size={compact ? 18 : 22} />
+      </button>
+      <span className="voice-controls-divider" aria-hidden="true" />
+      <button
+        type="button"
+        className="voice-btn voice-btn-leave"
+        data-testid="voice-leave"
+        aria-label="Disconnect"
+        title="Disconnect"
+        onClick={leave}
+      >
+        <PhoneOffIcon size={compact ? 18 : 22} />
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// screen share focus stage
+// ---------------------------------------------------------------------------
+
+function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCount, onGrid }) {
+  const stageRef = useRef(null);
+  const name = personName(user, member.userId);
+  const remoteNoAudio = !isSelf && !!peer && !!member.streaming && !peer.screenShareAudio;
+  const note = isSelf ? snapshot.screenShareNote : remoteNoAudio ? 'No system audio shared.' : '';
+  const toggleFullscreen = () => {
+    const el = stageRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) document.exitFullscreen && document.exitFullscreen();
+      else if (el.requestFullscreen) {
+        const p = el.requestFullscreen();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+  return (
+    <div className="voice-screen-stage" ref={stageRef} data-voice-screen-stage data-screen-sharer={member.userId}>
+      <div className="voice-screen-top">
+        <div className="voice-screen-label">
+          <LiveBadge />
+          <span className="voice-screen-name">{name} is sharing</span>
+        </div>
+        <div className="voice-screen-meta">
+          <span className="voice-watchers" data-testid="voice-watchers" title={`${watcherCount} watching`}>
+            <EyeIcon size={16} />
+            <span>{watcherCount}</span>
+          </span>
+          <button type="button" className="voice-icon-btn" onClick={onGrid} title="Grid view" aria-label="Grid view">
+            <GridIcon size={18} />
+          </button>
+          <button
+            type="button"
+            className="voice-icon-btn"
+            onClick={toggleFullscreen}
+            title="Fullscreen"
+            aria-label="Fullscreen"
+          >
+            <FullscreenIcon size={18} />
+          </button>
+        </div>
+      </div>
+      <div className="voice-screen-canvas">
+        {stream ? (
+          <VideoSurface
+            stream={stream}
+            muted={isSelf || snapshot.selfDeaf}
+            className="voice-screen-video"
+            data-voice-screen-video={member.userId}
+          />
+        ) : (
+          <div className="voice-screen-fallback">
+            <VoiceAvatar user={user} userId={member.userId} size={112} />
+            <span>Starting stream…</span>
+          </div>
+        )}
+      </div>
+      {note ? (
+        <div className="voice-screen-note" data-testid="voice-screen-note" role="status">
+          <SpeakerOffIcon size={14} />
+          <span>{note}</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// call view (full area in the chat pane)
+// ---------------------------------------------------------------------------
+
+function gridColumns(count) {
+  if (count <= 1) return 1;
+  if (count === 2) return 2;
+  if (count <= 4) return 2;
+  if (count <= 6) return 3;
+  return 4;
+}
+
+export function VoiceCallView({
+  client,
+  currentUser,
+  users,
+  voiceStates,
+  channel,
+  guildId,
+  channelId,
+  className = '',
+  onDisconnect,
+  showControls = true,
+  title,
+  initialMode = 'auto',
+}) {
+  const snapshot = useVoice(client);
+  const userMap = useMemo(() => normalizeUsers(users), [users]);
+  const merged = useMemo(() => mergeVoiceStates(voiceStates, snapshot.states), [voiceStates, snapshot.states]);
+  const selfId = String((currentUser && (currentUser.id != null ? currentUser.id : currentUser.userId)) || snapshot.userId || '');
+  const gid = guildId != null ? String(guildId) : channel && channel.guildId != null ? String(channel.guildId) : snapshot.guildId || snapshot.desiredGuildId || '';
+  const cid = channelId != null ? String(channelId) : channel && channel.id != null ? String(channel.id) : snapshot.channelId || snapshot.desiredChannelId || '';
+
+  const members = useMemo(() => {
+    let list;
+    if (snapshot.joined) {
+      list = snapshot.members.map((m) => ({
+        ...m,
+        selfMute: m.userId === selfId ? snapshot.selfMute : m.selfMute,
+        selfDeaf: m.userId === selfId ? snapshot.selfDeaf : m.selfDeaf,
+        video: m.userId === selfId ? snapshot.video : m.video,
+        streaming: m.userId === selfId ? snapshot.streaming : m.streaming,
+      }));
+      if (currentUser && selfId && !list.some((m) => m.userId === selfId)) {
+        list.push({
+          userId: selfId,
+          guildId: gid,
+          channelId: cid,
+          selfMute: snapshot.selfMute,
+          selfDeaf: snapshot.selfDeaf,
+          video: snapshot.video,
+          streaming: snapshot.streaming,
+        });
+      }
+    } else {
+      list = filterMembers(merged, gid, cid);
+    }
+    return sortedMembers(list, selfId, userMap);
+  }, [snapshot.joined, snapshot.members, snapshot.selfMute, snapshot.selfDeaf, snapshot.video, snapshot.streaming, snapshot.states, merged, gid, cid, selfId, currentUser, userMap]);
+
+  const [mode, setMode] = useState(initialMode);
+  const [focusId, setFocusId] = useState(null);
+
+  useEffect(() => {
+    if (focusId && !members.some((m) => m.userId === focusId)) setFocusId(null);
+  }, [members, focusId]);
+
+  const speakingMap = snapshot.speaking || {};
+  const sharers = members.filter((m) => m.streaming);
+  const screenSharer = sharers.find((m) => m.userId === focusId) || sharers[0] || null;
+  const showStage = !!screenSharer && mode !== 'grid';
+  const focusMember = members.find((m) => m.userId === focusId) || members.find((m) => m.userId !== selfId) || members[0] || null;
+  const showFocus = !showStage && mode === 'focus' && !!focusMember;
+
+  const memberName = (uid) => personName(userMap[uid] || (uid === selfId ? currentUser : null), uid);
+  const isSpeaking = (m) => (m.selfMute || m.selfDeaf ? false : !!speakingMap[m.userId]);
+  const streamFor = (m) => {
+    if (m.userId === selfId) return snapshot.localScreenStream;
+    const p = snapshot.peers[m.userId];
+    return p ? p.screenStream : null;
+  };
+
+  const selectTile = (m) => {
+    if (m.streaming) {
+      setFocusId(m.userId);
+      setMode('focus');
+    } else {
+      setFocusId(m.userId);
+      setMode('focus');
+    }
+  };
+
+  const headerTitle = title || (channel && channel.name) || '';
+
+  return (
+    <div className={`voice-root voice-call ${className}`} data-voice-call data-members={members.length}>
+      <VoiceAudioSinks snapshot={snapshot} />
+
+      <div className="voice-call-head">
+        <div className="voice-call-head-left">
+          {headerTitle ? (
+            <>
+              <span className="voice-call-title">{headerTitle}</span>
+              <span className="voice-call-count">
+                {members.length} in call{snapshot.rttMs != null ? ` · ${snapshot.rttMs} ms` : ''}
+              </span>
+            </>
+          ) : null}
+          {snapshot.connectionStatus === 'reconnecting' ? (
+            <span className="voice-status-pill voice-status-reconnecting">Reconnecting…</span>
+          ) : null}
+        </div>
+        <div className="voice-view-controls">
+          <button
+            type="button"
+            className={`voice-icon-btn ${mode === 'grid' || (showStage && mode !== 'focus') ? 'voice-icon-btn-active' : ''}`}
+            data-testid="voice-view-grid"
+            title="Grid view"
+            aria-label="Grid view"
+            onClick={() => setMode('grid')}
+          >
+            <GridIcon size={18} />
+          </button>
+          <button
+            type="button"
+            className={`voice-icon-btn ${showFocus ? 'voice-icon-btn-active' : ''}`}
+            data-testid="voice-view-focus"
+            title="Focus view"
+            aria-label="Focus view"
+            onClick={() => {
+              if (!focusId && members.length) setFocusId(focusMember ? focusMember.userId : null);
+              setMode('focus');
+            }}
+          >
+            <FocusIcon size={18} />
+          </button>
+        </div>
+      </div>
+
+      <div className="voice-call-stage">
+        {showStage ? (
+          <ScreenStage
+            member={screenSharer}
+            user={screenSharer.userId === selfId ? currentUser : userMap[screenSharer.userId]}
+            stream={streamFor(screenSharer)}
+            isSelf={screenSharer.userId === selfId}
+            peer={snapshot.peers[screenSharer.userId]}
+            snapshot={snapshot}
+            watcherCount={Math.max(0, members.length - 1)}
+            onGrid={() => setMode('grid')}
+          />
+        ) : showFocus ? (
+          <div className="voice-focus-stage">
+            <VoiceTile
+              member={focusMember}
+              user={focusMember.userId === selfId ? currentUser : userMap[focusMember.userId]}
+              peer={snapshot.peers[focusMember.userId]}
+              snapshot={snapshot}
+              isSelf={focusMember.userId === selfId}
+              speaking={isSpeaking(focusMember)}
+              variant="focus"
+            />
+          </div>
+        ) : (
+          <div
+            className={`voice-grid ${members.length === 0 ? 'voice-grid-empty' : ''}`}
+            style={members.length ? { gridTemplateColumns: `repeat(${gridColumns(members.length)}, minmax(0, 1fr))` } : undefined}
+          >
+            {members.length === 0 ? (
+              <div className="voice-empty">
+                <div className="voice-empty-title">No one is in this call yet</div>
+                <div className="voice-empty-sub">Join to start talking, turn on your camera, or share your screen.</div>
+              </div>
+            ) : (
+              members.map((m) => (
+                <VoiceTile
+                  key={m.userId}
+                  member={m}
+                  user={m.userId === selfId ? currentUser : userMap[m.userId]}
+                  peer={snapshot.peers[m.userId]}
+                  snapshot={snapshot}
+                  isSelf={m.userId === selfId}
+                  speaking={isSpeaking(m)}
+                  variant="grid"
+                  onClick={() => selectTile(m)}
+                />
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {showStage && members.length > 1 ? (
+        <div className="voice-filmstrip voice-filmstrip-stage">
+          {members
+            .filter((m) => m.userId !== screenSharer.userId)
+            .map((m) => (
+              <VoiceTile
+                key={m.userId}
+                member={m}
+                user={m.userId === selfId ? currentUser : userMap[m.userId]}
+                peer={snapshot.peers[m.userId]}
+                snapshot={snapshot}
+                isSelf={m.userId === selfId}
+                speaking={isSpeaking(m)}
+                variant="film"
+                onClick={() => selectTile(m)}
+              />
+            ))}
+        </div>
+      ) : null}
+
+      {showFocus && members.length > 1 ? (
+        <div className="voice-filmstrip">
+          {members.map((m) => (
+            <VoiceTile
+              key={m.userId}
+              member={m}
+              user={m.userId === selfId ? currentUser : userMap[m.userId]}
+              peer={snapshot.peers[m.userId]}
+              snapshot={snapshot}
+              isSelf={m.userId === selfId}
+              speaking={isSpeaking(m)}
+              variant="film"
+              onClick={() => setFocusId(m.userId)}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {snapshot.error ? (
+        <div className="voice-error-toast" role="alert">
+          {snapshot.error}
+        </div>
+      ) : null}
+      {snapshot.screenShareError ? (
+        <div className="voice-error-toast" role="alert">
+          {snapshot.screenShareError}
+        </div>
+      ) : null}
+      {snapshot.screenShareNote && snapshot.streaming ? (
+        <div className="voice-screen-note voice-screen-note-floating" data-testid="voice-screen-note-local" role="status">
+          <SpeakerOffIcon size={14} />
+          <span>{snapshot.screenShareNote}</span>
+        </div>
+      ) : null}
+
+      {showControls ? (
+        <div className="voice-controls-wrap">
+          <VoiceControls client={client} snapshot={snapshot} onDisconnect={onDisconnect} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// compact strip (DM call UI)
+// ---------------------------------------------------------------------------
+
+export function VoiceStrip({
+  client,
+  currentUser,
+  users,
+  voiceStates,
+  channel,
+  guildId,
+  channelId,
+  className = '',
+  onDisconnect,
+  onExpand,
+}) {
+  const snapshot = useVoice(client);
+  const userMap = useMemo(() => normalizeUsers(users), [users]);
+  const merged = useMemo(() => mergeVoiceStates(voiceStates, snapshot.states), [voiceStates, snapshot.states]);
+  const selfId = String((currentUser && (currentUser.id != null ? currentUser.id : currentUser.userId)) || snapshot.userId || '');
+  const gid = guildId != null ? String(guildId) : channel && channel.guildId != null ? String(channel.guildId) : snapshot.guildId || snapshot.desiredGuildId || '';
+  const cid = channelId != null ? String(channelId) : channel && channel.id != null ? String(channel.id) : snapshot.channelId || snapshot.desiredChannelId || '';
+
+  const members = useMemo(() => {
+    let list;
+    if (snapshot.joined) {
+      list = snapshot.members.map((m) => ({
+        ...m,
+        selfMute: m.userId === selfId ? snapshot.selfMute : m.selfMute,
+        selfDeaf: m.userId === selfId ? snapshot.selfDeaf : m.selfDeaf,
+        video: m.userId === selfId ? snapshot.video : m.video,
+        streaming: m.userId === selfId ? snapshot.streaming : m.streaming,
+      }));
+      if (currentUser && selfId && !list.some((m) => m.userId === selfId)) {
+        list.push({
+          userId: selfId,
+          guildId: gid,
+          channelId: cid,
+          selfMute: snapshot.selfMute,
+          selfDeaf: snapshot.selfDeaf,
+          video: snapshot.video,
+          streaming: snapshot.streaming,
+        });
+      }
+    } else {
+      list = filterMembers(merged, gid, cid);
+    }
+    return sortedMembers(list, selfId, userMap);
+  }, [snapshot.joined, snapshot.members, snapshot.selfMute, snapshot.selfDeaf, snapshot.video, snapshot.streaming, snapshot.states, merged, gid, cid, selfId, currentUser, userMap]);
+
+  const speakingMap = snapshot.speaking || {};
+  const isSpeaking = (m) => (m.selfMute || m.selfDeaf ? false : !!speakingMap[m.userId]);
+
+  if (!members.length && !snapshot.joined) return null;
+
+  return (
+    <div className={`voice-root voice-strip ${className}`} data-voice-strip data-members={members.length}>
+      <VoiceAudioSinks snapshot={snapshot} />
+      <div className="voice-strip-tiles">
+        {members.map((m) => (
+          <VoiceTile
+            key={m.userId}
+            member={m}
+            user={m.userId === selfId ? currentUser : userMap[m.userId]}
+            peer={snapshot.peers[m.userId]}
+            snapshot={snapshot}
+            isSelf={m.userId === selfId}
+            speaking={isSpeaking(m)}
+            variant="strip"
+            onClick={onExpand ? () => onExpand(m.userId) : undefined}
+          />
+        ))}
+      </div>
+      <div className="voice-strip-side">
+        {snapshot.streaming && snapshot.screenShareNote ? (
+          <div className="voice-strip-note" data-testid="voice-strip-note">
+            <SpeakerOffIcon size={13} />
+            <span>Screen share is video only</span>
+          </div>
+        ) : null}
+        {snapshot.rttMs != null ? <div className="voice-strip-latency">{snapshot.rttMs} ms</div> : null}
+        <VoiceControls client={client} snapshot={snapshot} compact onDisconnect={onDisconnect} />
+      </div>
+      {snapshot.screenShareError ? (
+        <div className="voice-error-toast voice-error-toast-inline" role="alert">
+          {snapshot.screenShareError}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// "Voice Connected" sidebar panel
+// ---------------------------------------------------------------------------
+
+export function VoiceConnectedPanel({ client, channel, onDisconnect, className = '', showMembers = true }) {
+  const snapshot = useVoice(client);
+  const name = (channel && channel.name) || 'Voice';
+  const connected = snapshot.joined || snapshot.connectionStatus === 'reconnecting';
+  const memberCount = snapshot.members ? snapshot.members.length : 0;
+  const disconnect = () => {
+    try {
+      client && client.leave && client.leave();
+    } catch {
+      /* ignore */
+    }
+    if (onDisconnect) onDisconnect();
+  };
+  return (
+    <div
+      className={`voice-root voice-connected-panel ${connected ? 'voice-connected-live' : ''} ${className}`}
+      data-voice-connected-panel
+    >
+      <div className="voice-connected-copy">
+        <div className="voice-connected-status">
+          <SignalIcon size={14} />
+          <span>{snapshot.connectionStatus === 'reconnecting' ? 'Voice Reconnecting' : connected ? 'Voice Connected' : 'Voice'}</span>
+        </div>
+        <div className="voice-connected-channel" title={name}>
+          {name}
+          {showMembers && memberCount ? <span className="voice-connected-members"> · {memberCount}</span> : null}
+        </div>
+        <div className="voice-connected-meta">
+          {snapshot.rttMs != null ? `${snapshot.rttMs} ms · ` : ''}
+          {snapshot.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Untitled Chat'}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="voice-connected-disconnect"
+        data-testid="voice-connected-disconnect"
+        title="Disconnect"
+        aria-label="Disconnect from voice"
+        onClick={disconnect}
+      >
+        <PhoneOffIcon size={18} />
+      </button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// device settings (optional; mount inside user settings "Voice & Video")
+// ---------------------------------------------------------------------------
+
+export function VoiceDeviceSettings({ client, className = '' }) {
+  const {
+    devices,
+    audioInputId,
+    audioOutputId,
+    videoInputId,
+    canSelectOutput,
+    processing,
+    refreshDevices,
+    setAudioInput,
+    setAudioOutput,
+    setVideoInput,
+    setProcessing,
+  } = useVoiceDevices(client);
+
+  const renderSelect = (value, list, onChange, emptyLabel) => (
+    <select className="voice-select" value={value || ''} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{emptyLabel}</option>
+      {list.map((d) => (
+        <option key={d.deviceId || d.label} value={d.deviceId}>
+          {d.label}
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <div className={`voice-root voice-device-settings ${className}`} data-voice-device-settings>
+      <div className="voice-device-row">
+        <label className="voice-field">
+          <span>Microphone</span>
+          {renderSelect(audioInputId, devices.audioinput || [], (v) => setAudioInput(v || undefined), 'Default microphone')}
+        </label>
+        <label className="voice-field">
+          <span>Speakers</span>
+          {renderSelect(audioOutputId, devices.audiooutput || [], (v) => setAudioOutput(v || undefined), 'Default speakers')}
+        </label>
+        <label className="voice-field">
+          <span>Camera</span>
+          {renderSelect(videoInputId, devices.videoinput || [], (v) => setVideoInput(v || undefined), 'Default camera')}
+        </label>
+      </div>
+      {!canSelectOutput ? (
+        <div className="voice-device-hint">Output device selection (setSinkId) is not supported by this browser.</div>
+      ) : null}
+      <div className="voice-device-toggles">
+        {[
+          ['echoCancellation', 'Echo cancellation'],
+          ['noiseSuppression', 'Noise suppression'],
+          ['autoGainControl', 'Auto gain control'],
+        ].map(([key, label]) => (
+          <label key={key} className="voice-check">
+            <input
+              type="checkbox"
+              checked={!!processing[key]}
+              onChange={(e) => setProcessing({ [key]: e.target.checked })}
+            />
+            <span>{label}</span>
+          </label>
+        ))}
+        <button type="button" className="voice-secondary-btn" onClick={() => refreshDevices()}>
+          Refresh devices
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default VoiceCallView;

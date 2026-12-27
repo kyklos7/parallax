@@ -1,7 +1,7 @@
 {
-  "name": "PARALLAX",
-  "short_name": "PARALLAX",
-  "description": "A web-based Discord-style chat client for your communities.",
+  "name": "Untitled Chat",
+  "short_name": "Untitled",
+  "description": "A web-based chat app for your communities — messaging, voice, video and screen share.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -15,6 +15,6 @@
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Open PARALLAX", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "Open Untitled Chat", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

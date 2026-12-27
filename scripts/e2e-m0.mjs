@@ -54,7 +54,7 @@ const authStyles = await pageA.evaluate(() => {
 console.log('auth styles:', JSON.stringify(authStyles));
 
 await register(pageA, userA);
-await pageA.waitForSelector('.no-guild h2:has-text("Welcome to PARALLAX")', { timeout: 15000 });
+await pageA.waitForSelector('.no-guild h2:has-text("Welcome to Untitled Chat")', { timeout: 15000 });
 ok('A lands in app after register', pageA.url() === `${WEB}/`, pageA.url());
 
 // create server

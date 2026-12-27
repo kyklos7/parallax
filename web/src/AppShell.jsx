@@ -5,7 +5,7 @@ import {
   ChevronIcon,
   CloseIcon,
   CrownIcon,
-  ParallaxMark,
+  ChatMark,
   EditIcon,
   GIFIcon,
   GearIcon,
@@ -151,7 +151,7 @@ function ServerRail({ guilds, activeGuildId, onSelect, onAdd }) {
         aria-label="Direct Messages"
         onClick={() => onSelect(null)}
       >
-        <ParallaxMark size={30} rounded={false} />
+        <ChatMark size={30} rounded={false} />
       </button>
       <div className="rail-divider" />
       {guilds.map((g) => {
@@ -479,7 +479,7 @@ function Chat({
   }, [messages, typingUsers.length]);
 
   useEffect(() => {
-    document.title = `#${channel.name} · ${guild.name} | PARALLAX`;
+    document.title = `#${channel.name} · ${guild.name} | Untitled Chat`;
   }, [channel.name, guild.name]);
 
   useEffect(() => {
@@ -1528,9 +1528,9 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
         <div className="no-guild">
           <div className="no-guild-card">
             <div className="no-guild-logo">
-              <ParallaxMark size={56} />
+              <ChatMark size={56} />
             </div>
-            <h2>{booted ? 'Welcome to PARALLAX' : 'Loading your servers…'}</h2>
+            <h2>{booted ? 'Welcome to Untitled Chat' : 'Loading your servers…'}</h2>
             <p>
               {booted
                 ? 'Create a server for your crew, or join one with an invite code.'

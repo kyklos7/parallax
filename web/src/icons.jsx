@@ -106,11 +106,6 @@ export const TrashIcon = ({ size = 18, ...p }) => (
   </Svg>
 );
 
-export const DiscordMark = ({ size = 36, ...p }) => (
-  <Svg size={size} viewBox="0 0 24 24" {...p}>
-    <path d="M19.3 4.6A17 17 0 0 0 15 3.3l-.6 1.2a15.7 15.7 0 0 0-4.8 0L9 3.3a17 17 0 0 0-4.3 1.3C2 8.8 1.2 12.8 1.6 16.7A17 17 0 0 0 6.8 19l1.3-2.1c-.7-.3-1.4-.6-2-1l.5-.4a12 12 0 0 0 10.8 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a17 17 0 0 0 5.2-2.3c.5-4.5-.8-8.5-3.1-12.1ZM8.3 14.3c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm7.4 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z" fill="currentColor" />
-  </Svg>
-);
 
 export const LinkIcon = ({ size = 20, ...p }) => (
   <Svg size={size} {...p}>
@@ -137,14 +132,14 @@ export const Spinner = ({ size = 32 }) => (
   </svg>
 );
 
-export const ParallaxMark = ({ size = 36, rounded = true, ...p }) => (
+export const ChatMark = ({ size = 36, rounded = true, ...p }) => (
   <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false" {...p}>
     <rect width="48" height="48" rx={rounded ? 13 : 0} fill="#5865F2" />
     <path d="M11 12.5h26a5.5 5.5 0 0 1 5.5 5.5v10a5.5 5.5 0 0 1-5.5 5.5H22.5L13 41v-7.6A5.5 5.5 0 0 1 5.5 28V18A5.5 5.5 0 0 1 11 12.5Z" fill="#fff" />
-    <g fill="none" stroke="#5865F2" strokeWidth="3.2" strokeLinecap="round">
-      <path d="M20.6 24.2 27.4 20.6" />
-      <path d="M18.2 21.2a4 4 0 0 1 5.5-1.4l1.3.8" />
-      <path d="M29.8 25.6a4 4 0 0 1-5.5 1.4l-1.3-.8" />
+    <g fill="#5865F2">
+      <circle cx="16.5" cy="23" r="2.7" />
+      <circle cx="24" cy="23" r="2.7" />
+      <circle cx="31.5" cy="23" r="2.7" />
     </g>
   </svg>
 );

@@ -43,7 +43,7 @@ export async function api(path, { method = 'GET', body, token } = {}) {
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError('Cannot reach the PARALLAX API. Check your connection and try again.', 0);
+    throw new ApiError('Cannot reach the Untitled Chat API. Check your connection and try again.', 0);
   }
   if (res.status === 204) return null;
   let data = null;

@@ -1,5 +1,5 @@
 /**
- * PARALLAX voice client — self-contained, dependency-free WebRTC mesh + signalling.
+ * Untitled Chat voice client — self-contained, dependency-free WebRTC mesh + signalling.
  *
  * Owns: voice channel membership over the app WebSocket, per-peer RTCPeerConnection
  * (deterministic initiator = lexicographically smaller userId), audio/video/screen

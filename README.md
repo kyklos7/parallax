@@ -1,6 +1,6 @@
-# PARALLAX
+# Untitled Chat
 
-A web-based Discord clone: servers, text channels, realtime messaging, and (in later milestones) voice, video, screen share and the rest of Discord's feature set without the Nitro paywall.
+A web-based chat app: servers, text channels, realtime messaging, and (in later milestones) voice, video and screen share — with every feature free. (Placeholder product name; the final name is pending.)
 
 - **Live app:** https://parallax.kyklos.dev
 - **API + gateway:** https://parallax-api.kyklos.dev (`/api/*`, `wss://parallax-api.kyklos.dev/ws?token=JWT`)
@@ -25,7 +25,7 @@ npm install
 npm start        # https://0.0.0.0:2053 (TLS via certs/origin.{key,pem}; plain HTTP if no cert)
 ```
 
-Environment: `PORT` (2053), `HOST` (0.0.0.0), `PARALLAX_ROOT` (`/home/ubuntu/parallax`), `JWT_SECRET` (auto-generated into `data/jwt_secret`).
+Environment: `PORT` (2053), `HOST` (0.0.0.0), `Untitled Chat_ROOT` (`/home/ubuntu/parallax`), `JWT_SECRET` (auto-generated into `data/jwt_secret`).
 
 REST (all JSON, `Authorization: Bearer <JWT>` unless noted):
 

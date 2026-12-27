@@ -376,9 +376,7 @@ function MessageRow({
         <div className="msg-body">
           {newGroup ? (
             <div className="msg-head">
-              <span className="msg-author" style={{ color: isOwner ? '#f0b232' : undefined }}>
-                {name}
-              </span>
+              <span className="msg-author">{name}</span>
               {isOwner ? (
                 <span className="msg-owner-badge" title="Server owner">
                   <CrownIcon size={13} />
@@ -684,11 +682,8 @@ function MemberList({ guild, userId }) {
     return (
       <div className={`member-row ${m.status === 'offline' ? 'offline' : ''}`} key={m.user.id}>
         <Avatar user={{ ...m.user, displayName: name }} size={32} status={m.status} />
-        <span className="member-name" style={{ color: owner ? '#f0b232' : undefined }}>
-          {name}
-        </span>
+        <span className="member-name">{name}</span>
         {owner ? <CrownIcon size={13} className="member-crown" /> : null}
-        {m.user.id === userId ? <span className="member-you">you</span> : null}
       </div>
     );
   };

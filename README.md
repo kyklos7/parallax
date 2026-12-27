@@ -59,6 +59,14 @@ npm run build    # writes ../docs (index.html, 404.html fallback, CNAME, fonts)
 
 Routes: `/login`, `/register`, `/channels/:guildId/:channelId`, `/invite/:code` (redirects through auth). The API base is `VITE_API_URL` or `https://parallax-api.kyklos.dev`; token is kept in `localStorage.parallax_token`.
 
+## End-to-end check
+
+`scripts/e2e-m0.mjs` drives two Chromium contexts against the live site (register A, create server, post, invite, register B through the invite link, join, realtime message/edit/delete/typing, refresh persistence, layout token checks):
+
+```bash
+node scripts/e2e-m0.mjs                      # uses env PLAYWRIGHT_PATH, the host npx cache, or 'playwright'
+```
+
 ## Deployment
 
 - Push to `main`. GitHub Pages serves `main` → `/docs` with custom domain `parallax.kyklos.dev` (`docs/CNAME`).

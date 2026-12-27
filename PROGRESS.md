@@ -2,7 +2,7 @@
 
 **Live:** https://parallax.kyklos.dev · **API:** https://parallax-api.kyklos.dev · **Repo:** https://github.com/kyklos7/parallax
 
-_Updated: 2026-12-27 (M0 in progress)_
+_Updated: 2026-12-27 (M0 verified live)_
 
 ## M0 — live skeleton
 
@@ -18,9 +18,9 @@ _Updated: 2026-12-27 (M0 in progress)_
 - [x] Cloudflare DNS (`parallax` CNAME → kyklos7.github.io DNS-only; `parallax-api` A → 129.158.46.192 proxied + origin rule → 2053; SSL Full)
 - [x] OCI ingress: security list snapshotted, one TCP 2053 rule added
 - [x] Design tokens: Discord Dark per Scout's measured spec (frame #202024, rail/chat #121214, sidebar #1A1A1E, modals #242429, composer #383A43; rail 76 / sidebar 268 / members 268 / header 49 / user panel 44; Inter + JetBrains Mono)
-- [ ] Live verification (curl + headless Chromium): pending
+- [x] Live verification (curl + headless Chromium): 38/38 Playwright checks + REST/WS curl smoke
 
-## M1 — core chat (next)
+## Next — M1 (core chat)
 
 - [ ] Message markdown/mentions, edit/delete UI polish, replies, reactions, pins
 - [ ] Typing indicator polish, presence, avatars upload
@@ -41,4 +41,11 @@ _Updated: 2026-12-27 (M0 in progress)_
 
 ## Verification log
 
-- Pending M0 live checks (curl + Playwright/Chromium against https://parallax.kyklos.dev and wss://parallax-api.kyklos.dev).
+_2026-12-27, against the live URLs unless noted._
+
+- `curl https://parallax-api.kyklos.dev/api/health` → `200 {"status":"ok","service":"parallax",...,"db":true}`.
+- REST smoke: register → login/me → create guild → `#general` → post/list/edit/delete message → create invite → second user joins via invite → reads history → cross-user edit rejected (403).
+- WS smoke: `MESSAGE_CREATE`, `MESSAGE_UPDATE`, `MESSAGE_DELETE`, `TYPING_START`, `CHANNEL_CREATE`, `PRESENCE_UPDATE` delivered to the other guild member.
+- Headless Chromium (Playwright, `scripts/e2e-m0.mjs`): **38/38 passed** — register user A, create server (`#general` + `#random`), post message, create invite; user B opens the invite link → registers → joins → sees A's history; refresh persists session + history; A posts → B sees it in realtime over `wss://parallax-api.kyklos.dev`; edit/delete/typing/presence update in realtime; member list shows both; signed-in `/login` redirects to the first channel; computed layout matches tokens (rail 76, sidebar 268, members 268, header 49, user panel 44, rail/chat #121214, sidebar #1A1A1E, composer #383A43, message 16px/22px).
+- Deep links (`/channels/...`, `/login`) are served by Pages via `404.html` so the document status is 404 while the SPA renders; expected with hash-free routing on GitHub Pages legacy.
+- Note: GitHub Pages ACME certificate for `parallax.kyklos.dev` reported `bad_authz` after the M0 cut-over; the existing Let's Encrypt cert is valid until 2027-01-07 and HTTPS serves 200. Custom domain was re-set once to trigger re-issuance — check `GET /repos/kyklos7/parallax/pages` before that date.

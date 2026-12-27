@@ -136,3 +136,69 @@ export const Spinner = ({ size = 32 }) => (
     <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" fill="none" strokeLinecap="round" />
   </svg>
 );
+
+export const ParallaxMark = ({ size = 36, rounded = true, ...p }) => (
+  <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false" {...p}>
+    <rect width="48" height="48" rx={rounded ? 13 : 0} fill="#5865F2" />
+    <path d="M11 12.5h26a5.5 5.5 0 0 1 5.5 5.5v10a5.5 5.5 0 0 1-5.5 5.5H22.5L13 41v-7.6A5.5 5.5 0 0 1 5.5 28V18A5.5 5.5 0 0 1 11 12.5Z" fill="#fff" />
+    <g fill="none" stroke="#5865F2" strokeWidth="3.2" strokeLinecap="round">
+      <path d="M20.6 24.2 27.4 20.6" />
+      <path d="M18.2 21.2a4 4 0 0 1 5.5-1.4l1.3.8" />
+      <path d="M29.8 25.6a4 4 0 0 1-5.5 1.4l-1.3-.8" />
+    </g>
+  </svg>
+);
+
+export const QrGlyph = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 3h8v8H3V3Zm2 2v4h4V5H5Zm8-2h8v8h-8V3Zm2 2v4h4V5h-4ZM3 13h8v8H3v-8Zm2 2v4h4v-4H5Zm8 0h2v2h-2v-2Zm4-2h2v2h-2v-2Zm2 2h2v2h-2v-2Zm-4 4h2v2h-2v-2Zm2 2h2v2h-2v-2Zm2-4h2v2h-2v-2Zm0 4h2v2h-2v-2Zm-4 0h2v2h-2v-2Z" fill="currentColor" />
+  </Svg>
+);
+
+export const PasskeyIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M14 3a6 6 0 0 0-5.7 8L2 17.3V21h4.8l1-1v-2.2h2.2l1.3-1.3V14.3h1.3A6 6 0 1 0 14 3Zm2 4.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z" fill="currentColor" />
+  </Svg>
+);
+
+export const CopyIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M9 2a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H9Zm0 2h8v10H9V4ZM4 7a1 1 0 0 0-1 1v10a2 2 0 0 0 2 2h8a1 1 0 1 0 0-2H5V8a1 1 0 0 0-1-1Z" fill="currentColor" />
+  </Svg>
+);
+
+export const MoreIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const ReplyIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M9.3 5.3 3 11l6.3 5.7v-3.2c4 0 6.8 1.2 9.2 4.2-.8-5.3-3.9-8.4-9.2-8.8V5.3Z" fill="currentColor" />
+  </Svg>
+);
+
+export const SmileIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16ZM8.3 9.2a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8Zm7.4 0a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8Zm-8 4.4h8.6a4.6 4.6 0 0 1-8.6 0Z" fill="currentColor" />
+  </Svg>
+);
+
+export const SearchIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M10 3a7 7 0 1 0 4.2 12.6l4.6 4.6 1.4-1.4-4.6-4.6A7 7 0 0 0 10 3Zm0 2a5 5 0 1 1 0 10 5 5 0 0 1 0-10Z" fill="currentColor" />
+  </Svg>
+);
+
+export const KeyboardIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm2 0v12h14V6H5Zm1 2h2v2H6V8Zm4 0h2v2h-2V8Zm4 0h2v2h-2V8Zm4 0h1v2h-1V8ZM6 12h2v2H6v-2Zm4 0h8v2h-8v-2Z" fill="currentColor" />
+  </Svg>
+);
+
+export const DoorIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 2a1 1 0 0 1 1 1v9.6l2.3-2.3 1.4 1.4-4.7 4.7-4.7-4.7 1.4-1.4L11 12.6V3a1 1 0 0 1 1-1ZM5 18h14a1 1 0 1 1 0 2H5a1 1 0 1 1 0-2Z" fill="currentColor" />
+  </Svg>
+);

@@ -5,7 +5,7 @@ import {
   ChevronIcon,
   CloseIcon,
   CrownIcon,
-  DiscordMark,
+  ParallaxMark,
   EditIcon,
   GIFIcon,
   GearIcon,
@@ -151,7 +151,7 @@ function ServerRail({ guilds, activeGuildId, onSelect, onAdd }) {
         aria-label="Direct Messages"
         onClick={() => onSelect(null)}
       >
-        <DiscordMark size={28} />
+        <ParallaxMark size={30} rounded={false} />
       </button>
       <div className="rail-divider" />
       {guilds.map((g) => {
@@ -1528,7 +1528,7 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
         <div className="no-guild">
           <div className="no-guild-card">
             <div className="no-guild-logo">
-              <DiscordMark size={48} />
+              <ParallaxMark size={56} />
             </div>
             <h2>{booted ? 'Welcome to PARALLAX' : 'Loading your servers…'}</h2>
             <p>

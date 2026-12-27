@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
 import { fetchMe, getToken, loginUser, registerUser, setToken } from './api.js';
-import { DiscordMark, Spinner } from './icons.jsx';
+import { applyTheme, loadTheme } from './lib/theme.js';
+import { PasskeyIcon, QrGlyph, ParallaxMark, Spinner } from './icons.jsx';
 
 function usePath() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -20,11 +22,18 @@ function usePath() {
 
 function parseRoute(path) {
   const parts = path.split('/').filter(Boolean);
-  if (parts.length === 0) return { name: 'app', guildId: null, channelId: null };
+  if (parts.length === 0) return { name: 'app', guildId: null, channelId: null, messageId: null };
   if (parts[0] === 'login') return { name: 'login' };
   if (parts[0] === 'register') return { name: 'register' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
-  if (parts[0] === 'channels') return { name: 'app', guildId: parts[1] || null, channelId: parts[2] || null };
+  if (parts[0] === 'channels') {
+    return {
+      name: 'app',
+      guildId: parts[1] || null,
+      channelId: parts[2] || null,
+      messageId: parts[3] || null,
+    };
+  }
   return { name: 'notfound' };
 }
 
@@ -33,6 +42,18 @@ function Splash() {
     <div className="splash">
       <Spinner size={40} />
       <span>Connecting to PARALLAX…</span>
+    </div>
+  );
+}
+
+function AuthArt() {
+  return (
+    <div className="auth-art" aria-hidden="true">
+      <i className="orb orb-1" />
+      <i className="orb orb-2" />
+      <i className="orb orb-3" />
+      <i className="orb orb-4" />
+      <i className="auth-grid" />
     </div>
   );
 }
@@ -48,8 +69,25 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState('');
 
   const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }));
+
+  useEffect(() => {
+    if (!isLogin) return undefined;
+    let alive = true;
+    QRCode.toDataURL('https://parallax.kyklos.dev/', {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 320,
+      color: { dark: '#ffffffff', light: '#00000000' },
+    })
+      .then((url) => alive && setQr(url))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isLogin]);
 
   async function submit(e) {
     e.preventDefault();
@@ -77,107 +115,170 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
 
   return (
     <div className="auth-page">
+      <AuthArt />
       <div className="auth-wrap">
         <div className="auth-brand">
-          <DiscordMark size={42} />
+          <ParallaxMark size={42} />
           <span className="auth-brand-name">PARALLAX</span>
         </div>
         <div className="auth-card">
-          {notice ? <div className="auth-notice">{notice}</div> : null}
-          <h1>{isLogin ? 'Welcome back!' : 'Create an account'}</h1>
-          <p className="auth-sub">
-            {isLogin ? "We're so excited to see you again!" : 'Join PARALLAX and jump into the conversation.'}
-          </p>
-          {error ? <div className="auth-error" role="alert">{error}</div> : null}
-          <form onSubmit={submit} autoComplete="on">
+          <div className="auth-main">
+            {notice ? <div className="auth-notice">{notice}</div> : null}
+            <h1>{isLogin ? 'Welcome back!' : 'Create an account'}</h1>
+            <p className="auth-sub">
+              {isLogin ? "We're so excited to see you again!" : 'Join PARALLAX and jump into the conversation.'}
+            </p>
+            {error ? (
+              <div className="auth-error" role="alert">
+                {error}
+              </div>
+            ) : null}
+            <form onSubmit={submit} autoComplete="on">
+              {isLogin ? (
+                <>
+                  <label htmlFor="login">
+                    EMAIL OR USERNAME <span className="req">*</span>
+                  </label>
+                  <input
+                    id="login"
+                    name="username"
+                    type="text"
+                    value={values.login}
+                    onChange={set('login')}
+                    autoComplete="username"
+                    autoFocus
+                    required
+                  />
+                </>
+              ) : (
+                <>
+                  <label htmlFor="email">
+                    EMAIL <span className="req">*</span>
+                  </label>
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    value={values.email}
+                    onChange={set('email')}
+                    autoComplete="email"
+                    required
+                  />
+                  <label htmlFor="displayName">DISPLAY NAME</label>
+                  <input
+                    id="displayName"
+                    name="displayName"
+                    type="text"
+                    value={values.displayName}
+                    onChange={set('displayName')}
+                    autoComplete="nickname"
+                    maxLength={32}
+                    placeholder="How others see you"
+                  />
+                  <label htmlFor="username">
+                    USERNAME <span className="req">*</span>
+                  </label>
+                  <input
+                    id="username"
+                    name="username"
+                    type="text"
+                    value={values.username}
+                    onChange={set('username')}
+                    autoComplete="username"
+                    maxLength={32}
+                    required
+                  />
+                </>
+              )}
+              <label htmlFor="password">
+                PASSWORD <span className="req">*</span>
+              </label>
+              <input
+                id="password"
+                name="password"
+                type="password"
+                value={values.password}
+                onChange={set('password')}
+                autoComplete={isLogin ? 'current-password' : 'new-password'}
+                required
+              />
+              {isLogin ? (
+                <a
+                  className="auth-forgot"
+                  href="#"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setError('Password reset is coming in a later milestone. For now, ask the server owner to create a new account.');
+                  }}
+                >
+                  Forgot your password?
+                </a>
+              ) : null}
+              <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
+                {busy ? (isLogin ? 'Logging in…' : 'Creating account…') : isLogin ? 'Log In' : 'Continue'}
+              </button>
+              <p className="auth-switch">
+                {isLogin ? 'Need an account? ' : 'Already have an account? '}
+                <a
+                  href="#"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigate(isLogin ? '/register' : '/login');
+                  }}
+                >
+                  {isLogin ? 'Register' : 'Log In'}
+                </a>
+              </p>
+            </form>
+          </div>
+          <aside className="auth-side">
             {isLogin ? (
               <>
-                <label htmlFor="login">EMAIL OR USERNAME <span className="req">*</span></label>
-                <input
-                  id="login"
-                  name="username"
-                  type="text"
-                  value={values.login}
-                  onChange={set('login')}
-                  autoComplete="username"
-                  autoFocus
-                  required
-                />
+                <div className="qr-box">
+                  {qr ? (
+                    <img src={qr} alt="QR code" width="156" height="156" draggable="false" />
+                  ) : (
+                    <div className="qr-placeholder">
+                      <QrGlyph size={44} />
+                    </div>
+                  )}
+                </div>
+                <div className="auth-side-title">Log in with QR Code</div>
+                <p className="auth-side-sub">Scan this with the PARALLAX mobile app to log in instantly.</p>
+                <button
+                  type="button"
+                  className="auth-passkey"
+                  onClick={() => setError('Passkey sign-in is coming in a later milestone. Use your password for now.')}
+                >
+                  <PasskeyIcon size={18} />
+                  <span>Sign in with a Passkey</span>
+                </button>
               </>
             ) : (
               <>
-                <label htmlFor="email">EMAIL <span className="req">*</span></label>
-                <input
-                  id="email"
-                  name="email"
-                  type="email"
-                  value={values.email}
-                  onChange={set('email')}
-                  autoComplete="email"
-                  required
-                />
-                <label htmlFor="displayName">DISPLAY NAME</label>
-                <input
-                  id="displayName"
-                  name="displayName"
-                  type="text"
-                  value={values.displayName}
-                  onChange={set('displayName')}
-                  autoComplete="nickname"
-                  maxLength={32}
-                  placeholder="How others see you"
-                />
-                <label htmlFor="username">USERNAME <span className="req">*</span></label>
-                <input
-                  id="username"
-                  name="username"
-                  type="text"
-                  value={values.username}
-                  onChange={set('username')}
-                  autoComplete="username"
-                  maxLength={32}
-                  required
-                />
+                <ParallaxMark size={64} />
+                <div className="auth-side-title">Welcome to PARALLAX</div>
+                <p className="auth-side-sub">Everything you love about Discord — chat, voice, video and screen share.</p>
+                <ul className="auth-side-list">
+                  <li>Servers, channels &amp; DMs</li>
+                  <li>Realtime chat with reactions</li>
+                  <li>Voice, video &amp; screen share</li>
+                  <li>All features free — no Nitro</li>
+                </ul>
               </>
             )}
-            <label htmlFor="password">PASSWORD <span className="req">*</span></label>
-            <input
-              id="password"
-              name="password"
-              type="password"
-              value={values.password}
-              onChange={set('password')}
-              autoComplete={isLogin ? 'current-password' : 'new-password'}
-              required
-            />
-            {isLogin ? (
-              <a
-                className="auth-forgot"
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  setError('Password reset is coming in a later milestone. For now, ask the server owner to create a new account.');
-                }}
-              >
-                Forgot your password?
-              </a>
-            ) : null}
-            <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
-              {busy ? (isLogin ? 'Logging in…' : 'Creating account…') : isLogin ? 'Log In' : 'Continue'}
-            </button>
-            <p className="auth-switch">
-              {isLogin ? 'Need an account? ' : 'Already have an account? '}
-              <a
-                href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate(isLogin ? '/register' : '/login');
-                }}
-              >
-                {isLogin ? 'Register' : 'Log In'}
-              </a>
-            </p>
-          </form>
+          </aside>
+        </div>
+        <div className="auth-legal">
+          <span>Need help?</span>
+          <i>·</i>
+          <a href="#" onClick={(e) => e.preventDefault()}>
+            Terms
+          </a>
+          <i>·</i>
+          <a href="#" onClick={(e) => e.preventDefault()}>
+            Privacy
+          </a>
         </div>
       </div>
     </div>
@@ -204,11 +305,20 @@ export default function App() {
   const [checking, setChecking] = useState(() => !!getToken());
   const [notice, setNotice] = useState('');
   const [inviteCode, setInviteCode] = useState(null);
+  const [theme, setThemeState] = useState(() => loadTheme());
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const setTheme = useCallback((id) => {
+    setThemeState(applyTheme(id));
+  }, []);
 
   useEffect(() => {
     if (!token) {
       setChecking(false);
-      return;
+      return undefined;
     }
     let cancelled = false;
     setChecking(true);
@@ -268,10 +378,6 @@ export default function App() {
   if (route.name === 'login' || route.name === 'register') {
     if (token && user) {
       // Already signed in.
-      if (inviteCode) {
-        navigate('/', { replace: true });
-        return <Splash />;
-      }
       navigate('/', { replace: true });
       return <Splash />;
     }
@@ -288,12 +394,16 @@ export default function App() {
     <AppShell
       token={token}
       user={user}
+      onUserUpdate={setUser}
       guildId={route.guildId}
       channelId={route.channelId}
+      messageId={route.messageId}
       navigate={navigate}
       onLogout={onLogout}
       pendingInvite={inviteCode}
       onInviteConsumed={() => setInviteCode(null)}
+      theme={theme}
+      onThemeChange={setTheme}
     />
   );
 }

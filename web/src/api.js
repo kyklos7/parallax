@@ -86,8 +86,21 @@ export function mediaUrl(url) {
   if (/^https?:\/\//i.test(url)) return url;
   return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
 }
-export const sendMessage = (channelId, content, nonce) =>
-  api(`/api/channels/${channelId}/messages`, { method: 'POST', body: { content, nonce } });
+export const sendMessage = (channelId, content, nonce, replyTo) =>
+  api(`/api/channels/${channelId}/messages`, {
+    method: 'POST',
+    body: { content, nonce, ...(replyTo ? { replyTo } : {}) },
+  });
+
+export const addReaction = (messageId, emoji) =>
+  api(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`, { method: 'PUT', body: {} });
+export const removeReaction = (messageId, emoji) =>
+  api(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`, { method: 'DELETE' });
+export const pinMessage = (channelId, messageId) =>
+  api(`/api/channels/${channelId}/pins/${messageId}`, { method: 'PUT', body: {} });
+export const unpinMessage = (channelId, messageId) =>
+  api(`/api/channels/${channelId}/pins/${messageId}`, { method: 'DELETE' });
+export const fetchPins = (channelId) => api(`/api/channels/${channelId}/pins?limit=50`);
 export const editMessage = (messageId, content) =>
   api(`/api/messages/${messageId}`, { method: 'PATCH', body: { content } });
 export const deleteMessage = (messageId) => api(`/api/messages/${messageId}`, { method: 'DELETE' });

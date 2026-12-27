@@ -17,6 +17,7 @@ import {
   CopyIcon,
   MembersIcon,
   MicIcon,
+  ReplyIcon,
   SmileIcon,
   PinIcon,
   PlusIcon,
@@ -38,6 +39,7 @@ import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import { storageGet, storageRemove, storageSet } from './lib/storage.js';
 import {
   API_BASE,
+  addReaction,
   createChannel,
   createGuild,
   createInvite,
@@ -46,10 +48,14 @@ import {
   fetchGuild,
   fetchGuilds,
   fetchMessages,
+  fetchPins,
   getToken,
   joinInvite,
   mediaUrl,
+  pinMessage,
+  removeReaction,
   sendMessage,
+  unpinMessage,
   updateProfile,
   wsUrl,
 } from './api.js';
@@ -552,6 +558,8 @@ function MessageRow({
   onDelete,
   onOpenImage,
   onOpenMenu,
+  onToggleReaction,
+  onJump,
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
@@ -563,6 +571,7 @@ function MessageRow({
         compact ? 'msg-compact' : ''
       } ${highlighted ? 'msg-highlighted' : ''}`}
       data-message-id={message.id}
+      data-pinned={message.pinned ? '1' : '0'}
     >
       {showDay ? (
         <div className="day-divider" role="separator">
@@ -594,6 +603,18 @@ function MessageRow({
                 {formatTime(message.createdAt)}
               </span>
             </div>
+          ) : null}
+          {message.replyTo && message.replyTo.author ? (
+            <button type="button" className="msg-reply" onClick={() => onJump && onJump(message.replyTo.id)}>
+              <span className="msg-reply-bar" />
+              <ReplyIcon size={14} />
+              <span className="msg-reply-name">
+                @{message.replyTo.author.displayName || message.replyTo.author.username}
+              </span>
+              <span className="msg-reply-snippet">
+                {String(message.replyTo.content || '').replace(/\s+/g, ' ').slice(0, 90)}
+              </span>
+            </button>
           ) : null}
           {editing ? (
             <div className="msg-edit">
@@ -638,10 +659,31 @@ function MessageRow({
                     (edited)
                   </span>
                 ) : null}
+                {message.pinned ? (
+                  <span className="pinned-tag" title="Pinned message">
+                    <PinIcon size={12} />
+                  </span>
+                ) : null}
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
             </>
           )}
+          {!editing && message.reactions && message.reactions.length ? (
+            <div className="msg-reactions">
+              {message.reactions.map((r) => (
+                <button
+                  key={r.emoji}
+                  type="button"
+                  className={`reaction ${r.me ? 'me' : ''}`}
+                  title={`${r.count} reaction${r.count === 1 ? '' : 's'}`}
+                  onClick={() => onToggleReaction && onToggleReaction(message, r.emoji)}
+                >
+                  <span className="reaction-emoji">{r.emoji}</span>
+                  <span className="reaction-count">{r.count}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
         {!editing ? (
           <div className="msg-actions">
@@ -684,8 +726,14 @@ function Chat({
   onTyping,
   onInvite,
   onToggleMembers,
+  onToggleReaction,
+  onTogglePin,
+  onOpenPins,
 }) {
   const [draft, setDraft] = useState('');
+  const [replyTarget, setReplyTarget] = useState(null);
+  const [reactionPicker, setReactionPicker] = useState(null);
+  const [reactionFor, setReactionFor] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -740,7 +788,21 @@ function Chat({
     setEmojiQuery(null);
     setLightbox(null);
     setMenu(null);
+    setReplyTarget(null);
+    setReactionPicker(null);
+    setReactionFor(null);
   }, [channel.id]);
+
+  // Dismiss the quick reaction bar on the next outside click.
+  useEffect(() => {
+    if (!reactionPicker) return undefined;
+    const close = () => setReactionPicker(null);
+    const timer = setTimeout(() => window.addEventListener('click', close), 0);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('click', close);
+    };
+  }, [reactionPicker]);
 
   // Jump-to-message highlight.
   useEffect(() => {
@@ -821,10 +883,13 @@ function Chat({
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';
     });
+    const replyTo = replyTarget ? replyTarget.id : null;
+    setReplyTarget(null);
     try {
-      await onSend(text);
+      await onSend(text, replyTo);
     } catch {
       setDraft(text);
+      if (replyTo) setReplyTarget(replyTarget);
     }
   }
 
@@ -906,11 +971,32 @@ function Chat({
     }
   }
 
+  function jumpTo(id) {
+    const root = scrollRef.current;
+    const el = root && root.querySelector(`[data-message-id="${id}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setHighlightId(id);
+    setTimeout(() => setHighlightId(null), 2000);
+  }
+
   function openMessageMenu(m, e) {
     e.preventDefault();
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
     const items = [
+      {
+        label: 'Add Reaction',
+        icon: <SmileIcon size={16} />,
+        onClick: () => setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) }),
+      },
+      { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
+      {
+        label: m.pinned ? 'Unpin Message' : 'Pin Message',
+        icon: <PinIcon size={16} />,
+        onClick: () => onTogglePin && onTogglePin(m),
+      },
+      { divider: true },
       { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
       {
         label: 'Copy Message Link',
@@ -970,6 +1056,8 @@ function Chat({
         onDelete={onDelete}
         onOpenImage={(src, alt) => setLightbox({ src, alt })}
         onOpenMenu={openMessageMenu}
+        onToggleReaction={onToggleReaction}
+        onJump={jumpTo}
       />
     );
     prev = m;
@@ -996,7 +1084,7 @@ function Chat({
           <button className="icon-btn" aria-label="Notification settings" title="Notification settings (coming soon)">
             <BellIcon size={22} />
           </button>
-          <button className="icon-btn" aria-label="Pinned messages" title="Pinned messages (coming soon)">
+          <button className="icon-btn" aria-label="Pinned messages" title="Pinned messages" onClick={onOpenPins}>
             <PinIcon size={22} />
           </button>
           <button className="icon-btn" aria-label="Show member list" title="Show Member List" onClick={onToggleMembers}>
@@ -1039,10 +1127,19 @@ function Chat({
           <div className="composer-pop">
             <EmojiPicker
               onPick={(char) => {
-                insertAtCursor(char, 0);
+                if (reactionFor) {
+                  const target = messages.find((m) => m.id === reactionFor);
+                  if (target && onToggleReaction) onToggleReaction(target, char);
+                  setReactionFor(null);
+                } else {
+                  insertAtCursor(char, 0);
+                }
                 setEmojiOpen(false);
               }}
-              onClose={() => setEmojiOpen(false)}
+              onClose={() => {
+                setEmojiOpen(false);
+                setReactionFor(null);
+              }}
             />
           </div>
         ) : null}
@@ -1063,6 +1160,55 @@ function Chat({
                 <span className="emoji-suggestion-name">:{item.n}:</span>
               </button>
             ))}
+          </div>
+        ) : null}
+        {replyTarget ? (
+          <div className="reply-bar">
+            <ReplyIcon size={15} />
+            <span className="reply-bar-text">
+              Replying to <strong>@{replyTarget.author?.displayName || replyTarget.author?.username}</strong>
+              <span className="reply-bar-snippet">{String(replyTarget.content || '').slice(0, 90)}</span>
+            </span>
+            <button aria-label="Cancel reply" onClick={() => setReplyTarget(null)}>
+              <CloseIcon size={16} />
+            </button>
+          </div>
+        ) : null}
+        {reactionPicker ? (
+          <div
+            className="reaction-quickbar"
+            style={{
+              left: Math.min(window.innerWidth - 300, Math.max(8, reactionPicker.x)),
+              top: Math.min(window.innerHeight - 56, reactionPicker.y),
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥'].map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => {
+                  const target = messages.find((m) => m.id === reactionPicker.messageId);
+                  if (target && onToggleReaction) onToggleReaction(target, e);
+                  setReactionPicker(null);
+                }}
+              >
+                {e}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="reaction-more"
+              aria-label="More emoji"
+              title="More emoji"
+              onClick={() => {
+                setReactionFor(reactionPicker.messageId);
+                setReactionPicker(null);
+                setEmojiOpen(true);
+              }}
+            >
+              <SmileIcon size={16} />
+            </button>
           </div>
         ) : null}
         <div className="composer">
@@ -1481,6 +1627,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
+  const [pinsModal, setPinsModal] = useState(null);
   const jumpTriedRef = useRef(null);
 
   const wsRef = useRef(null);
@@ -1860,6 +2007,48 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         );
         break;
       }
+      case 'REACTION_ADD': {
+        if (!data) break;
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== data.messageId) return m;
+            const list = [...(m.reactions || [])];
+            const idx = list.findIndex((r) => r.emoji === data.emoji);
+            const mine = data.userId === user.id;
+            if (idx >= 0) {
+              const r = list[idx];
+              const users = Array.isArray(r.users) ? r.users : [];
+              if (!users.includes(data.userId)) {
+                list[idx] = { ...r, count: (r.count || 0) + 1, users: [...users, data.userId], me: r.me || mine };
+              }
+            } else {
+              list.push({ emoji: data.emoji, count: 1, me: mine, users: [data.userId] });
+            }
+            return { ...m, reactions: list };
+          })
+        );
+        break;
+      }
+      case 'REACTION_REMOVE': {
+        if (!data) break;
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== data.messageId) return m;
+            const list = [];
+            for (const r of m.reactions || []) {
+              if (r.emoji !== data.emoji) {
+                list.push(r);
+                continue;
+              }
+              const users = (Array.isArray(r.users) ? r.users : []).filter((id) => id !== data.userId);
+              const count = Math.max(0, (r.count || 0) - 1);
+              if (count > 0) list.push({ ...r, count, users, me: data.userId === user.id ? false : r.me });
+            }
+            return { ...m, reactions: list };
+          })
+        );
+        break;
+      }
       case 'TYPING_START': {
         if (!data || data.channelId !== channelRef.current || data.userId === user.id) break;
         setTyping((prev) => ({
@@ -2141,15 +2330,55 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
 
   const handleSend = useCallback(
-    async (content) => {
+    async (content, replyTo) => {
       const cid = channelRef.current;
       if (!cid) return;
       const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const msg = await sendMessage(cid, content, nonce);
+      const msg = await sendMessage(cid, content, nonce, replyTo);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
     },
     []
   );
+
+  const handleToggleReaction = useCallback(
+    async (message, emoji) => {
+      try {
+        const existing = (message.reactions || []).find((r) => r.emoji === emoji);
+        if (existing && existing.me) await removeReaction(message.id, emoji);
+        else await addReaction(message.id, emoji);
+      } catch (err) {
+        showToast(err.message || 'Could not update reaction');
+      }
+    },
+    [showToast]
+  );
+
+  const handleTogglePin = useCallback(
+    async (message) => {
+      const cid = channelRef.current;
+      if (!cid) return;
+      try {
+        if (message.pinned) await unpinMessage(cid, message.id);
+        else await pinMessage(cid, message.id);
+        setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, pinned: !message.pinned } : m)));
+        showToast(message.pinned ? 'Message unpinned' : 'Message pinned', 'success');
+      } catch (err) {
+        showToast(err.message || 'Could not update pin');
+      }
+    },
+    [showToast]
+  );
+
+  async function openPins() {
+    const cid = channelRef.current;
+    if (!cid) return;
+    try {
+      const pins = await fetchPins(cid);
+      setPinsModal(Array.isArray(pins) ? pins : []);
+    } catch (err) {
+      showToast(err.message || 'Could not load pinned messages');
+    }
+  }
 
   const handleEdit = useCallback(
     async (id, content) => {
@@ -2350,6 +2579,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onTyping={onTyping}
                 onInvite={openInvite}
                 onToggleMembers={() => setMembersOpen((v) => !v)}
+                onToggleReaction={handleToggleReaction}
+                onTogglePin={handleTogglePin}
+                onOpenPins={openPins}
               />
             ) : (
               <div className="chat-empty">
@@ -2418,6 +2650,35 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {modal === 'invite' && invite ? <InviteModal invite={invite} guild={activeGuild || { name: 'your server' }} onClose={() => setModal(null)} /> : null}
       {modal === 'user' ? <UserModal user={user} onClose={() => setModal(null)} onLogout={onLogout} /> : null}
 
+      {pinsModal ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPinsModal(null)}>
+          <div className="modal pins-modal" role="dialog" aria-modal="true" aria-label="Pinned messages">
+            <button className="modal-close" aria-label="Close" onClick={() => setPinsModal(null)}>
+              <CloseIcon size={18} />
+            </button>
+            <h2 className="modal-title">Pinned messages</h2>
+            <div className="pins-list">
+              {pinsModal.length === 0 ? (
+                <p className="settings-muted">No pinned messages in this channel yet.</p>
+              ) : (
+                pinsModal.map((pm) => (
+                  <button
+                    key={pm.id}
+                    className="pin-row"
+                    onClick={() => {
+                      setPinsModal(null);
+                      navigate(`/channels/${guildId}/${channelId}/${pm.id}`);
+                    }}
+                  >
+                    <span className="pin-row-author">@{pm.author?.displayName || pm.author?.username || 'Unknown'}</span>
+                    <span className="pin-row-content">{String(pm.content || '').slice(0, 140)}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
       {quickOpen ? (
         <QuickSwitcher
           guilds={guilds}

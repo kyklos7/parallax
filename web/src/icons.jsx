@@ -1,0 +1,138 @@
+import React from 'react';
+
+const Svg = ({ size = 20, children, ...rest }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false" {...rest}>
+    {children}
+  </svg>
+);
+
+export const HashIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M10.5 3 8.7 21h-2.2L8.3 3h2.2Zm7 0L15.7 21h-2.2l1.8-18h2.2ZM4 8.3h16v2H4v-2Zm-1 5.4h16v2H3v-2Z" fill="currentColor" />
+  </Svg>
+);
+
+export const VolumeIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 3.4 7.2 7.5H4a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h3.2l4.8 4.1a.8.8 0 0 0 1.3-.6V4a.8.8 0 0 0-1.3-.6ZM16.5 8.2a5.4 5.4 0 0 1 0 7.6l1.4 1.4a7.4 7.4 0 0 0 0-10.4l-1.4 1.4Zm-2.6 2.6a1.8 1.8 0 0 1 0 2.4l1.4 1.4a3.8 3.8 0 0 0 0-5.2l-1.4 1.4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const ChevronIcon = ({ size = 16, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M5.3 8.6a1 1 0 0 1 1.4 0L12 13.8l5.3-5.2a1 1 0 1 1 1.4 1.4l-6 5.9a1 1 0 0 1-1.4 0l-6-5.9a1 1 0 0 1 0-1.4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const PlusIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5a1 1 0 0 1 1-1Z" fill="currentColor" />
+  </Svg>
+);
+
+export const CloseIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4 17.6 5 12 10.6 6.4 5Z" fill="currentColor" />
+  </Svg>
+);
+
+export const GearIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M10.6 2h2.8l.4 2.4c.6.2 1.2.5 1.7.8l2-1.3 2 2-1.2 2c.3.5.6 1.1.8 1.7l2.3.5v2.8l-2.4.4c-.2.6-.4 1.2-.8 1.7l1.3 2-2 2-2-1.2c-.5.3-1.1.6-1.7.8l-.5 2.3h-2.8l-.4-2.4a8 8 0 0 1-1.7-.8l-2 1.3-2-2 1.2-2a8 8 0 0 1-.8-1.7L2 12.6v-2.8l2.4-.4c.2-.6.5-1.2.8-1.7L4 5.7l2-2 2 1.2c.5-.3 1.1-.6 1.7-.8L10.6 2ZM12 8.6a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" fill="currentColor" />
+  </Svg>
+);
+
+export const MicIcon = ({ size = 20, muted = false, ...p }) => (
+  <Svg size={size} {...p}>
+    {muted ? (
+      <path d="M3.3 2 2 3.3l5 5V12a5 5 0 0 0 7.2 4.5l1.5 1.5A7 7 0 0 1 5 12H3a9 9 0 0 0 8 8.9V23h2v-2.1a8.9 8.9 0 0 0 4.1-1.4l1.6 1.6 1.3-1.3L3.3 2ZM12 15a3 3 0 0 1-3-3V9.1L12.9 13c-.2.6-.5 1-.9 1.4V15Zm6-3h-2v-.6l-3.7-3.7V5a3 3 0 0 1 5.7-1.3c.2.5.3 1 .3 1.3v4a3 3 0 0 1-.3 1.4V12Zm2 0a6.9 6.9 0 0 1-1.1 3.7l1.4 1.4A8.9 8.9 0 0 0 21 12h-2Z" fill="currentColor" />
+    ) : (
+      <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Zm-7 10a1 1 0 0 1 1 1 6 6 0 0 0 12 0 1 1 0 1 1 2 0 8 8 0 0 1-7 7.9V23h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.1A8 8 0 0 1 4 12a1 1 0 0 1 1-1Z" fill="currentColor" />
+    )}
+  </Svg>
+);
+
+export const HeadphonesIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 2a9 9 0 0 0-9 9v8a2 2 0 0 0 2 2h3a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H6v-3a6 6 0 0 1 12 0v3h-2a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h3a2 2 0 0 0 2-2v-8a9 9 0 0 0-9-9Z" fill="currentColor" />
+  </Svg>
+);
+
+export const BellIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 2a1 1 0 0 1 1 1v1a6 6 0 0 1 5 5.9V14l1.6 2.3A1 1 0 0 1 18.8 18H5.2a1 1 0 0 1-.8-1.6L6 14V9.9A6 6 0 0 1 11 4V3a1 1 0 0 1 1-1Zm-2.5 17.5h5a2.5 2.5 0 0 1-5 0Z" fill="currentColor" />
+  </Svg>
+);
+
+export const PinIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="m14.8 2.3 6.9 6.9-2.1 1.4a4 4 0 0 1-2.4 3.9l-2.3 1 1.4 5.7-1.7 1.1-4.2-5.6-4.3 4.7-1.4-1.3 4.7-4.4-5.6-4.2L5 9.8l5.7 1.4 1-2.3a4 4 0 0 1 3.9-2.4l-2-3.4 1.2-.8Z" fill="currentColor" />
+  </Svg>
+);
+
+export const MembersIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M8 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0 10c-3.9 0-6.6 2-7.4 5.2A1 1 0 0 0 1.6 19.5h12.8a1 1 0 0 0 1-1.3C15 15 12.2 13 8 13Zm9-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm.2 8c-.8 0-1.5.1-2.2.3 1.5 1.2 2.5 3 2.9 5.1a1 1 0 0 0 1 .8h2.4a1 1 0 0 0 1-1.3c-.7-3-2.8-4.9-5.1-4.9Z" fill="currentColor" />
+  </Svg>
+);
+
+export const GiftIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 3.5c-.7-.9-1.7-1.5-2.9-1.5A3 3 0 0 0 6.2 5H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h8V5H8.6a1.4 1.4 0 0 1 2.9 0h2a3.4 3.4 0 0 0-1.5-1.5ZM12 5v5h9a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3.2A3 3 0 0 0 14.9 2c-1.2 0-2.2.6-2.9 1.5v1.5Zm-9 8v6a2 2 0 0 0 2 2h6V13H3Zm9 8h6a2 2 0 0 0 2-2v-6h-8v8Zm8-10h-8v-2h8v2ZM3 11h8v2H3v-2Z" fill="currentColor" />
+  </Svg>
+);
+
+export const GIFIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm6.2 4.2a3.8 3.8 0 1 0 0 5.6V12h1.5V9.8H8.5v1.4h.9a2.3 2.3 0 1 1-.2-1.9V9.2Zm2.5-.4v6.4h1.6V8.8h-1.6Zm3 0v6.4h1.6v-2.4h2v-1.5h-2v-1h2.4V8.8h-4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const StickerIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l9-9V5a2 2 0 0 0-2-2H4Zm12 15.5V16a1 1 0 0 1 1-1h2.5L16 18.5ZM8 7a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm7.4 1.1a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4ZM7.5 14.2a1 1 0 0 1 1.4 0 4.3 4.3 0 0 0 5.8 0 1 1 0 1 1 1.4 1.4 6.3 6.3 0 0 1-8.6 0 1 1 0 0 1 0-1.4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const EditIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M16.7 2.3a1 1 0 0 1 1.4 0l3.6 3.6a1 1 0 0 1 0 1.4l-2.1 2.1-5-5 2.1-2.1ZM13.2 5.8l5 5L8.5 20.5a1 1 0 0 1-.4.3l-5 1.4a1 1 0 0 1-1.3-1.2l1.4-5a1 1 0 0 1 .3-.5l9.7-9.7Z" fill="currentColor" />
+  </Svg>
+);
+
+export const TrashIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M9 2a1 1 0 0 0-1 1v1H4a1 1 0 0 0 0 2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1a1 1 0 1 0 0-2h-4V3a1 1 0 0 0-1-1H9Zm1 6a1 1 0 0 1 1 1v7a1 1 0 1 1-2 0V9a1 1 0 0 1 1-1Zm4 0a1 1 0 0 1 1 1v7a1 1 0 1 1-2 0V9a1 1 0 0 1 1-1Z" fill="currentColor" />
+  </Svg>
+);
+
+export const DiscordMark = ({ size = 36, ...p }) => (
+  <Svg size={size} viewBox="0 0 24 24" {...p}>
+    <path d="M19.3 4.6A17 17 0 0 0 15 3.3l-.6 1.2a15.7 15.7 0 0 0-4.8 0L9 3.3a17 17 0 0 0-4.3 1.3C2 8.8 1.2 12.8 1.6 16.7A17 17 0 0 0 6.8 19l1.3-2.1c-.7-.3-1.4-.6-2-1l.5-.4a12 12 0 0 0 10.8 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a17 17 0 0 0 5.2-2.3c.5-4.5-.8-8.5-3.1-12.1ZM8.3 14.3c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm7.4 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z" fill="currentColor" />
+  </Svg>
+);
+
+export const LinkIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M9.2 14.8a1 1 0 0 1 0-1.4l4.2-4.2a1 1 0 1 1 1.4 1.4l-4.2 4.2a1 1 0 0 1-1.4 0Zm-4.9 4.9a5 5 0 0 1 0-7.1l2.8-2.8a1 1 0 1 1 1.4 1.4l-2.8 2.8a3 3 0 1 0 4.2 4.2l2.8-2.8a1 1 0 1 1 1.4 1.4l-2.8 2.8a5 5 0 0 1-7 0Zm12.6-3.6a1 1 0 0 1-1.4-1.4l2.8-2.8a3 3 0 1 0-4.2-4.2l-2.8 2.8a1 1 0 1 1-1.4-1.4l2.8-2.8a5 5 0 1 1 7.1 7.1l-2.9 2.7Z" fill="currentColor" />
+  </Svg>
+);
+
+export const CheckIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M20.3 5.7a1 1 0 0 1 0 1.4l-11 11a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.4l4.3 4.3 10.3-10.3a1 1 0 0 1 1.4 0Z" fill="currentColor" />
+  </Svg>
+);
+
+export const CrownIcon = ({ size = 14, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 7.5 7.3 11 12 4l4.7 7L21 7.5 19.2 19H4.8L3 7.5Z" fill="currentColor" />
+  </Svg>
+);
+
+export const Spinner = ({ size = 32 }) => (
+  <svg className="spinner" width={size} height={size} viewBox="0 0 24 24" aria-label="Loading">
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" fill="none" opacity="0.25" />
+    <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" fill="none" strokeLinecap="round" />
+  </svg>
+);

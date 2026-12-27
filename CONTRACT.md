@@ -527,5 +527,39 @@ Background-compatible SQLite migrations, applied at boot (idempotent, `PRAGMA us
 - `guild_members`: + `timeout_until`.
 - `reactions` table existed; shape extended.
 
-## Phase 2 (not yet implemented)
-Search, full threads (archiving, thread members, forum posts), forums post UI, scheduled events, automod, webhooks/bots, notification settings, deeper audit log filtering, TURN (env-gated, config endpoint ready), custom emoji usage in messages, GIF/sticker picker, voice per-channel permission gating beyond CONNECT.
+## Phase 3 additions (auth, messaging, push, server extras)
+
+### Auth / account
+- **Sessions**: JWT carries `sid` + `tv` (`users.token_version`); revoked sessions, disabled/deleted accounts reject REST + WS (`401`). `GET /api/users/@me/sessions` → `[{id,createdAt,lastSeenAt,userAgent,ip,current}]`; `DELETE /api/users/@me/sessions/:id`; `DELETE /api/users/@me/sessions?includeCurrent=true`.
+- **TOTP 2FA**: `GET /api/users/@me/2fa` → `{enabled,backupCodesRemaining}`; `POST /api/users/@me/2fa/setup` → `{secret,manualEntryKey,otpauthUrl}`; `POST /api/users/@me/2fa/enable {code}` → `{enabled:true,backupCodes:[10]}`; `POST /api/users/@me/2fa/disable {password?|code?}`; `POST /api/users/@me/2fa/backup-codes {code?|password?}` → `{backupCodes}`. Login with 2FA: `POST /api/auth/login` → `{mfaRequired:true,challengeId,challengeToken,expiresAt}`; complete via `POST /api/auth/login/2fa {challengeId,challengeToken,code?|backupCode?}` → `{token,user}` (challenge single-use, 5 min; backup codes single-use).
+- **Passkeys (WebAuthn)**: `GET /api/users/@me/passkeys`; `POST /api/users/@me/passkeys/options` → registration options (+`challenge`); `POST /api/users/@me/passkeys {challenge,response,name?}` → passkey; `PATCH/DELETE /api/users/@me/passkeys/:id`; login: `POST /api/auth/passkeys/options {username?}` → options (+`challenge`); `POST /api/auth/passkeys/login {challenge,response}` → `{token,user}`. RP ID/origin derive from the request Origin (`parallax.kyklos.dev` or localhost).
+- **QR login**: `POST /api/auth/qr` → `{id,code,status,qrUrl,expiresAt}` (2 min); `GET /api/auth/qr/:id?code=` → `{status:"pending"|"approved"|"consumed"|"denied"|"expired"}`, and on first poll after approval returns `{status:"consumed",token,user}` (one-time); `POST /api/auth/qr/:id/approve {code}` (logged-in) → approved; `POST /api/auth/qr/:id/deny {code}`.
+- **Password / email**: `POST /api/users/@me/password {currentPassword,newPassword}` (revokes other sessions); `POST /api/auth/password-reset/request {email}` → `{ok:true,token?,expiresAt?,resetUrl?,delivery:"mailer-not-configured"}` (no mailer exists — token returned for a future mailer); `POST /api/auth/password-reset/confirm {token,newPassword}`; `POST /api/auth/email/verify/request` → `{token,verifyUrl,delivery}`; `POST /api/auth/email/verify/confirm {token}` → `{verified:true}`.
+- **Account**: `POST /api/users/@me/disable {password}`; `POST /api/auth/reactivate {login,password}` → `{token,user}`; `DELETE /api/users/@me {password}` soft-deletes + anonymizes; `GET /api/users/@me/export` → JSON attachment `{user,accounts,guilds,memberRoles,messages,dmChannels,friendIds,friendRequests,blocks,readStates,notificationSettings,highlights,bookmarks,pollVotes,badges}`.
+- **Connections**: `GET/POST /api/users/@me/connections`, `PATCH/DELETE /api/users/@me/connections/:id`, `GET /api/users/:id/connections` (respects `visibility`); types: github, steam, twitch, youtube, x, twitter, spotify, reddit, tiktok, roblox, epic, riot, blizzard, website, other.
+- **Authorized apps**: `GET/POST /api/users/@me/authorized-apps` (`{applicationId,scopes?}`), `DELETE /api/users/@me/authorized-apps/:id`, `DELETE /api/users/@me/authorized-apps` (all).
+- Profile gains `activity` (`{type,name,details?,state?,url?,startedAt}` or null) via `PATCH /api/users/@me`; `allowDms` (`everyone|friends|server_members`) enforced on `POST /api/dms`; self user includes `email,emailVerified,totpEnabled,allowDms`; `User.activity` on public users and in `PRESENCE_UPDATE`.
+
+### Messaging
+- **Forward**: `POST /api/messages/:id/forward {targetChannelId}` → `201 Message` with `forwardedFrom:{messageId,channelId,guildId,author}`.
+- **Polls**: `POST /api/channels/:id/polls {question,answers:[string|{text,emoji?}],multiselect?,anonymous?,durationSeconds?|durationHours?,content?}` → `{message,poll}`; `GET /api/polls/:pollId`; `PUT /api/polls/:pollId/votes {answerId|answerIds}` (replaces vote); `DELETE /api/polls/:pollId/votes`; `POST /api/polls/:pollId/close` (creator or MANAGE_MESSAGES). `Message.poll = {id,question,answers:[{answerId,text,emoji,voteCount}],multiselect,anonymous,expiresAt,expired,ended,endedAt,totalVotes,userVotes,creatorId,createdAt}`; WS `POLL_UPDATE {poll,messageId,channelId,guildId}` on vote/close. Duration 60s–30d (default 24h).
+- **TTS / stickers**: `POST /api/channels/:id/messages` accepts `tts` and `stickerId`; `Message.tts`, `Message.sticker:{id,name,url,description}`.
+- **Slash commands**: `GET /api/commands` → `{builtins:[{name,description,usage,builtin:true}],application:[...]}` (tts, me, spoiler, shrug, tableflip, unflip, nick, poll, gif, join, leave, invite).
+- **Slowmode**: `PATCH /api/channels/:id {slowmode:0-21600}`; `Channel.slowmode`; send returns `429 {error:"Slowmode: wait Ns"}` (MANAGE_MESSAGES/MANAGE_CHANNELS bypass).
+- **Bookmarks**: `GET /api/users/@me/bookmarks` → `[{message,channelId,bookmarkedAt}]`; `PUT/DELETE /api/messages/:id/bookmark`.
+- **Group DM members**: `POST /api/channels/:id/members {userId}` (owner); `DELETE /api/channels/:id/members/:userId` (owner or self).
+
+### Push notifications (optional)
+`GET /api/push/config` → `{enabled,publicKey}` (VAPID; persists keypair in `data/vapid.json` unless `VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY` set; `PUSH_DISABLED=1` disables); `POST /api/push/subscribe {subscription:{endpoint,keys:{p256dh,auth}}}` (also flat fields) → `201 {id,endpoint,userAgent,createdAt}`; `DELETE /api/push/subscribe {endpoint}`; `GET /api/push/subscriptions`; `DELETE /api/push/subscriptions/:id`; `POST /api/push/test`. DMs notify offline recipients; mentions notify offline mentioned users (expired 404/410 subscriptions pruned). Payload `{type,title,body,url,channelId?,guildId?,messageId?}`.
+
+### Server extras
+- **Boosts (free)**: `GET /api/guilds/:id/boosts` → `{guildId,count,level,nextLevelAt,perks,boosts}` (levels 0/2/7/14 → perks emoji/sticker/soundboard/upload/audio); `POST /api/guilds/:id/boosts` (one per member, 409 duplicate); `DELETE /api/guilds/:id/boosts`; WS `GUILD_BOOST_UPDATE`.
+- **Insights**: `GET /api/guilds/:id/insights` (VIEW_GUILD_INSIGHTS) → `{memberCount,onlineCount,messagesTotal,messagesLast7Days,joinsLast7Days,activeChannels,createdAt}`.
+- **Onboarding / welcome / rules**: `GET/PATCH /api/guilds/:id/onboarding` → `{enabled,mode,defaultChannels,prompts,welcome:{enabled,description,channels},rules:{enabled,items}}`; `GET /api/guilds/:id/welcome-screen`; `GET /api/guilds/:id/rules` → `{enabled,items,accepted}`; `POST /api/guilds/:id/rules/accept`.
+- **Reports**: `POST /api/reports {targetType:"user"|"message"|"guild",targetId,reason,details?,guildId?}` → `201 Report`; `GET /api/reports/mine`.
+- **Themes**: `GET/PATCH /api/guilds/:id/theme {accent?,gradient?}` (MANAGE_GUILD); WS `GUILD_THEME_UPDATE`.
+- **Per-server profiles**: `GET/PATCH /api/guilds/:id/members/:userId/profile {avatar?,banner?,bio?}`; `Member.profile` included in member lists; update emits `GUILD_MEMBER_UPDATE`.
+- **Badges**: `GET /api/badges`; `GET /api/users/@me/badges`; `GET /api/users/:id/badges`; `PUT /api/users/@me/badges/:badgeId` (max 5); `DELETE /api/users/@me/badges/:badgeId`.
+
+## Remaining / phase 4 notes
+Search uses LIKE (no FTS); event auto-status/recurrence expansion; bot guild-install/OAuth permission flow; template member-overwrites; rate limiting; TURN via env (config endpoint ready); email delivery + payment-free boost cosmetics are client-side.

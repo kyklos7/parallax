@@ -256,6 +256,13 @@ export function initHub(server) {
     }
     const payload = token ? verifyToken(token) : null;
     let user = payload ? db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub) : null;
+    if (user) {
+      if (user.disabled || (user.token_version || 0) !== (payload.tv || 0)) user = null;
+      else if (payload.sid) {
+        const sess = db.prepare('SELECT revoked FROM sessions WHERE id = ? AND user_id = ?').get(payload.sid, user.id);
+        if (!sess || sess.revoked) user = null;
+      }
+    }
     if (!user && token) {
       const hash = crypto.createHash('sha256').update(token).digest('hex');
       const bot = db.prepare('SELECT * FROM bots WHERE token_hash = ?').get(hash);

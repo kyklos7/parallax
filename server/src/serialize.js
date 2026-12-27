@@ -48,6 +48,9 @@ export function userWithLivePresence(row, { fallbackPreference = false } = {}) {
 
 export function memberPublic(row) {
   if (!row) return null;
+  const profile = db
+    .prepare('SELECT avatar, banner, bio FROM guild_member_profiles WHERE guild_id = ? AND user_id = ?')
+    .get(row.guild_id, row.id);
   return {
     user: userWithLivePresence(row),
     nickname: row.nickname || null,
@@ -55,6 +58,7 @@ export function memberPublic(row) {
     joinedAt: row.joined_at,
     timeoutUntil: row.timeout_until || null,
     status: getVisibleStatus(row.id),
+    profile: profile ? { avatar: profile.avatar || null, banner: profile.banner || null, bio: profile.bio || '' } : null,
   };
 }
 
@@ -143,6 +147,7 @@ export function channelPublic(row) {
     parentId: row.parent_id || null,
     topic: row.topic || '',
     nsfw: !!row.nsfw,
+    slowmode: row.slowmode || 0,
     createdAt: row.created_at ?? null,
     recipients,
     ownerId: isDm ? row.owner_id || null : null,
@@ -313,6 +318,46 @@ export function parseMentionIds(content) {
   return [...ids];
 }
 
+export function pollPublic(row, viewerId = null) {
+  if (!row) return null;
+  let answers = [];
+  try {
+    answers = JSON.parse(row.answers || '[]');
+  } catch {
+    answers = [];
+  }
+  const votes = db.prepare('SELECT answer_id, user_id FROM poll_votes WHERE poll_id = ?').all(row.id);
+  const counts = new Map();
+  for (const v of votes) counts.set(v.answer_id, (counts.get(v.answer_id) || 0) + 1);
+  const myVotes = viewerId ? votes.filter((v) => v.user_id === viewerId).map((v) => v.answer_id) : [];
+  const now = Date.now();
+  const expired = !!row.expires_at && row.expires_at <= now;
+  const ended = !!row.ended_at || expired;
+  const answerList = answers.map((a) => ({
+    answerId: String(a.id),
+    text: a.text,
+    emoji: a.emoji || null,
+    voteCount: counts.get(String(a.id)) || 0,
+  }));
+  return {
+    id: row.id,
+    messageId: row.message_id || null,
+    question: row.question,
+    answers: answerList,
+    multiselect: !!row.multiselect,
+    anonymous: !!row.anonymous,
+    expiresAt: row.expires_at || null,
+    endedAt: row.ended_at || null,
+    expired,
+    ended,
+    creatorId: row.creator_id,
+    totalVotes: votes.length,
+    userVotes: myVotes,
+    voters: row.anonymous && !ended ? null : votes.map((v) => ({ userId: v.user_id, answerId: v.answer_id })),
+    createdAt: row.created_at,
+  };
+}
+
 export function messagePublic(row, viewerId = null) {
   if (!row) return null;
   const author = db.prepare('SELECT * FROM users WHERE id = ?').get(row.author_id);
@@ -393,6 +438,17 @@ export function messagePublic(row, viewerId = null) {
     };
   }
 
+  let forwardedFrom = null;
+  try {
+    forwardedFrom = row.forwarded_from ? JSON.parse(row.forwarded_from) : null;
+  } catch {
+    forwardedFrom = null;
+  }
+  const pollRow = db.prepare('SELECT * FROM polls WHERE message_id = ?').get(row.id);
+  const stickerRow = row.sticker_id
+    ? db.prepare('SELECT * FROM stickers WHERE id = ?').get(row.sticker_id)
+    : null;
+
   const message = {
     id: row.id,
     channelId: row.channel_id,
@@ -406,6 +462,12 @@ export function messagePublic(row, viewerId = null) {
     referencedMessage: replyTo,
     attachments,
     embeds,
+    tts: !!row.tts,
+    forwardedFrom,
+    poll: pollPublic(pollRow, viewerId),
+    sticker: stickerRow
+      ? { id: stickerRow.id, name: stickerRow.name, url: stickerRow.url, description: stickerRow.description || '' }
+      : null,
     reactions,
     mentions,
     pinned,

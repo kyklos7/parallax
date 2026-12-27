@@ -18,6 +18,7 @@ import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
 import { attachAlertsToMessage, runAutomod } from '../automod.js';
 import { addThreadMember, bumpThreadActivity, isThreadMember, parseThreadMeta } from '../threads.js';
+import { sendPushToUser } from '../push.js';
 
 const router = express.Router();
 
@@ -103,6 +104,19 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
     throw httpError(403, 'Thread is locked');
   }
   const body = req.body || {};
+  if (channel.slowmode && channel.slowmode > 0 && channel.guild_id) {
+    const bypass =
+      canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES) || canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS);
+    if (!bypass) {
+      const last = db
+        .prepare('SELECT created_at FROM messages WHERE channel_id = ? AND author_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(channel.id, req.user.id);
+      if (last) {
+        const waitMs = channel.slowmode * 1000 - (Date.now() - last.created_at);
+        if (waitMs > 0) throw httpError(429, `Slowmode: wait ${Math.ceil(waitMs / 1000)}s`);
+      }
+    }
+  }
   const rawContent = body.content === undefined || body.content === null ? '' : body.content;
   if (typeof rawContent !== 'string') throw httpError(400, 'content must be a string');
   let content = rawContent.trim();
@@ -110,7 +124,13 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
 
   const attachmentIds = Array.isArray(body.attachmentIds) ? [...new Set(body.attachmentIds.map(String))] : [];
   if (attachmentIds.length > 10) throw httpError(400, 'At most 10 attachments per message');
-  if (!content && !attachmentIds.length) throw httpError(400, 'content must be at least 1 characters');
+  let stickerId = null;
+  if (body.stickerId) {
+    const sticker = db.prepare('SELECT * FROM stickers WHERE id = ?').get(String(body.stickerId));
+    if (!sticker || sticker.guild_id !== channel.guild_id) throw httpError(400, 'Invalid sticker id');
+    stickerId = sticker.id;
+  }
+  if (!content && !attachmentIds.length && !stickerId) throw httpError(400, 'content must be at least 1 characters');
   if (attachmentIds.length && channel.guild_id) {
     requireChannelPerm(channel, req.user.id, PERMS.ATTACH_FILES, 'Missing Permissions');
   }
@@ -151,9 +171,9 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   const now = Date.now();
   const insert = db.transaction(() => {
     db.prepare(
-      `INSERT INTO messages (id, channel_id, author_id, content, type, created_at, edited_at, reference_id, attachments, reply_to, nonce)
-       VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, '[]', ?, ?)`
-    ).run(id, channel.id, req.user.id, content, now, replyTo, nonce);
+      `INSERT INTO messages (id, channel_id, author_id, content, type, created_at, edited_at, reference_id, attachments, reply_to, nonce, tts, sticker_id)
+       VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, '[]', ?, ?, ?, ?)`
+    ).run(id, channel.id, req.user.id, content, now, replyTo, nonce, body.tts ? 1 : 0, stickerId);
     const upd = db.prepare('UPDATE attachments SET message_id = ?, channel_id = COALESCE(channel_id, ?) WHERE id = ?');
     for (const aid of attachmentIds) upd.run(id, channel.id, aid);
   });
@@ -176,6 +196,20 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
     if (parent && (parent.type === 15 || unarchived)) broadcastChannel(parent, { type: 'THREAD_UPDATE', data: payload });
   }
   broadcastMessageEvent(channel, 'MESSAGE_CREATE', row);
+  if (!channel.guild_id) {
+    const authorName = req.user.display_name || req.user.username;
+    for (const uid of db.prepare('SELECT user_id FROM dm_members WHERE channel_id = ?').all(channel.id)) {
+      if (uid.user_id === req.user.id) continue;
+      sendPushToUser(uid.user_id, {
+        type: 'dm',
+        title: authorName,
+        body: content.slice(0, 120) || 'Sent an attachment',
+        channelId: channel.id,
+        messageId: id,
+        url: `https://parallax.kyklos.dev/channels/@me/${channel.id}`,
+      });
+    }
+  }
   res.status(201).json(messagePublic(row, req.user.id));
 });
 

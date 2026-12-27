@@ -174,6 +174,13 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
     args.push(body.nsfw ? 1 : 0);
     changes.nsfw = { after: !!body.nsfw };
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'slowmode')) {
+    const sm = Number(body.slowmode);
+    if (!Number.isInteger(sm) || sm < 0 || sm > 21600) throw httpError(400, 'slowmode must be 0-21600 seconds');
+    sets.push('slowmode = ?');
+    args.push(sm);
+    changes.slowmode = { before: channel.slowmode || 0, after: sm };
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'position')) {
     const pos = Math.trunc(Number(body.position));
     if (!Number.isFinite(pos)) throw httpError(400, 'position must be a number');

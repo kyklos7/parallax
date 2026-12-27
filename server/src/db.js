@@ -750,6 +750,21 @@ if (db.pragma('user_version', { simple: true }) < 8) {
   migrate();
   db.pragma('foreign_keys = ON');
 }
+
+if (db.pragma('user_version', { simple: true }) < 9) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS guild_rule_acceptances (
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        accepted_at INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, user_id)
+      );
+    `);
+    db.pragma('user_version = 9');
+  });
+  migrate();
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

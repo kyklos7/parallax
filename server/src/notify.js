@@ -7,6 +7,8 @@ import {
 } from './db.js';
 import { httpError, snowflake, publicUser } from './util.js';
 import { channelPermissions, PERMS } from './perms.js';
+import { sendPushToUser } from './push.js';
+import { getStatus } from './presence.js';
 
 const VALID_LEVELS = new Set(['all', 'mentions', 'none']);
 const MENTION_RE = /<@!?(\d+)>/g;
@@ -222,6 +224,19 @@ export function processMentions(messageRow, channel) {
       }
       insMention.run(snowflake(), uid, messageRow.id, channel.id, channel.guild_id || null, type, now);
       bump.run(uid, channel.id);
+      if (channel.guild_id && getStatus(uid) === 'offline') {
+        const author = db.prepare('SELECT display_name, username FROM users WHERE id = ?').get(authorId);
+        const channelName = channel.name ? `#${channel.name}` : 'Direct Message';
+        sendPushToUser(uid, {
+          type: 'mention',
+          title: `${author?.display_name || author?.username || 'Someone'} mentioned you`,
+          body: `${channelName}: ${content.slice(0, 120)}`,
+          guildId: channel.guild_id,
+          channelId: channel.id,
+          messageId: messageRow.id,
+          url: `https://parallax.kyklos.dev/channels/${channel.guild_id}/${channel.id}`,
+        });
+      }
     }
   });
   tx();

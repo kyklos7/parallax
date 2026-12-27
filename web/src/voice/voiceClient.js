@@ -1,5 +1,5 @@
 /**
- * Untitled Chat voice client — self-contained, dependency-free WebRTC mesh + signalling.
+ * Parallax voice client — self-contained, dependency-free WebRTC mesh + signalling.
  *
  * Owns: voice channel membership over the app WebSocket, per-peer RTCPeerConnection
  * (deterministic initiator = lexicographically smaller userId), audio/video/screen
@@ -942,6 +942,20 @@ export class VoiceClient {
     this._emit();
   }
 
+  /** Current local capture tracks (debugging / tests). */
+  getLocalTracks() {
+    const out = [];
+    const push = (role, track) => {
+      if (!track) return;
+      out.push({ role, kind: track.kind, id: track.id, readyState: track.readyState, enabled: track.enabled });
+    };
+    push('audio', this._micTrack);
+    push('video', this._camTrack);
+    push('screenVideo', this._screenTrack);
+    push('screenAudio', this._screenAudioTrack);
+    return out;
+  }
+
   /** Force an ICE restart on all peers (used by "Reconnect" UI / tests). */
   forceIceRestart() {
     for (const peer of this._peers.values()) {
@@ -1562,9 +1576,9 @@ export class VoiceClient {
       let speaking = false;
       if (!this._suppressed(peer.userId)) {
         let level = 0;
-        for (const entry of peer.remoteTracks.values()) {
+        for (const [trackId, entry] of peer.remoteTracks) {
           if (!entry.track || entry.track.kind !== 'audio') continue;
-          if (peer.remoteMeta && peer.remoteMeta.audio && peer.remoteMeta.audio !== entry.track.id) continue;
+          if (this._roleForTrack(peer, trackId, entry.track) !== 'audio') continue;
           const receiver = entry.receiver;
           if (!receiver || typeof receiver.getSynchronizationSources !== 'function') continue;
           try {
@@ -1677,6 +1691,9 @@ export class VoiceClient {
       const videoTrack = peer.streams.video ? peer.streams.video.getVideoTracks()[0] : null;
       const screenVideoTrack = peer.streams.screen ? peer.streams.screen.getVideoTracks()[0] : null;
       const screenAudioTrack = peer.streams.screen ? peer.streams.screen.getAudioTracks()[0] : null;
+      const remoteState = states[uid] || peer.remoteState || null;
+      const camWanted = remoteState ? !!remoteState.video : true;
+      const screenWanted = remoteState ? !!remoteState.streaming : true;
       peers[uid] = {
         userId: uid,
         connectionState: peer.connectionState,
@@ -1684,9 +1701,11 @@ export class VoiceClient {
         videoStream: peer.streams.video,
         screenStream: peer.streams.screen,
         hasAudio: !!(audioTrack && audioTrack.readyState === 'live'),
-        hasVideo: !!(videoTrack && videoTrack.readyState === 'live'),
-        hasScreen: !!(screenVideoTrack && screenVideoTrack.readyState === 'live'),
-        screenShareAudio: !!(screenAudioTrack && screenAudioTrack.readyState === 'live'),
+        // replaceTrack(null) keeps the receiver track alive (muted) rather than
+        // ending it, so trust the remote voice state for camera/share presence.
+        hasVideo: !!(camWanted && videoTrack && videoTrack.readyState === 'live'),
+        hasScreen: !!(screenWanted && screenVideoTrack && screenVideoTrack.readyState === 'live'),
+        screenShareAudio: !!(screenWanted && screenAudioTrack && screenAudioTrack.readyState === 'live'),
         rttMs: peer.rttMs,
         error: peer.error,
       };

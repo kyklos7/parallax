@@ -640,9 +640,14 @@ export function VoiceCallView({
 
   const speakingMap = snapshot.speaking || {};
   const sharers = members.filter((m) => m.streaming);
-  const screenSharer = sharers.find((m) => m.userId === focusId) || sharers[0] || null;
+  const focusedMember = members.find((m) => m.userId === focusId) || null;
+  const focusedSharer = focusedMember && focusedMember.streaming ? focusedMember : null;
+  const autoSharer = sharers[0] || null;
+  // auto: screen share takes over the call; focus: only when the focused member is
+  // the one sharing; grid: tiles only (LIVE badge still marks sharers).
+  const screenSharer = mode === 'focus' ? focusedSharer : autoSharer;
   const showStage = !!screenSharer && mode !== 'grid';
-  const focusMember = members.find((m) => m.userId === focusId) || members.find((m) => m.userId !== selfId) || members[0] || null;
+  const focusMember = focusedMember || members.find((m) => m.userId !== selfId) || members[0] || null;
   const showFocus = !showStage && mode === 'focus' && !!focusMember;
 
   const memberName = (uid) => personName(userMap[uid] || (uid === selfId ? currentUser : null), uid);
@@ -879,6 +884,10 @@ export function VoiceStrip({
 
   const speakingMap = snapshot.speaking || {};
   const isSpeaking = (m) => (m.selfMute || m.selfDeaf ? false : !!speakingMap[m.userId]);
+  const localNote = snapshot.streaming && snapshot.screenShareNote;
+  const remoteNoAudio = members.some(
+    (m) => m.userId !== selfId && m.streaming && snapshot.peers[m.userId] && !snapshot.peers[m.userId].screenShareAudio
+  );
 
   if (!members.length && !snapshot.joined) return null;
 
@@ -901,10 +910,10 @@ export function VoiceStrip({
         ))}
       </div>
       <div className="voice-strip-side">
-        {snapshot.streaming && snapshot.screenShareNote ? (
-          <div className="voice-strip-note" data-testid="voice-strip-note">
+        {localNote || remoteNoAudio ? (
+          <div className="voice-strip-note" data-testid="voice-strip-note" role="status">
             <SpeakerOffIcon size={13} />
-            <span>Screen share is video only</span>
+            <span>Screen share is video only — no system audio</span>
           </div>
         ) : null}
         {snapshot.rttMs != null ? <div className="voice-strip-latency">{snapshot.rttMs} ms</div> : null}
@@ -952,7 +961,7 @@ export function VoiceConnectedPanel({ client, channel, onDisconnect, className =
         </div>
         <div className="voice-connected-meta">
           {snapshot.rttMs != null ? `${snapshot.rttMs} ms · ` : ''}
-          {snapshot.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Untitled Chat'}
+          {snapshot.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Parallax'}
         </div>
       </div>
       <button

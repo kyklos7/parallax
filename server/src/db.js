@@ -304,6 +304,43 @@ if (db.pragma('user_version', { simple: true }) < 1) {
   if (fkIssues.length) console.error('[parallax] foreign_key_check issues:', fkIssues.slice(0, 5));
 }
 
+if (db.pragma('user_version', { simple: true }) < 2) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS notification_settings (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        scope_type TEXT NOT NULL CHECK (scope_type IN ('guild', 'channel')),
+        scope_id TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT 'all' CHECK (level IN ('all', 'mentions', 'none')),
+        muted_until INTEGER,
+        suppress_everyone INTEGER NOT NULL DEFAULT 0,
+        suppress_roles INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, scope_type, scope_id)
+      );
+      CREATE TABLE IF NOT EXISTS highlights (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        word TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, word)
+      );
+      CREATE TABLE IF NOT EXISTS inbox_mentions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        guild_id TEXT,
+        type TEXT NOT NULL DEFAULT 'mention',
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_inbox_mentions_user ON inbox_mentions(user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_inbox_mentions_msg ON inbox_mentions(message_id);
+    `);
+    db.pragma('user_version = 2');
+  });
+  migrate();
+}
+
 // ---------------------------------------------------------------------------
 // Query helpers
 // ---------------------------------------------------------------------------

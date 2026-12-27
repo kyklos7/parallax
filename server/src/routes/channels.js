@@ -31,6 +31,7 @@ import {
   requireGuildMember,
 } from '../helpers.js';
 import { PERMS, canChannel, requireGuildPerm, toBigIntPerm } from '../perms.js';
+import { clearInboxMentions } from '../notify.js';
 
 const router = express.Router();
 
@@ -394,6 +395,7 @@ function ackChannel(req, res) {
      VALUES (?, ?, ?, ?, 0)
      ON CONFLICT(user_id, channel_id) DO UPDATE SET last_message_id = excluded.last_message_id, last_read_at = excluded.last_read_at, mention_count = 0`
   ).run(req.user.id, channel.id, lastMessageId, now);
+  clearInboxMentions(req.user.id, channel.id, lastMessageId);
   const state = readStatePublic(
     db.prepare('SELECT * FROM read_states WHERE user_id = ? AND channel_id = ?').get(req.user.id, channel.id)
   );

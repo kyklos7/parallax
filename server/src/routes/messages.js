@@ -15,6 +15,7 @@ import {
   requireMessageWithAccess,
 } from '../helpers.js';
 import { PERMS, canChannel } from '../perms.js';
+import { processMentions } from '../notify.js';
 
 const router = express.Router();
 
@@ -136,6 +137,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   });
   insert();
   const row = getMessageRow(id);
+  processMentions(row, channel);
   broadcastMessageEvent(channel, 'MESSAGE_CREATE', row);
   res.status(201).json(messagePublic(row, req.user.id));
 });

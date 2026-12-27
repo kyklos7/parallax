@@ -287,6 +287,21 @@ Also `PATCH /api/guilds/:id` `{name?,icon?,description?}` → `GuildDetail` (MAN
 
 Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HISTORY required (403 `Missing Access`); posting requires SEND_MESSAGES. Mentions are parsed from `<@userId>` and `<@&roleId>` in content; `mentions` lists mentioned users. `MENTION_EVERYONE` gates @everyone/@here.
 
+### Notifications, inbox & highlights
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/users/@me/notification-settings` | — | `{guilds:[Setting],channels:[Setting]}` |
+| PATCH | `/api/users/@me/notification-settings` | `{scope:"guild"\|"channel",id,level?:"all"\|"mentions"\|"none",mutedUntil?:number\|null,muteSeconds?:number,suppressEveryone?:boolean,suppressRoles?:boolean}` | `Setting {scope,id,level,mutedUntil,muted,suppressEveryone,suppressRoles,updatedAt}` |
+| GET | `/api/users/@me/highlights` | — | `{words:[string]}` |
+| PUT | `/api/users/@me/highlights` | `{words:[string]}` (max 50) | `{words:[string]}` |
+| POST | `/api/users/@me/highlights` | `{word}` (add) | `{words:[string]}` |
+| GET | `/api/users/@me/inbox` | `?limit=50` | `{mentions:[{id,messageId,channelId,channelName,guildId,type:"mention"\|"everyone"\|"role"\|"highlight",author,content,createdAt}],unread:[{channelId,mentionCount,lastMessageId,lastReadAt}],totalMentions}` |
+| POST | `/api/users/@me/inbox/read` | `{channelId?}` (omit = all) | `204` |
+
+Mention counting: on message send in guild/DM channels, direct `<@id>` mentions, `<@&roleId>` role mentions (gated by `suppressRoles`), `@everyone`/`@here` (author needs `MENTION_EVERYONE`; gated by `suppressEveryone`), replies to a message, and highlight keywords create an inbox row and increment `read_states[].mentionCount`. Channel/guild `level:"none"` or an active mute suppresses them. `PUT /api/channels/:id/read` / ack resets `mentionCount` and clears inbox mentions for that channel up to the acked message. Effective setting: channel overrides guild; `suppressEveryone`/`suppressRoles` are ORed across guild+channel.
+
+`READY` payload now also includes `notificationSettings` (`{guilds,channels}`) and `highlights` (`[string]`).
+
 ### Read state / ack
 | Method | Path | Body | Response |
 |---|---|---|---|

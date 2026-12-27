@@ -7,6 +7,7 @@ import guildRoutes from './routes/guilds.js';
 import channelRoutes from './routes/channels.js';
 import messageRoutes from './routes/messages.js';
 import uploadRoutes from './routes/uploads.js';
+import notificationRoutes from './routes/notifications.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -81,6 +82,7 @@ app.use(guildRoutes);
 app.use(channelRoutes);
 app.use(messageRoutes);
 app.use(uploadRoutes);
+app.use(notificationRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });

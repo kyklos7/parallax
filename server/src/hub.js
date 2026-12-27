@@ -28,6 +28,7 @@ import {
   channelPublic,
 } from './serialize.js';
 import { canChannel, PERMS } from './perms.js';
+import { getNotificationSettings, getHighlights } from './notify.js';
 
 /** @type {Set<{ws: WebSocket, userId: string, status: string, alive: boolean, sessionId: string}>} */
 const clients = new Set();
@@ -289,6 +290,8 @@ export function initHub(server) {
             .map(readStatePublic),
           onlineUserIds: onlineUserIds(),
           voiceStates: visibleVoiceStates(user.id),
+          notificationSettings: getNotificationSettings(user.id),
+          highlights: getHighlights(user.id),
           heartbeatInterval: 30000,
         },
       })

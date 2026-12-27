@@ -322,7 +322,7 @@ Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HIST
 |---|---|---|---|
 | GET | `/api/guilds/:id/audit-logs` | `?limit=50&before=<entryId>&actionType=` | `[AuditLogEntry]` (VIEW_AUDIT_LOG; newest-first). |
 
-Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`.
+Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`, `GUILD_UPDATE`, `THREAD_UPDATE`, `THREAD_DELETE`, `EVENT_CREATE`, `EVENT_UPDATE`, `EVENT_DELETE`, `AUTOMOD_ACTION`, `AUTOMOD_RULE_CREATE`, `AUTOMOD_RULE_UPDATE`, `AUTOMOD_RULE_DELETE`.
 
 ### Uploads
 | Method | Path | Body | Response |
@@ -359,6 +359,24 @@ Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_
 | DELETE | `/api/guilds/:id/events/:eventId/interested` | — | `204`; emits `GUILD_SCHEDULED_EVENT_USER_REMOVE {guildId,eventId,userId,interestedCount}`. |
 
 **Event**: `{id,guildId,channelId,creatorId,creator,name,description,scheduledStartTime,scheduledEndTime,status,privacyLevel,entityType,location,recurrence,image,interestedCount,userInterest,createdAt,updatedAt}`. `entityType`: 1 stage, 2 voice, 3 external (requires `location`). `recurrence`: `{frequency:"daily"\|"weekly"\|"monthly",interval:1-52,count?:1-100,byWeekday?:[0-6],until?:ms}` or null. `channelId` must be a text/voice/stage/forum channel in the guild. `scheduledEndTime` must be ≥ start. Events emit WS events guild-wide.
+
+### AutoMod
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/automod/rules` | — | `[Rule]` (MANAGE_GUILD). |
+| POST | `/api/guilds/:id/automod/rules` | `{name,triggerType,triggerMetadata,actions,enabled?,eventType?:"MESSAGE_SEND",exemptRoles?,exemptChannels?}` | `201 Rule` (MANAGE_GUILD; emits `AUTOMOD_RULE_CREATE`). |
+| GET/PATCH/DELETE | `/api/guilds/:id/automod/rules/:ruleId` | PATCH same fields; DELETE → `204` | `Rule` (`AUTOMOD_RULE_UPDATE` / `AUTOMOD_RULE_DELETE`). |
+| GET | `/api/guilds/:id/automod/alerts` | `?limit=50&before=<alertId>` | `[Alert]` newest-first (MANAGE_GUILD). |
+
+**Rule**: `{id,guildId,name,eventType,triggerType,triggerMetadata,actions,enabled,exemptRoles,exemptChannels,creatorId,createdAt,updatedAt}`. `triggerType`:
+- `KEYWORD` — `{keywords:[string],allowList?:[string]}` (case-insensitive whole-word; allowList substring bypass)
+- `KEYWORD_PRESET` — `{presets:[1|2|3]}` (1 profanity, 2 sexual, 3 slurs)
+- `MENTION_SPAM` — `{mentionTotalLimit:1-50,mentionRaidProtectionEnabled?}`
+- `SPAM` — `{frequency:1-100,cooldownSeconds:1-3600}` (messages per user+channel within window)
+- `LINK` — `{allowList:[domain]}`
+- `REGEX` — `{patterns:[string]}` (max 10, validated at save)
+
+`actions`: `[{type:"BLOCK_MESSAGE"}|{type:"ALERT"}|{type:"TIMEOUT",durationSeconds:1-2419200}]` (non-empty). Evaluation runs on message send in guild channels, skipping administrators, authors with an exempt role, and exempt channels (or their parent category). Blocked messages return `403 {"error":"Message blocked by AutoMod (<rule>)"}` and are not stored. `TIMEOUT` sets `guild_members.timeoutUntil`; timed-out users get `403 You are timed out` on send. **Alert**: `{id,guildId,ruleId,messageId,channelId,userId,actionType,matched,createdAt}`. Every trigger also writes an `AUTOMOD_ACTION` audit entry and emits `AUTOMOD_ALERT` to moderators (MANAGE_GUILD or VIEW_AUDIT_LOG). Rule triggers appear in `GET /api/guilds/:id/audit-logs`; `GET /api/guilds/:id/members` exposes `timeoutUntil`.
 
 ### Search
 | Method | Path | Query | Response |
@@ -412,6 +430,9 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `GUILD_SCHEDULED_EVENT_CREATE` / `GUILD_SCHEDULED_EVENT_UPDATE` | `Event` |
 | `GUILD_SCHEDULED_EVENT_DELETE` | `{guildId,eventId}` |
 | `GUILD_SCHEDULED_EVENT_USER_ADD` / `GUILD_SCHEDULED_EVENT_USER_REMOVE` | `{guildId,eventId,userId,status?,interestedCount}` |
+| `AUTOMOD_ALERT` | `{id,guildId,ruleId,ruleName,channelId,userId,actions:[type],matched,createdAt}` (moderators only) |
+| `AUTOMOD_RULE_CREATE` / `AUTOMOD_RULE_UPDATE` | `Rule` |
+| `AUTOMOD_RULE_DELETE` | `{guildId,ruleId}` |
 
 Fan-out rules (security — phase 2):
 - Guild membership events (GUILD_UPDATE, GUILD_MEMBER_*, ROLE_*, FRIEND_*, PRESENCE_UPDATE guild-scoped, GUILD_BAN_*) go to **current members** of the guild.

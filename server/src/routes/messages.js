@@ -16,6 +16,7 @@ import {
 } from '../helpers.js';
 import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
+import { attachAlertsToMessage, runAutomod } from '../automod.js';
 import { addThreadMember, bumpThreadActivity, isThreadMember, parseThreadMeta } from '../threads.js';
 
 const router = express.Router();
@@ -129,6 +130,23 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   let nonce = null;
   if (typeof body.nonce === 'string' && body.nonce.length <= 64) nonce = body.nonce;
 
+  let automodAlertIds = [];
+  if (channel.guild_id) {
+    const gm = db
+      .prepare('SELECT timeout_until FROM guild_members WHERE guild_id = ? AND user_id = ?')
+      .get(channel.guild_id, req.user.id);
+    if (gm && gm.timeout_until && gm.timeout_until > Date.now()) {
+      throw httpError(403, 'You are timed out');
+    }
+    const automod = runAutomod({
+      channel,
+      user: req.user,
+      content: content || (attachmentIds.length ? '[attachment]' : ''),
+    });
+    if (automod.blocked) throw httpError(403, automod.message || 'Message blocked by AutoMod');
+    automodAlertIds = automod.alertIds || [];
+  }
+
   const id = snowflake();
   const now = Date.now();
   const insert = db.transaction(() => {
@@ -141,6 +159,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   });
   insert();
   const row = getMessageRow(id);
+  attachAlertsToMessage(automodAlertIds, id);
   processMentions(row, channel);
   if ([11, 12].includes(channel.type)) {
     if (!isThreadMember(channel.id, req.user.id)) {

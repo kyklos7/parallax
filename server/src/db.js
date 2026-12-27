@@ -402,6 +402,43 @@ if (db.pragma('user_version', { simple: true }) < 4) {
   });
   migrate();
 }
+
+if (db.pragma('user_version', { simple: true }) < 5) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS automod_rules (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        event_type TEXT NOT NULL DEFAULT 'MESSAGE_SEND',
+        trigger_type TEXT NOT NULL,
+        trigger_metadata TEXT NOT NULL DEFAULT '{}',
+        actions TEXT NOT NULL DEFAULT '[]',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        exempt_roles TEXT NOT NULL DEFAULT '[]',
+        exempt_channels TEXT NOT NULL DEFAULT '[]',
+        creator_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_automod_rules_guild ON automod_rules(guild_id, created_at);
+      CREATE TABLE IF NOT EXISTS automod_alerts (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        rule_id TEXT,
+        message_id TEXT,
+        channel_id TEXT,
+        user_id TEXT,
+        action_type TEXT,
+        matched TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_automod_alerts_guild ON automod_alerts(guild_id, created_at DESC, id DESC);
+    `);
+    db.pragma('user_version = 5');
+  });
+  migrate();
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

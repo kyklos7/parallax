@@ -1,0 +1,158 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #121214;
+  color: #efeff1;
+  font-family: 'Inter', 'Noto Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+.harness-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 100vh;
+  background: #121214;
+}
+
+.harness-landing {
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 20%, #1a1a1e, #121214 70%);
+}
+
+.harness-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 32px 40px;
+  border: 1px solid rgba(151, 151, 159, 0.14);
+  border-radius: 16px;
+  background: #1a1a1e;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.harness-card h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.harness-sub {
+  margin: 0;
+  color: #96979e;
+  font-size: 13px;
+}
+
+.harness-join {
+  margin-top: 8px;
+  padding: 10px 26px;
+  border: none;
+  border-radius: 8px;
+  background: #23a55a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.harness-join:hover {
+  background: #1e9050;
+}
+
+.harness-error {
+  margin: 0;
+  color: #ffa09b;
+  font-size: 13px;
+}
+
+.harness-status {
+  margin: 0;
+  color: #f0b232;
+  font-size: 13px;
+}
+
+/* server-style shell */
+.harness-appbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: 49px;
+  padding: 0 16px;
+  background: #1a1a1e;
+  border-bottom: 1px solid rgba(151, 151, 159, 0.12);
+}
+
+.harness-appname {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.harness-appbar-sub {
+  color: #96979e;
+  font-size: 13px;
+}
+
+.harness-call-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  background: #121214;
+}
+
+.harness-call-pane > .voice-root {
+  flex: 1;
+}
+
+/* DM shell */
+.harness-dm-head {
+  flex: none;
+  height: 49px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  background: #1a1a1e;
+  border-bottom: 1px solid rgba(151, 151, 159, 0.12);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.harness-dm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow: auto;
+}
+
+.harness-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+.harness-message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.harness-message strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.harness-message span {
+  color: #dbdee1;
+}

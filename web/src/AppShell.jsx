@@ -1137,6 +1137,15 @@ export default function AppShell({ token, user, guildId, channelId, navigate, on
   const channels = activeGuild?.channels || [];
   const activeChannel = channels.find((c) => c.id === channelId) || null;
 
+  // Landing on "/" while logged in with servers: open the first channel.
+  useEffect(() => {
+    if (!booted || guildId) return;
+    const first = guilds[0];
+    if (!first) return;
+    const ch = first.channels && first.channels[0];
+    navigate(ch ? `/channels/${first.id}/${ch.id}` : `/channels/${first.id}`, { replace: true });
+  }, [booted, guildId, guilds, navigate]);
+
   // Keep the URL pointed at a valid channel.
   useEffect(() => {
     if (!guildId) return;

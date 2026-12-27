@@ -803,6 +803,32 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   });
   migrate();
 }
+
+if (db.pragma('user_version', { simple: true }) < 11) {
+  const migrate = db.transaction(() => {
+    addColumn('channels', 'icon', 'icon TEXT');
+    db.pragma('user_version = 11');
+  });
+  migrate();
+}
+
+export function dmRequestBlocks(channelId, userId) {
+  if (process.env.MESSAGE_REQUESTS_ENFORCE !== '1') return false;
+  const row = db
+    .prepare('SELECT * FROM dm_requests WHERE channel_id = ? AND to_user_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(channelId, userId);
+  if (!row) return false;
+  if (row.status === 'accepted') return false;
+  if (row.status === 'ignored') return true;
+  const replied = db
+    .prepare('SELECT 1 AS ok FROM messages WHERE channel_id = ? AND author_id = ? LIMIT 1')
+    .get(channelId, userId);
+  if (replied) {
+    db.prepare("UPDATE dm_requests SET status = 'accepted' WHERE id = ?").run(row.id);
+    return false;
+  }
+  return true;
+}
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

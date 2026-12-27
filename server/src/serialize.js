@@ -9,6 +9,7 @@ import {
 } from './db.js';
 import { publicUser, customStatusPublic } from './util.js';
 import { getVisibleStatus, getStatus, visibleStatus } from './presence.js';
+import { dmRequestBlocks } from './db.js';
 import { channelPermissions, guildBasePermissions, PERMS } from './perms.js';
 
 /** Channels a user may see (categories always, others need VIEW_CHANNEL; admins/owners see all). */
@@ -142,6 +143,7 @@ export function channelPublic(row) {
     id: row.id,
     guildId: row.guild_id || null,
     name: row.name,
+    icon: row.icon || null,
     type,
     position: row.position,
     parentId: row.parent_id || null,
@@ -240,7 +242,8 @@ export function dmChannelsForUser(userId) {
        WHERE dm.user_id = ? AND c.type IN (1, 3)
        ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id), c.created_at) DESC`
     )
-    .all(userId);
+    .all(userId)
+    .filter((row) => !dmRequestBlocks(row.id, userId));
   return rows.map(channelPublic);
 }
 

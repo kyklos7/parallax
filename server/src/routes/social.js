@@ -1,5 +1,5 @@
 import express from 'express';
-import { db, getUserRow, getUserByUsername, isBlockedEither } from '../db.js';
+import { db, getUserRow, getUserByUsername, getChannelRow, isBlockedEither } from '../db.js';
 import { authRequired } from '../auth.js';
 import { httpError, publicUser, snowflake, cleanText } from '../util.js';
 import {
@@ -18,6 +18,24 @@ const router = express.Router();
 // ---------------------------------------------------------------------------
 // Friends
 // ---------------------------------------------------------------------------
+
+function ensureDmRequest(channel, fromId, toId) {
+  if (areFriends(fromId, toId)) return;
+  const existing = db.prepare('SELECT 1 AS ok FROM dm_requests WHERE channel_id = ?').get(channel.id);
+  if (existing) return;
+  db.prepare(
+    "INSERT INTO dm_requests (id, channel_id, from_user_id, to_user_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)"
+  ).run(snowflake(), channel.id, fromId, toId, Date.now());
+}
+
+function validDmIcon(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const s = String(value).trim();
+  if (!/^\/uploads\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$/i.test(s)) {
+    throw httpError(400, 'icon must be an uploaded image URL');
+  }
+  return s;
+}
 
 function areFriends(a, b) {
   return !!db.prepare('SELECT 1 AS ok FROM friends WHERE user_id = ? AND friend_id = ?').get(a, b);
@@ -233,6 +251,7 @@ router.post('/api/dms', authRequired, (req, res) => {
     )
     .get(req.user.id, target.id);
   if (existing) {
+    ensureDmRequest(existing, req.user.id, target.id);
     res.json(channelPublic(existing));
     return;
   }
@@ -246,9 +265,54 @@ router.post('/api/dms', authRequired, (req, res) => {
     db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, target.id, now);
   });
   create();
+  ensureDmRequest(db.prepare('SELECT * FROM channels WHERE id = ?').get(id), req.user.id, target.id);
   const channel = channelPublic(db.prepare('SELECT * FROM channels WHERE id = ?').get(id));
   broadcastUsers([req.user.id, target.id], { type: 'DM_CHANNEL_CREATE', data: channel });
   res.status(201).json(channel);
+});
+
+router.get('/api/message-requests', authRequired, (req, res) => {
+  const rows = db
+    .prepare("SELECT * FROM dm_requests WHERE (to_user_id = ? OR from_user_id = ?) AND status = 'pending' ORDER BY created_at DESC")
+    .all(req.user.id, req.user.id);
+  const incoming = [];
+  const outgoing = [];
+  for (const row of rows) {
+    const channel = getChannelRow(row.channel_id);
+    if (!channel) continue;
+    const item = {
+      id: row.id,
+      channelId: row.channel_id,
+      from: userWithLivePresence(getUserRow(row.from_user_id)),
+      to: userWithLivePresence(getUserRow(row.to_user_id)),
+      status: row.status,
+      createdAt: row.created_at,
+      channel: channelPublic(channel),
+    };
+    if (row.to_user_id === req.user.id) incoming.push(item);
+    else outgoing.push(item);
+  }
+  res.json({ incoming, outgoing });
+});
+
+router.post('/api/message-requests/:id/accept', authRequired, (req, res) => {
+  const row = db.prepare('SELECT * FROM dm_requests WHERE id = ?').get(req.params.id);
+  if (!row) throw httpError(404, 'Unknown Message Request');
+  if (row.to_user_id !== req.user.id) throw httpError(403, 'Cannot accept this request');
+  if (row.status !== 'pending') throw httpError(409, 'Message request is not pending');
+  db.prepare("UPDATE dm_requests SET status = 'accepted' WHERE id = ?").run(row.id);
+  const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(row.channel_id);
+  const payload = channelPublic(channel);
+  sendToUser(req.user.id, { type: 'DM_CHANNEL_CREATE', data: payload });
+  res.json(payload);
+});
+
+router.post('/api/message-requests/:id/ignore', authRequired, (req, res) => {
+  const row = db.prepare('SELECT * FROM dm_requests WHERE id = ?').get(req.params.id);
+  if (!row) throw httpError(404, 'Unknown Message Request');
+  if (row.to_user_id !== req.user.id) throw httpError(403, 'Cannot ignore this request');
+  if (row.status === 'pending') db.prepare("UPDATE dm_requests SET status = 'ignored' WHERE id = ?").run(row.id);
+  res.status(204).end();
 });
 
 router.post('/api/group-dms', authRequired, (req, res) => {
@@ -265,12 +329,14 @@ router.post('/api/group-dms', authRequired, (req, res) => {
   }
   let name = '';
   if (body.name !== undefined) name = cleanText(body.name, { min: 0, max: 100, field: 'name' });
+  const icon = validDmIcon(body.icon);
   const id = snowflake();
   const now = Date.now();
   const create = db.transaction(() => {
     db.prepare(
       'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 3, 0, NULL, 0, NULL, ?, NULL, ?)'
     ).run(id, name, req.user.id, now);
+    if (icon) db.prepare('UPDATE channels SET icon = ? WHERE id = ?').run(icon, id);
     for (const uid of ids) {
       db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, uid, now);
     }

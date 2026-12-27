@@ -35,6 +35,7 @@ IDs are decimal snowflakes encoded as **strings**. Timestamps are epoch **millis
   "id": "222",
   "guildId": "111",            // null for DM / GROUP_DM
   "name": "general",
+  "icon": null,               // GROUP_DM icon URL (/uploads/<file>) or null
   "type": 0,
   "position": 0,
   "parentId": null,            // category channel id, or null
@@ -232,6 +233,14 @@ Rules: cannot friend yourself; duplicate pending request → accept existing/409
 | DELETE | `/api/channels/:id` | — | `204` (group owner/leave DM) |
 
 DM channels support the messages, reactions, pins, read-state, typing and upload endpoints. Access: only recipients (else 403/404). Broadcasting uses per-user fan-out instead of guild broadcast.
+
+### DM / group-DM voice calls
+`VOICE_JOIN {guildId:null, channelId}` now accepts **1:1 DM (type 1) and GROUP_DM (type 3) channels** for channel participants only (`isDmMember`; blocked pending message requests are rejected). No guild permissions apply; `guildId` is ignored/null for these channels. Server behavior is identical to guild voice: `VOICE_STATE_LIST` to the joiner, `VOICE_STATE_UPDATE` broadcast **only to channel participants** (with `guildId:null`), `VOICE_SIGNAL` relayed only between users in the same DM channel, `VOICE_LEAVE`/disconnect clears state and broadcasts `channelId:null`. `READY.voiceStates` includes DM voice states visible to the user. `POST /api/channels/:id/read` etc unaffected. WS message flood hygiene: >400 client messages / 10s per socket → `ERROR {code:4029}` and dropped.
+
+### Group DM icon & message requests
+- **Group DM icon**: `PATCH /api/channels/:id {name?, icon?}` for type 3 — owner only (`403 Only the group owner...` for other participants, `400 DM channels cannot be edited` for type 1). `icon` must be an uploaded image URL matching `/uploads/<file>.(png|jpg|jpeg|gif|webp)` (upload first via `POST /api/uploads`) or `null` to clear; anything else → `400`. `POST /api/group-dms` also accepts `icon`. `Channel.icon` is returned everywhere (`/api/dms`, `READY.dms`, `DM_CHANNEL_CREATE`, `CHANNEL_UPDATE`); updates broadcast `CHANNEL_UPDATE` to participants.
+- **Message requests**: every non-friend 1:1 DM creates a `dm_requests` row (`pending`, from creator → recipient). Endpoints: `GET /api/message-requests` → `{incoming:[{id,channelId,from,to,status,createdAt,channel}], outgoing:[...]}`; `POST /api/message-requests/:id/accept` (recipient) → `200 Channel` (status accepted, emits `DM_CHANNEL_CREATE` to recipient); `POST /api/message-requests/:id/ignore` (recipient) → `204` (status ignored); sender/other → `403`. A recipient replying (or accepting) auto-accepts.
+  **Enforcement flag**: set env `MESSAGE_REQUESTS_ENFORCE=1` to hide pending/ignored request channels from the recipient (`/api/dms`, `READY.dms`, `GET/POST /api/channels/:id/messages`, search → `403 Missing Access` / omitted) while senders still see their own DM and messages. Default is **off** (tracking + endpoints active, messages readable) to remain backward-compatible with existing DM clients/tests.
 
 ### Guild members
 | Method | Path | Body | Response / perm |
@@ -507,7 +516,7 @@ Fan-out rules (security — phase 2):
 | `PING` | — | `PONG` |
 | `TYPING_START` | `{channelId}` | Broadcast typing (needs SEND_MESSAGES on channel). |
 | `PRESENCE_UPDATE` | `{status?,customStatus?}` | Updates presence/custom status; broadcasts `PRESENCE_UPDATE`. |
-| `VOICE_JOIN` | `{guildId,channelId}` | Validates VOICE channel (type 2/13) + CONNECT; leaves previous; adds state; sends `VOICE_STATE_LIST` to joiner; broadcasts `VOICE_STATE_UPDATE` to guild members. |
+| `VOICE_JOIN` | `{guildId,channelId}` | Validates VOICE channel (guild types 2/13 with CONNECT, or DM/GROUP_DM type 1/3 for participants); leaves previous; adds state; sends `VOICE_STATE_LIST` to joiner; broadcasts `VOICE_STATE_UPDATE` to guild members / DM participants. |
 | `VOICE_LEAVE` | `{}` | Clears voice state; broadcasts `VOICE_STATE_UPDATE` with `channelId:null`. |
 | `VOICE_STATE_UPDATE` | `{selfMute?,selfDeaf?,video?,streaming?}` | Updates own voice state flags; broadcasts `VOICE_STATE_UPDATE` to guild members. |
 | `VOICE_SIGNAL` | `{toUserId,data}` | Relays `{type:"VOICE_SIGNAL",data:{fromUserId,data}}` to `toUserId` (must be in the same voice channel, else dropped/ERROR). |

@@ -7,6 +7,7 @@ import {
   getChannelRow,
   isMember,
   isDmMember,
+  dmRequestBlocks,
 } from './db.js';
 import { verifyToken } from './auth.js';
 import { publicUser, customStatusPublic } from './util.js';
@@ -207,9 +208,13 @@ function visibleVoiceStates(userId) {
   const guilds = new Set(userGuildIds(userId));
   const out = [];
   for (const st of voiceStates.values()) {
-    if (!st.guildId || !guilds.has(st.guildId)) continue;
     const ch = getChannelRow(st.channelId);
     if (!ch) continue;
+    if (st.guildId) {
+      if (!guilds.has(st.guildId)) continue;
+    } else if (!isDmMember(ch.id, userId) || dmRequestBlocks(ch.id, userId)) {
+      continue;
+    }
     const viewers = channelViewers(ch);
     if (viewers.has(userId)) out.push(publicVoiceState(st));
   }
@@ -374,6 +379,13 @@ export function initHub(server) {
           return;
         }
       }
+      const nowMs = Date.now();
+      if (!client.msgWindow || client.msgWindow.resetAt <= nowMs) client.msgWindow = { count: 0, resetAt: nowMs + 10000 };
+      client.msgWindow.count += 1;
+      if (client.msgWindow.count > 400) {
+        try { ws.send(JSON.stringify({ type: 'ERROR', data: { code: 4029, message: 'Rate limited' } })); } catch { /* ignore */ }
+        return;
+      }
       let msg;
       try {
         msg = JSON.parse(raw.toString());
@@ -453,11 +465,13 @@ export function initHub(server) {
         const channelId = String(data.channelId || '');
         const guildId = data.guildId ? String(data.guildId) : null;
         const channel = getChannelRow(channelId);
-        if (!channel || ![2, 13].includes(channel.type)) {
+        const guildVoice = !!channel && !!channel.guild_id && [2, 13].includes(channel.type);
+        const dmVoice = !!channel && !channel.guild_id && [1, 3].includes(channel.type);
+        if (!guildVoice && !dmVoice) {
           sendErr('Unknown voice channel');
           return;
         }
-        if (channel.guild_id) {
+        if (guildVoice) {
           if (guildId && channel.guild_id !== guildId) {
             sendErr('Channel does not belong to guild');
             return;
@@ -466,7 +480,7 @@ export function initHub(server) {
             sendErr('Missing Access');
             return;
           }
-        } else if (!isDmMember(channel.id, user.id)) {
+        } else if (!isDmMember(channel.id, user.id) || dmRequestBlocks(channel.id, user.id)) {
           sendErr('Missing Access');
           return;
         }

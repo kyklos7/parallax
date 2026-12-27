@@ -132,9 +132,26 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
     if (!isDmMember(channel.id, req.user.id)) throw httpError(403, 'Missing Access');
     if (channel.type === 1) throw httpError(400, 'DM channels cannot be edited');
     if (channel.owner_id !== req.user.id) throw httpError(403, 'Only the group owner can edit this channel');
+    const sets = [];
+    const args = [];
     if (Object.prototype.hasOwnProperty.call(body, 'name')) {
       const name = cleanText(body.name, { min: 0, max: 100, field: 'name' });
-      db.prepare('UPDATE channels SET name = ? WHERE id = ?').run(name, channel.id);
+      sets.push('name = ?');
+      args.push(name);
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'icon')) {
+      let icon = null;
+      if (body.icon !== null && body.icon !== '' && body.icon !== undefined) {
+        icon = String(body.icon).trim();
+        if (!/^\/uploads\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$/i.test(icon)) {
+          throw httpError(400, 'icon must be an uploaded image URL');
+        }
+      }
+      sets.push('icon = ?');
+      args.push(icon);
+    }
+    if (sets.length) {
+      db.prepare(`UPDATE channels SET ${sets.join(', ')} WHERE id = ?`).run(...args, channel.id);
       const payload = channelPublic(getChannelRow(channel.id));
       broadcastUsersOrChannel(channel, { type: 'CHANNEL_UPDATE', data: payload });
       res.json(payload);

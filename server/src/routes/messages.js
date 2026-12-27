@@ -180,6 +180,11 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
     for (const aid of attachmentIds) upd.run(id, channel.id, aid);
   });
   insert();
+  if (!channel.guild_id) {
+    db.prepare(
+      "UPDATE dm_requests SET status = 'accepted' WHERE channel_id = ? AND to_user_id = ? AND status IN ('pending', 'ignored')"
+    ).run(channel.id, req.user.id);
+  }
   const row = getMessageRow(id);
   attachAlertsToMessage(automodAlertIds, id);
   processMentions(row, channel);

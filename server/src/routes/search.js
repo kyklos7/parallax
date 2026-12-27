@@ -1,5 +1,5 @@
 import express from 'express';
-import { db, getChannelRow, getMessageRow, isMember } from '../db.js';
+import { db, getChannelRow, getMessageRow, isMember, dmRequestBlocks } from '../db.js';
 import { authRequired } from '../auth.js';
 import { httpError } from '../util.js';
 import { messagePublic, visibleChannelsForUser } from '../serialize.js';
@@ -200,7 +200,7 @@ router.get('/api/users/@me/search', authRequired, (req, res) => {
   const scope = typeof req.query.scope === 'string' ? req.query.scope : 'all';
   const ids = new Set();
   if (scope !== 'guilds') {
-    for (const r of db.prepare('SELECT channel_id FROM dm_members WHERE user_id = ?').all(req.user.id)) ids.add(r.channel_id);
+    for (const r of db.prepare('SELECT channel_id FROM dm_members WHERE user_id = ?').all(req.user.id)) { if (!dmRequestBlocks(r.channel_id, req.user.id)) ids.add(r.channel_id); }
   }
   if (scope !== 'dm') {
     const guilds = db.prepare('SELECT guild_id FROM guild_members WHERE user_id = ?').all(req.user.id);

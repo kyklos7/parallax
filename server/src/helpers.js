@@ -5,6 +5,7 @@ import {
   getMessageRow,
   isMember,
   isDmMember,
+  dmRequestBlocks,
 } from './db.js';
 import { httpError } from './util.js';
 import { canChannel, channelPermissions, PERMS } from './perms.js';
@@ -28,7 +29,7 @@ export function requireChannelAccess(channelId, userId) {
   if (channel.guild_id) {
     if (!isMember(channel.guild_id, userId)) throw httpError(403, 'Missing Access');
     if (!canChannel(channel, userId, PERMS.VIEW_CHANNEL)) throw httpError(403, 'Missing Access');
-  } else if (!isDmMember(channel.id, userId)) {
+  } else if (!isDmMember(channel.id, userId) || dmRequestBlocks(channel.id, userId)) {
     throw httpError(403, 'Missing Access');
   }
   return channel;

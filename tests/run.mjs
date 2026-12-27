@@ -12,6 +12,7 @@ import path from 'node:path';
 import { loadChromium } from './lib/playwright.mjs';
 import { Harness } from './lib/harness.mjs';
 import { ARTIFACTS_DIR, TESTS_DIR, createWorld, resolveEndpoints } from './lib/world.mjs';
+import { api } from './lib/helpers.mjs';
 import { detectDns, hostResolverArgs } from './lib/net.mjs';
 import authSuite from './suites/01-auth.mjs';
 import guildInviteSuite from './suites/02-guild-invite.mjs';
@@ -29,6 +30,7 @@ import authQrPasskeysResetSuite from './suites/13-auth-qr-passkeys-reset.mjs';
 import messagingP3Suite from './suites/14-messaging-p3.mjs';
 import serverExtrasSuite from './suites/15-server-extras.mjs';
 import eventsRecurrenceSuite from './suites/16-events-recurrence.mjs';
+import mobileSuite from './suites/17-mobile.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -47,6 +49,7 @@ const SUITES = [
   ['14-messaging-p3', messagingP3Suite],
   ['15-server-extras', serverExtrasSuite],
   ['16-events-recurrence', eventsRecurrenceSuite],
+  ['17-mobile', mobileSuite],
 ];
 
 const startedAt = Date.now();
@@ -62,6 +65,20 @@ console.log(
 console.log(`viewport 1440x900 · artifacts=${ARTIFACTS_DIR}`);
 
 const chromium = loadChromium();
+
+// Shared-IP auth bucket can be saturated by other lanes/tests on this host;
+// wait for Retry-After before starting so the suite is not polluted by them.
+for (let attempt = 0; attempt < 4; attempt++) {
+  const probe = await api(world, '/api/auth/login', {
+    method: 'POST',
+    body: { login: `qa_preflight_${world.tag}`, password: 'not-a-real-password' },
+  });
+  if (probe.status !== 429) break;
+  const wait = Number(probe.headers?.['retry-after'] || 5);
+  console.log(`auth bucket saturated; waiting ${wait + 1}s (Retry-After)`);
+  await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+}
+
 const browser = await chromium.launch({
   headless: process.env.QA_HEADED !== '1',
   args: hostResolverArgs(dnsInfo),

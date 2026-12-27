@@ -209,23 +209,6 @@ export default async function uiPhase2Suite({ world, browser, t }) {
       return `attachment message shows ${imgCount} img`;
     });
 
-    await t.check('[I18] mobile layout availability', async () => {
-      // Current frontend only shrinks/hides columns at narrow widths; no mobile
-      // drawer/bottom-sheet components exist yet.
-      const hasMobile = await page.evaluate(() => {
-        const src = [...document.scripts].map((s) => s.src).join(' ');
-        return /mobile|drawer/i.test(src) && !!document.querySelector('.mobile-nav');
-      });
-      if (!hasMobile) {
-        return {
-          skip: true,
-          detail:
-            'mobile layout not shipped yet — pending: drawer, bottom tabs, full-screen chat at 390x844',
-        };
-      }
-      return 'mobile components detected';
-    });
-
     await t.check('[K2] no page errors during phase-2 UI smoke', async () => {
       const list = [...errors.page, ...errors.console];
       eq(list.length, 0, `page errors: ${list.slice(0, 3).join(' | ')}`);

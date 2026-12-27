@@ -88,9 +88,8 @@ Node lookup table (`tests/lib/net.mjs`).
    non-participant error, VOICE_LEAVE and disconnect cleanup. Tags: F1, F2, K2.
 10. **10-ui-phase2** — Ctrl+K quick switcher navigate/Esc, settings modal +
     theme Onyx/Dark persistence, channel/message/member context menus +
-    profile popout, markdown/embed XSS inert, uploaded image in message,
-    mobile-layout availability (skipped: not shipped). Tags: I10, I13, I1,
-    I11, K2, E5, E26, A11, I18.
+    profile popout, markdown/embed XSS inert, uploaded image in message.
+    Tags: I10, I13, I1, I11, K2, E5, E26, A11.
 11. **11-quirks** — plain English re-checks of earlier flags: typing
     indicator immediately after sending and self-presence on fresh loads (2
     runs). The typing check now passes after the frontend fix. Tags: E23, A14,
@@ -101,10 +100,12 @@ Node lookup table (`tests/lib/net.mjs`).
     401 + WS rejected), log out all other sessions. Tags: A3, A6, A9.
 13. **13-auth-qr-passkeys-reset** — QR login create/pending/approve/consume
     (single-use, TTL), deny path, passkey registration/login options +
-    bogus attestation/assertion rejection, password reset
-    request/confirm/reuse (old 401/new 200), email verify request/confirm
-    single-use, rate limit 429 + Retry-After using a fresh X-Forwarded-For
-    bucket without poisoning the main IP. Tags: A2, A4, A5, A7, A8, K2.
+    bogus attestation/assertion rejection, password reset request
+    enumeration-safety (uniform `{ok:true}`, no token leak) + password change
+    (wrong current 401, old session revoked, old/new login), email verify
+    request/confirm single-use, rate limit 429 + Retry-After (auth:reset IP
+    bucket, main auth:login bucket unaffected), per-account login failure
+    lockout (10→429). Tags: A2, A3, A4, A5, A7, A8, K2.
 14. **14-messaging-p3** — slash command registry, message forward, bookmarks,
     polls (multiselect vote/replace/retract/close + WS POLL_UPDATE,
     single-select rejection, validation), FTS guild/channel search (sort,
@@ -120,6 +121,11 @@ Node lookup table (`tests/lib/net.mjs`).
     occurrences (count semantics, idempotent reads), RSVP copy/propagation/
     removal to occurrences, cancel root cancels future occurrences, delete
     root + permission checks. Tags: C20.
+17. **17-mobile** — 390×844 mobile shell: `.app.is-mobile`, mobile topbar,
+    full-width chat (desktop header hidden, no horizontal overflow), bottom
+    tabs (messages/notifications/friends/you) switching + active state, slide-
+    over drawer open → channel navigate → close, member slide-in sheet.
+    Tags: I18, K5, K2.
 
 ## Artifacts
 

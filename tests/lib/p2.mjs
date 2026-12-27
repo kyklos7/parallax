@@ -117,10 +117,16 @@ export async function registerUser(world, prefix, label) {
   const email = `${prefix}_${world.tag}_${userCounter}@example.com`.toLowerCase();
   const displayName = `QA ${label} ${world.tag}`;
   const password = 'qa-password-123';
-  const res = await api(world, '/api/auth/register', {
-    method: 'POST',
-    body: { username, email, displayName, password },
-  });
+  let res = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await api(world, '/api/auth/register', {
+      method: 'POST',
+      body: { username, email, displayName, password },
+    });
+    if (res.status !== 429) break;
+    const wait = Number(res.headers?.['retry-after'] || 5);
+    await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+  }
   assert(res.status === 201, `register ${prefix}: expected 201, got ${res.status}: ${res.text.slice(0, 160)}`);
   return {
     prefix,

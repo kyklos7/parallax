@@ -136,20 +136,21 @@ export default async function securitySuite({ world, browser: _browser, t }) {
         body: { name: `qa-nope-${world.tag}` },
       });
       eq(denied.status, 403, 'create role without MANAGE_ROLES');
-      const created = await api(world, `/api/guilds/${guild.id}/roles`, {
-        method: 'POST',
-        token: owner.token,
-        body: { name: `qa-mod-${world.tag}`, permissions: String(MOD_PERMS), position: 5 },
-      });
-      eq(created.status, 201, 'create mod role');
-      modRole = created.data;
       const createdTarget = await api(world, `/api/guilds/${guild.id}/roles`, {
         method: 'POST',
         token: owner.token,
-        body: { name: `qa-target-${world.tag}`, permissions: '0', position: 1 },
+        body: { name: `qa-target-${world.tag}`, permissions: '0' },
       });
       eq(createdTarget.status, 201, 'create target role');
       targetRole = createdTarget.data;
+      const created = await api(world, `/api/guilds/${guild.id}/roles`, {
+        method: 'POST',
+        token: owner.token,
+        body: { name: `qa-mod-${world.tag}`, permissions: String(MOD_PERMS) },
+      });
+      eq(created.status, 201, 'create mod role');
+      modRole = created.data;
+      assert(targetRole.position < modRole.position, `role positions target=${targetRole.position} mod=${modRole.position}`);
       const assign = await api(
         world,
         `/api/guilds/${guild.id}/members/${master.user.id}/roles/${modRole.id}`,
@@ -175,7 +176,7 @@ export default async function securitySuite({ world, browser: _browser, t }) {
       const helper = await api(world, `/api/guilds/${guild.id}/roles`, {
         method: 'POST',
         token: master.token,
-        body: { name: `qa-helper-${world.tag}`, position: 2 },
+        body: { name: `qa-helper-${world.tag}` },
       });
       eq(helper.status, 201, 'mod creates lower role');
       return `denied 403; mod edited target role, blocked above own rank`;

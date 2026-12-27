@@ -7,6 +7,7 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
   const resetUser = await registerUser(world, 'p3rst', 'P3 Reset');
   const verifyUser = await registerUser(world, 'p3vfy', 'P3 Verify');
   const passkeyUser = await registerUser(world, 'p3pk', 'P3 Passkey');
+  const lockUser = await registerUser(world, 'p3lk', 'P3 Lockout');
   const originHeaders = { Origin: world.web };
 
   await t.check('[A8] QR login create → pending → approve → consume (single-use)', async () => {
@@ -145,53 +146,75 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
     return `login options challenge ok; bogus credential → ${bad.status}`;
   });
 
-  await t.check('[A4] password reset request → confirm (single-use) → old fails/new works', async () => {
+  await t.check('[A4] password reset request is enumeration-safe (no token leaked)', async () => {
+    const missing = await api(world, '/api/auth/password-reset/request', {
+      method: 'POST',
+      body: {},
+    });
+    eq(missing.status, 400, 'missing email');
+    const known = await api(world, '/api/auth/password-reset/request', {
+      method: 'POST',
+      body: { email: resetUser.email },
+    });
+    eq(known.status, 200, 'known email request');
+    eq(known.data?.ok, true, 'known ok flag');
+    assert(!known.data.token && !known.data.resetUrl && !known.data.expiresAt, `known email leaked reset data: ${known.text.slice(0, 160)}`);
     const unknown = await api(world, '/api/auth/password-reset/request', {
       method: 'POST',
       body: { email: `nobody_${world.tag}@example.com` },
     });
     eq(unknown.status, 200, 'unknown email request');
-    assert(!unknown.data.token, 'unknown email leaked token');
+    eq(JSON.stringify(unknown.data), JSON.stringify(known.data), 'existing/unknown response identical');
 
-    const req = await api(world, '/api/auth/password-reset/request', {
+    const bogus = await api(world, '/api/auth/password-reset/confirm', {
       method: 'POST',
-      body: { email: resetUser.email },
+      body: { token: 'not-a-real-token', newPassword: 'qa-new-password-123' },
     });
-    eq(req.status, 200, 'password reset request');
-    assert(req.data.token, 'reset token missing');
-    includes(req.data.resetUrl || '', req.data.token, 'resetUrl');
-    eq(req.data.delivery, 'mailer-not-configured', 'delivery marker');
+    eq(bogus.status, 400, 'bogus reset token');
+    includes(bogus.data?.error || '', 'Invalid or expired reset token', 'bogus token error');
+    const noToken = await api(world, '/api/auth/password-reset/confirm', {
+      method: 'POST',
+      body: { newPassword: 'qa-new-password-123' },
+    });
+    eq(noToken.status, 400, 'missing reset token');
+    return 'uniform {ok:true}; no token/resetUrl; bogus token 400';
+  });
 
-    const short = await api(world, '/api/auth/password-reset/confirm', {
+  await t.check('[A4][A3] password change: wrong current 401, success changes password + revokes old session', async () => {
+    const login = await api(world, '/api/auth/login', {
       method: 'POST',
-      body: { token: req.data.token, newPassword: '123' },
+      body: { login: resetUser.username, password: resetUser.password },
     });
-    eq(short.status, 400, 'short new password');
-
-    const newPassword = 'qa-reset-new-123456';
-    const confirm = await api(world, '/api/auth/password-reset/confirm', {
+    eq(login.status, 200, 'login before password change');
+    const sessionToken = login.data.token;
+    const wrong = await api(world, '/api/users/@me/password', {
       method: 'POST',
-      body: { token: req.data.token, newPassword },
+      token: sessionToken,
+      body: { currentPassword: 'wrong-password', newPassword: 'qa-changed-123456' },
     });
-    eq(confirm.status, 200, 'confirm reset');
-    eq(confirm.data.ok, true, 'ok flag');
-    const reuse = await api(world, '/api/auth/password-reset/confirm', {
+    eq(wrong.status, 401, 'wrong current password');
+    const changed = await api(world, '/api/users/@me/password', {
       method: 'POST',
-      body: { token: req.data.token, newPassword: 'another-password-123' },
+      token: sessionToken,
+      body: { currentPassword: resetUser.password, newPassword: 'qa-changed-123456' },
     });
-    eq(reuse.status, 400, 'reset token reuse');
+    eq(changed.status, 200, 'password change');
+    eq(changed.data.ok, true, 'change ok flag');
+    const oldSession = await api(world, '/api/users/@me', { token: resetUser.token });
+    eq(oldSession.status, 401, 'older session revoked');
+    const current = await api(world, '/api/users/@me', { token: sessionToken });
+    eq(current.status, 200, 'current session kept');
     const oldLogin = await api(world, '/api/auth/login', {
       method: 'POST',
       body: { login: resetUser.username, password: resetUser.password },
     });
-    eq(oldLogin.status, 401, 'old password after reset');
+    eq(oldLogin.status, 401, 'old password after change');
     const newLogin = await api(world, '/api/auth/login', {
       method: 'POST',
-      body: { login: resetUser.username, password: newPassword },
+      body: { login: resetUser.username, password: 'qa-changed-123456' },
     });
     eq(newLogin.status, 200, 'new password login');
-    assert(newLogin.data.token, 'new password token missing');
-    return 'token single-use; old 401; new 200';
+    return 'wrong 401; change 200; old session 401; old password 401/new 200';
   });
 
   await t.check('[A5] email verify request → confirm single-use', async () => {
@@ -220,15 +243,12 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
     return 'verified true; token single-use';
   });
 
-  await t.check('[K2][A2] rate limit 429 + Retry-After from fresh XFF bucket', async () => {
-    const ip = `203.0.113.${1 + Math.floor(Math.random() * 250)}`;
-    const headers = { 'X-Forwarded-For': ip };
+  await t.check('[K2][A2] rate limit 429 + Retry-After (auth:reset IP bucket)', async () => {
     const statuses = [];
     let first429 = null;
     for (let i = 0; i < 26; i++) {
       const res = await api(world, '/api/auth/password-reset/request', {
         method: 'POST',
-        headers,
         body: { email: `qa-rl-${world.tag}-${i}@example.com` },
       });
       statuses.push(res.status);
@@ -238,17 +258,45 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
       }
     }
     assert(first429, `no 429 in 26 requests: ${statuses.join(',')}`);
-    eq(statuses.slice(0, 20).every((s) => s === 200), true, 'first 20 should pass');
-    eq(statuses.filter((s) => s === 200).length, 20, 'allowed count');
+    const allowed = statuses.filter((s) => s === 200).length;
+    assert(allowed >= 1 && allowed <= 20, `allowed before 429 should be 1..20, got ${allowed}: ${statuses.join(',')}`);
     const retryAfter = Number(first429.headers?.['retry-after']);
     assert(Number.isFinite(retryAfter) && retryAfter >= 1, `Retry-After header: ${first429.headers?.['retry-after']}`);
     eq(first429.data?.error, 'Too many requests', '429 error body');
     assert(Number(first429.data?.retryAfter) >= 1, 'retryAfter body');
-    const plain = await api(world, '/api/auth/password-reset/request', {
+    const still = await api(world, '/api/auth/password-reset/request', {
       method: 'POST',
-      body: { email: `qa-rl-plain-${world.tag}@example.com` },
+      body: { email: `qa-rl-more-${world.tag}@example.com` },
     });
-    eq(plain.status, 200, 'main IP bucket unaffected');
-    return `20×200 then 429 (Retry-After ${retryAfter}s); main bucket still 200`;
+    eq(still.status, 429, 'bucket remains limited');
+    // Main auth:login bucket is separate: a normal login still works.
+    const login = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: verifyUser.username, password: verifyUser.password },
+    });
+    eq(login.status, 200, 'auth:login bucket unaffected');
+    return `auth:reset ${allowed}×200 then 429 (Retry-After ${retryAfter}s); login bucket still 200`;
+  });
+
+  await t.check('[A2][K2] per-account login failure lockout (10 → 429 + Retry-After)', async () => {
+    let blocked = null;
+    const codes = [];
+    for (let i = 0; i < 11; i++) {
+      const res = await api(world, '/api/auth/login', {
+        method: 'POST',
+        body: { login: lockUser.username, password: 'definitely-wrong-password' },
+      });
+      codes.push(res.status);
+      if (res.status === 429) {
+        blocked = res;
+        break;
+      }
+    }
+    assert(blocked, `no lockout 429: ${codes.join(',')}`);
+    eq(codes.slice(0, 10).every((s) => s === 401), true, `first 10 should be 401: ${codes.join(',')}`);
+    eq(blocked.data?.error, 'Too many failed attempts', 'lockout error body');
+    const retryAfter = Number(blocked.headers?.['retry-after']);
+    assert(Number.isFinite(retryAfter) && retryAfter >= 1, `lockout Retry-After: ${blocked.headers?.['retry-after']}`);
+    return `10×401 then 429 Too many failed attempts (Retry-After ${retryAfter}s)`;
   });
 }

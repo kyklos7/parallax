@@ -791,6 +791,7 @@ function Chat({
     setReplyTarget(null);
     setReactionPicker(null);
     setReactionFor(null);
+    lastTypingRef.current = 0;
   }, [channel.id]);
 
   // Dismiss the quick reaction bar on the next outside click.
@@ -879,6 +880,9 @@ function Chat({
     setDraft('');
     setEmojiQuery(null);
     setEmojiResults([]);
+    // Sending ends the current typing burst: the next keystroke should emit
+    // TYPING_START again immediately instead of waiting out the throttle.
+    lastTypingRef.current = 0;
     atBottomRef.current = true;
     requestAnimationFrame(() => {
       if (taRef.current) taRef.current.style.height = 'auto';

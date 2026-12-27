@@ -1,0 +1,604 @@
+import express from 'express';
+import {
+  db,
+  getGuildRow,
+  getChannelRow,
+  getUserRow,
+  getChannels,
+  getRoles,
+  getRoleRow,
+  getMemberRoleIds,
+  isMember,
+  guildMemberIds,
+  writeAudit,
+} from '../db.js';
+import { authRequired } from '../auth.js';
+import { cleanText, clampInt, httpError, inviteCode, normalizeColor, snowflake } from '../util.js';
+import {
+  auditPublic,
+  guildDetail,
+  guildSummary,
+  invitePublic,
+  memberPublicById,
+  rolePublic,
+  userGuilds,
+  userWithLivePresence,
+} from '../serialize.js';
+import { broadcastGuild, sendToUser } from '../hub.js';
+import { requireGuildMember } from '../helpers.js';
+import {
+  PERMS,
+  DEFAULT_EVERYONE_PERMS,
+  canGuild,
+  guildBasePermissions,
+  highestRolePosition,
+  requireGuildPerm,
+  toBigIntPerm,
+} from '../perms.js';
+
+const router = express.Router();
+
+function uniqueViolation(err) {
+  return err && typeof err.code === 'string' && err.code.startsWith('SQLITE_CONSTRAINT');
+}
+
+function guildUpdateEmit(guildId) {
+  for (const uid of guildMemberIds(guildId)) {
+    sendToUser(uid, { type: 'GUILD_UPDATE', data: guildDetail(guildId, uid) });
+  }
+}
+
+function emitMemberUpdate(guildId, userId) {
+  const member = memberPublicById(guildId, userId);
+  if (member) broadcastGuild(guildId, { type: 'GUILD_MEMBER_UPDATE', data: { guildId, member } });
+  return member;
+}
+
+// ---------------------------------------------------------------------------
+// Guilds
+// ---------------------------------------------------------------------------
+
+router.get('/api/guilds', authRequired, (req, res) => {
+  res.json(userGuilds(req.user.id));
+});
+
+router.post('/api/guilds', authRequired, (req, res) => {
+  const body = req.body || {};
+  const name = cleanText(body.name, { min: 2, max: 100, field: 'name' });
+  const icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim().slice(0, 512) : null;
+  const id = snowflake();
+  const now = Date.now();
+  const create = db.transaction(() => {
+    db.prepare('INSERT INTO guilds (id, name, icon, description, owner_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      id,
+      name,
+      icon,
+      '',
+      req.user.id,
+      now
+    );
+    db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+      id,
+      req.user.id,
+      now
+    );
+    db.prepare(
+      `INSERT INTO roles (id, guild_id, name, permissions, color, hoist, mentionable, position, managed, created_at)
+       VALUES (?, ?, '@everyone', ?, 0, 0, 0, 0, 0, ?)`
+    ).run(id, id, DEFAULT_EVERYONE_PERMS.toString(), now);
+    db.prepare(
+      'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, ?, ?, 0, 0, ?, 0, NULL, NULL, NULL, ?)'
+    ).run(snowflake(), id, 'general', '', now);
+  });
+  create();
+  const detail = guildDetail(id, req.user.id);
+  sendToUser(req.user.id, { type: 'GUILD_CREATE', data: detail });
+  res.status(201).json(detail);
+});
+
+router.get('/api/guilds/:id', authRequired, (req, res) => {
+  requireGuildMember(req.params.id, req.user.id);
+  res.json(guildDetail(req.params.id, req.user.id));
+});
+
+router.patch('/api/guilds/:id', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
+  const body = req.body || {};
+  const sets = [];
+  const args = [];
+  const changes = {};
+  if (Object.prototype.hasOwnProperty.call(body, 'name')) {
+    const name = cleanText(body.name, { min: 2, max: 100, field: 'name' });
+    sets.push('name = ?');
+    args.push(name);
+    changes.name = { before: guild.name, after: name };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'description')) {
+    const desc = typeof body.description === 'string' ? body.description.trim().slice(0, 1024) : '';
+    sets.push('description = ?');
+    args.push(desc);
+    changes.description = { before: guild.description || '', after: desc };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'icon')) {
+    const icon = body.icon === null ? null : typeof body.icon === 'string' ? body.icon.trim().slice(0, 512) || null : null;
+    sets.push('icon = ?');
+    args.push(icon);
+    changes.icon = { before: guild.icon || null, after: icon };
+  }
+  if (sets.length) {
+    db.prepare(`UPDATE guilds SET ${sets.join(', ')} WHERE id = ?`).run(...args, guild.id);
+    writeAudit(guild.id, req.user.id, 'GUILD_UPDATE', guild.id, 'guild', changes, body.reason || null);
+    guildUpdateEmit(guild.id);
+  }
+  res.json(guildDetail(guild.id, req.user.id));
+});
+
+router.delete('/api/guilds/:id', authRequired, (req, res) => {
+  const guild = getGuildRow(req.params.id);
+  if (!guild) throw httpError(404, 'Unknown Guild');
+  if (guild.owner_id !== req.user.id) throw httpError(403, 'Only the server owner can delete this server');
+  const members = [...guildMemberIds(guild.id)];
+  for (const uid of members) sendToUser(uid, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  db.prepare('DELETE FROM guilds WHERE id = ?').run(guild.id);
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Members
+// ---------------------------------------------------------------------------
+
+router.get('/api/guilds/:id/members', authRequired, (req, res) => {
+  requireGuildMember(req.params.id, req.user.id);
+  const limit = clampInt(req.query.limit, 1, 1000, 100);
+  const after = typeof req.query.after === 'string' && req.query.after ? req.query.after : null;
+  let sql = `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until
+             FROM guild_members gm JOIN users u ON u.id = gm.user_id WHERE gm.guild_id = ?`;
+  const params = [req.params.id];
+  if (after) {
+    const cur = db
+      .prepare('SELECT joined_at, user_id FROM guild_members WHERE guild_id = ? AND user_id = ?')
+      .get(req.params.id, after);
+    if (cur) {
+      sql += ` AND (gm.joined_at > ? OR (gm.joined_at = ? AND gm.user_id > ?))`;
+      params.push(cur.joined_at, cur.joined_at, cur.user_id);
+    }
+  }
+  sql += ' ORDER BY gm.joined_at ASC, gm.user_id ASC LIMIT ?';
+  params.push(limit);
+  const rows = db.prepare(sql).all(...params);
+  res.json(rows.map(memberPublicByIdFromRow));
+});
+
+function memberPublicByIdFromRow(row) {
+  // reuse serializer memberPublic via dynamic import avoided: construct with memberPublicById
+  return memberPublicById(row.guild_id, row.id);
+}
+
+router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  const targetId = req.params.userId;
+  if (!isMember(guild.id, targetId)) throw httpError(404, 'Unknown Member');
+  const target = getUserRow(targetId);
+  if (!target) throw httpError(404, 'Unknown User');
+  const actor = req.user.id;
+  const body = req.body || {};
+  const isSelf = actor === targetId;
+  const actorPerms = guildBasePermissions(guild.id, actor);
+
+  if (Object.prototype.hasOwnProperty.call(body, 'nickname')) {
+    if (targetId === guild.owner_id && actor !== guild.owner_id) throw httpError(403, 'Cannot edit the server owner');
+    if (isSelf) {
+      if (!(actorPerms & PERMS.CHANGE_NICKNAME) && !(actorPerms & PERMS.MANAGE_NICKNAMES)) {
+        throw httpError(403, 'Missing Permissions');
+      }
+    } else {
+      if (!(actorPerms & PERMS.MANAGE_NICKNAMES)) throw httpError(403, 'Missing Permissions');
+    }
+    let nick = body.nickname;
+    if (nick !== null) {
+      if (typeof nick !== 'string') throw httpError(400, 'nickname must be a string or null');
+      nick = nick.trim().slice(0, 32) || null;
+    }
+    db.prepare('UPDATE guild_members SET nickname = ? WHERE guild_id = ? AND user_id = ?').run(nick, guild.id, targetId);
+    writeAudit(guild.id, actor, 'MEMBER_UPDATE', targetId, 'member', { nickname: { after: nick } });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, 'roles')) {
+    if (!Array.isArray(body.roles)) throw httpError(400, 'roles must be an array of role ids');
+    if (!(actorPerms & PERMS.MANAGE_ROLES)) throw httpError(403, 'Missing Permissions');
+    if (targetId === guild.owner_id && actor !== guild.owner_id) throw httpError(403, 'Cannot edit the server owner');
+    const roleIds = [...new Set(body.roles.map(String))];
+    const actorMax = highestRolePosition(guild.id, actor);
+    for (const rid of roleIds) {
+      if (rid === guild.id) throw httpError(400, 'Cannot assign @everyone');
+      const role = getRoleRow(rid);
+      if (!role || role.guild_id !== guild.id) throw httpError(400, 'Invalid role id');
+      if (actor !== guild.owner_id && role.position >= actorMax) throw httpError(403, 'Cannot assign a role at or above your highest role');
+    }
+    const before = getMemberRoleIds(guild.id, targetId);
+    const tx = db.transaction(() => {
+      db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+      const ins = db.prepare('INSERT OR IGNORE INTO member_roles (guild_id, user_id, role_id) VALUES (?, ?, ?)');
+      for (const rid of roleIds) ins.run(guild.id, targetId, rid);
+    });
+    tx();
+    writeAudit(guild.id, actor, 'MEMBER_ROLE_UPDATE', targetId, 'member', { roles: { before, after: roleIds } });
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, 'timeoutUntil')) {
+    if (!(actorPerms & PERMS.MODERATE_MEMBERS)) throw httpError(403, 'Missing Permissions');
+    if (targetId === guild.owner_id) throw httpError(403, 'Cannot timeout the server owner');
+    let until = body.timeoutUntil;
+    if (until !== null) {
+      const n = Number(until);
+      if (!Number.isFinite(n) || n <= Date.now()) throw httpError(400, 'timeoutUntil must be null or a future timestamp');
+      until = Math.trunc(n);
+    }
+    db.prepare('UPDATE guild_members SET timeout_until = ? WHERE guild_id = ? AND user_id = ?').run(until, guild.id, targetId);
+    writeAudit(guild.id, actor, 'MEMBER_TIMEOUT', targetId, 'member', { timeoutUntil: { after: until } });
+  }
+
+  const member = emitMemberUpdate(guild.id, targetId);
+  res.json(member);
+});
+
+function changeMemberRole(req, res, assign) {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  const targetId = req.params.userId;
+  const roleId = req.params.roleId;
+  if (!isMember(guild.id, targetId)) throw httpError(404, 'Unknown Member');
+  if (roleId === guild.id) throw httpError(400, 'Cannot modify @everyone role assignment');
+  const role = getRoleRow(roleId);
+  if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
+  if (targetId === guild.owner_id && req.user.id !== guild.owner_id) {
+    throw httpError(403, 'Cannot edit the server owner');
+  }
+  const actorMax = highestRolePosition(guild.id, req.user.id);
+  if (req.user.id !== guild.owner_id && role.position >= actorMax) {
+    throw httpError(403, 'Cannot assign a role at or above your highest role');
+  }
+  const before = getMemberRoleIds(guild.id, targetId);
+  if (assign) {
+    db.prepare('INSERT OR IGNORE INTO member_roles (guild_id, user_id, role_id) VALUES (?, ?, ?)').run(
+      guild.id,
+      targetId,
+      roleId
+    );
+  } else {
+    db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ? AND role_id = ?').run(
+      guild.id,
+      targetId,
+      roleId
+    );
+  }
+  writeAudit(guild.id, req.user.id, 'MEMBER_ROLE_UPDATE', targetId, 'member', {
+    roles: { before, after: getMemberRoleIds(guild.id, targetId) },
+  });
+  const member = emitMemberUpdate(guild.id, targetId);
+  res.json(member);
+}
+
+router.put('/api/guilds/:id/members/:userId/roles/:roleId', authRequired, (req, res) => changeMemberRole(req, res, true));
+router.delete('/api/guilds/:id/members/:userId/roles/:roleId', authRequired, (req, res) => changeMemberRole(req, res, false));
+
+router.delete('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  const targetId = req.params.userId;
+  if (!isMember(guild.id, targetId)) throw httpError(404, 'Unknown Member');
+  if (targetId === guild.owner_id) throw httpError(400, 'Cannot kick the server owner');
+  if (targetId === req.user.id) throw httpError(400, 'Use leave instead of kicking yourself');
+  requireGuildPerm(guild.id, req.user.id, PERMS.KICK_MEMBERS);
+  const reason = typeof req.query.reason === 'string' ? req.query.reason.slice(0, 512) : null;
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+  });
+  tx();
+  writeAudit(guild.id, req.user.id, 'MEMBER_KICK', targetId, 'member', {}, reason);
+  broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: targetId } });
+  sendToUser(targetId, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Bans
+// ---------------------------------------------------------------------------
+
+router.get('/api/guilds/:id/bans', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.BAN_MEMBERS);
+  const rows = db
+    .prepare(
+      `SELECT b.*, u.*, b.user_id AS banned_user_id FROM guild_bans b JOIN users u ON u.id = b.user_id
+       WHERE b.guild_id = ? ORDER BY b.created_at DESC`
+    )
+    .all(guild.id);
+  res.json(
+    rows.map((row) => ({
+      user: userWithLivePresence(row),
+      reason: row.reason || null,
+      moderatorId: row.moderator_id,
+      createdAt: row.created_at,
+    }))
+  );
+});
+
+router.put('/api/guilds/:id/bans/:userId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.BAN_MEMBERS);
+  const targetId = req.params.userId;
+  const target = getUserRow(targetId);
+  if (!target) throw httpError(404, 'Unknown User');
+  if (targetId === guild.owner_id) throw httpError(403, 'Cannot ban the server owner');
+  if (targetId === req.user.id) throw httpError(400, 'Cannot ban yourself');
+  const body = req.body || {};
+  const reason = typeof body.reason === 'string' ? body.reason.slice(0, 512) : null;
+  const now = Date.now();
+  const wasMember = isMember(guild.id, targetId);
+  const tx = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO guild_bans (guild_id, user_id, moderator_id, reason, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(guild_id, user_id) DO UPDATE SET moderator_id = excluded.moderator_id, reason = excluded.reason, created_at = excluded.created_at`
+    ).run(guild.id, targetId, req.user.id, reason, now);
+    db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+  });
+  tx();
+  writeAudit(guild.id, req.user.id, 'MEMBER_BAN_ADD', targetId, 'member', {}, reason);
+  if (wasMember) {
+    broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: targetId } });
+    sendToUser(targetId, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  }
+  broadcastGuild(guild.id, { type: 'GUILD_BAN_ADD', data: { guildId: guild.id, userId: targetId } });
+  res.status(204).end();
+});
+
+router.delete('/api/guilds/:id/bans/:userId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.BAN_MEMBERS);
+  const targetId = req.params.userId;
+  const existing = db
+    .prepare('SELECT 1 AS ok FROM guild_bans WHERE guild_id = ? AND user_id = ?')
+    .get(guild.id, targetId);
+  if (!existing) throw httpError(404, 'Unknown Ban');
+  db.prepare('DELETE FROM guild_bans WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+  writeAudit(guild.id, req.user.id, 'MEMBER_BAN_REMOVE', targetId, 'member', {});
+  broadcastGuild(guild.id, { type: 'GUILD_BAN_REMOVE', data: { guildId: guild.id, userId: targetId } });
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Roles
+// ---------------------------------------------------------------------------
+
+router.get('/api/guilds/:id/roles', authRequired, (req, res) => {
+  requireGuildMember(req.params.id, req.user.id);
+  res.json(getRoles(req.params.id).map(rolePublic));
+});
+
+router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
+  const body = req.body || {};
+  const name = cleanText(body.name, { min: 1, max: 100, field: 'name' });
+  const permissions = body.permissions !== undefined ? toBigIntPerm(body.permissions).toString() : '0';
+  const color = normalizeColor(body.color, 0);
+  const hoist = body.hoist ? 1 : 0;
+  const mentionable = body.mentionable ? 1 : 0;
+  const maxPos = db.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM roles WHERE guild_id = ?').get(guild.id).m;
+  const position =
+    body.position !== undefined && Number.isFinite(Number(body.position)) ? Math.trunc(Number(body.position)) : maxPos + 1;
+  const id = snowflake();
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO roles (id, guild_id, name, permissions, color, hoist, mentionable, position, managed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(id, guild.id, name, permissions, color, hoist, mentionable, position, now);
+  const role = rolePublic(getRoleRow(id));
+  writeAudit(guild.id, req.user.id, 'ROLE_CREATE', id, 'role', { name, permissions });
+  broadcastGuild(guild.id, { type: 'ROLE_CREATE', data: role });
+  res.status(201).json(role);
+});
+
+router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
+  const role = getRoleRow(req.params.roleId);
+  if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
+  const actorMax = highestRolePosition(guild.id, req.user.id);
+  if (req.user.id !== guild.owner_id && role.id !== guild.id && role.position >= actorMax) {
+    throw httpError(403, 'Cannot edit a role at or above your highest role');
+  }
+  const body = req.body || {};
+  const sets = [];
+  const args = [];
+  const changes = {};
+  if (Object.prototype.hasOwnProperty.call(body, 'name')) {
+    if (role.id === guild.id) throw httpError(400, 'Cannot rename @everyone');
+    const name = cleanText(body.name, { min: 1, max: 100, field: 'name' });
+    sets.push('name = ?');
+    args.push(name);
+    changes.name = { before: role.name, after: name };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'permissions')) {
+    const permissions = toBigIntPerm(body.permissions).toString();
+    sets.push('permissions = ?');
+    args.push(permissions);
+    changes.permissions = { before: role.permissions, after: permissions };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'color')) {
+    const color = normalizeColor(body.color, role.color);
+    sets.push('color = ?');
+    args.push(color);
+    changes.color = { before: role.color, after: color };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'hoist')) {
+    sets.push('hoist = ?');
+    args.push(body.hoist ? 1 : 0);
+    changes.hoist = { after: !!body.hoist };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'mentionable')) {
+    sets.push('mentionable = ?');
+    args.push(body.mentionable ? 1 : 0);
+    changes.mentionable = { after: !!body.mentionable };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'position')) {
+    const pos = Math.trunc(Number(body.position));
+    if (!Number.isFinite(pos)) throw httpError(400, 'position must be a number');
+    sets.push('position = ?');
+    args.push(pos);
+    changes.position = { before: role.position, after: pos };
+  }
+  if (sets.length) {
+    db.prepare(`UPDATE roles SET ${sets.join(', ')} WHERE id = ?`).run(...args, role.id);
+    writeAudit(guild.id, req.user.id, 'ROLE_UPDATE', role.id, 'role', changes);
+    broadcastGuild(guild.id, { type: 'ROLE_UPDATE', data: rolePublic(getRoleRow(role.id)) });
+  }
+  res.json(rolePublic(getRoleRow(role.id)));
+});
+
+router.delete('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
+  const role = getRoleRow(req.params.roleId);
+  if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
+  if (role.id === guild.id) throw httpError(400, 'Cannot delete @everyone');
+  const actorMax = highestRolePosition(guild.id, req.user.id);
+  if (req.user.id !== guild.owner_id && role.position >= actorMax) {
+    throw httpError(403, 'Cannot delete a role at or above your highest role');
+  }
+  const affected = db
+    .prepare('SELECT user_id FROM member_roles WHERE guild_id = ? AND role_id = ?')
+    .all(guild.id, role.id)
+    .map((r) => r.user_id);
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM member_roles WHERE role_id = ?').run(role.id);
+    db.prepare('DELETE FROM channel_overwrites WHERE target_id = ? AND type = ?').run(role.id, 'role');
+    db.prepare('DELETE FROM roles WHERE id = ?').run(role.id);
+  });
+  tx();
+  writeAudit(guild.id, req.user.id, 'ROLE_DELETE', role.id, 'role', { name: role.name });
+  broadcastGuild(guild.id, { type: 'ROLE_DELETE', data: { guildId: guild.id, roleId: role.id } });
+  for (const uid of affected) emitMemberUpdate(guild.id, uid);
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Invites
+// ---------------------------------------------------------------------------
+
+router.get('/api/guilds/:id/invites', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  if (!canGuild(guild.id, req.user.id, PERMS.MANAGE_GUILD) && !canGuild(guild.id, req.user.id, PERMS.CREATE_INSTANT_INVITE)) {
+    throw httpError(403, 'Missing Permissions');
+  }
+  const rows = db.prepare('SELECT * FROM invites WHERE guild_id = ? ORDER BY created_at DESC').all(guild.id);
+  res.json(rows.map(invitePublic));
+});
+
+router.post('/api/guilds/:id/invites', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  if (!canGuild(guild.id, req.user.id, PERMS.MANAGE_GUILD) && !canGuild(guild.id, req.user.id, PERMS.CREATE_INSTANT_INVITE)) {
+    throw httpError(403, 'Missing Permissions');
+  }
+  const body = req.body || {};
+  let channelId = typeof body.channelId === 'string' && body.channelId ? body.channelId : null;
+  if (channelId) {
+    const ch = getChannelRow(channelId);
+    if (!ch || ch.guild_id !== guild.id) throw httpError(400, 'Invalid channelId');
+  } else {
+    const first = getChannels(guild.id).find((c) => ![2, 4].includes(c.type)) || getChannels(guild.id)[0];
+    channelId = first ? first.id : null;
+  }
+  const now = Date.now();
+  const maxUses = Number.isFinite(Number(body.maxUses)) && Number(body.maxUses) > 0 ? Math.trunc(Number(body.maxUses)) : null;
+  const expiresAt = Number.isFinite(Number(body.expiresAt)) && Number(body.expiresAt) > now ? Math.trunc(Number(body.expiresAt)) : null;
+  const code = inviteCode();
+  db.prepare(
+    'INSERT INTO invites (code, guild_id, channel_id, inviter_id, created_at, uses, max_uses, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)'
+  ).run(code, guild.id, channelId, req.user.id, now, maxUses, expiresAt);
+  const invite = invitePublic(db.prepare('SELECT * FROM invites WHERE code = ?').get(code));
+  writeAudit(guild.id, req.user.id, 'INVITE_CREATE', code, 'invite', { channelId, maxUses, expiresAt });
+  res.status(201).json(invite);
+});
+
+router.get('/api/invites/:code', (req, res) => {
+  const invite = db.prepare('SELECT * FROM invites WHERE code = ?').get(req.params.code);
+  if (!invite) throw httpError(404, 'Unknown Invite');
+  res.json(invitePublic(invite));
+});
+
+router.post('/api/invites/:code', authRequired, (req, res) => {
+  const invite = db.prepare('SELECT * FROM invites WHERE code = ?').get(req.params.code);
+  if (!invite) throw httpError(404, 'Unknown Invite');
+  const now = Date.now();
+  if (invite.expires_at && invite.expires_at < now) throw httpError(410, 'Invite expired');
+  if (invite.max_uses && invite.uses >= invite.max_uses) throw httpError(410, 'Invite has reached its maximum uses');
+  const banned = db
+    .prepare('SELECT 1 AS ok FROM guild_bans WHERE guild_id = ? AND user_id = ?')
+    .get(invite.guild_id, req.user.id);
+  if (banned) throw httpError(403, 'You are banned from this server');
+  if (!isMember(invite.guild_id, req.user.id)) {
+    const join = db.transaction(() => {
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+        invite.guild_id,
+        req.user.id,
+        now
+      );
+      db.prepare('UPDATE invites SET uses = uses + 1 WHERE code = ?').run(invite.code);
+    });
+    join();
+    const full = guildDetail(invite.guild_id, req.user.id);
+    sendToUser(req.user.id, { type: 'GUILD_CREATE', data: full });
+    broadcastGuild(invite.guild_id, {
+      type: 'GUILD_MEMBER_ADD',
+      data: { guildId: invite.guild_id, member: memberPublicById(invite.guild_id, req.user.id) },
+    });
+  }
+  res.json(guildDetail(invite.guild_id, req.user.id));
+});
+
+router.delete('/api/invites/:code', authRequired, (req, res) => {
+  const invite = db.prepare('SELECT * FROM invites WHERE code = ?').get(req.params.code);
+  if (!invite) throw httpError(404, 'Unknown Invite');
+  const guild = getGuildRow(invite.guild_id);
+  if (!guild) throw httpError(404, 'Unknown Guild');
+  if (!isMember(guild.id, req.user.id)) throw httpError(403, 'Missing Access');
+  if (invite.inviter_id !== req.user.id && !canGuild(guild.id, req.user.id, PERMS.MANAGE_GUILD)) {
+    throw httpError(403, 'Missing Permissions');
+  }
+  db.prepare('DELETE FROM invites WHERE code = ?').run(invite.code);
+  writeAudit(guild.id, req.user.id, 'INVITE_DELETE', invite.code, 'invite', {});
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Audit log
+// ---------------------------------------------------------------------------
+
+router.get('/api/guilds/:id/audit-logs', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.VIEW_AUDIT_LOG);
+  const limit = clampInt(req.query.limit, 1, 100, 50);
+  const before = typeof req.query.before === 'string' && req.query.before ? req.query.before : null;
+  const actionType = typeof req.query.actionType === 'string' && req.query.actionType ? req.query.actionType : null;
+  let sql = 'SELECT * FROM audit_log WHERE guild_id = ?';
+  const params = [guild.id];
+  if (actionType) {
+    sql += ' AND action_type = ?';
+    params.push(actionType);
+  }
+  if (before) {
+    const cur = db.prepare('SELECT created_at, id FROM audit_log WHERE id = ? AND guild_id = ?').get(before, guild.id);
+    if (!cur) throw httpError(400, 'Invalid before cursor');
+    sql += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
+    params.push(cur.created_at, cur.created_at, cur.id);
+  }
+  sql += ' ORDER BY created_at DESC, id DESC LIMIT ?';
+  params.push(limit);
+  res.json(db.prepare(sql).all(...params).map(auditPublic));
+});
+
+export default router;

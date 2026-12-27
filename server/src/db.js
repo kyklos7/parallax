@@ -78,6 +78,236 @@ CREATE TABLE IF NOT EXISTS reactions (
 );
 `);
 
+// ---------------------------------------------------------------------------
+// Phase 1 migration (idempotent, gated by PRAGMA user_version)
+// ---------------------------------------------------------------------------
+
+function hasColumn(table, column) {
+  return db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+}
+
+function addColumn(table, column, ddl) {
+  if (!hasColumn(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+}
+
+if (db.pragma('user_version', { simple: true }) < 1) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    // users: profile + presence
+    addColumn('users', 'banner', 'banner TEXT');
+    addColumn('users', 'accent_color', 'accent_color TEXT');
+    addColumn('users', 'bio', 'bio TEXT');
+    addColumn('users', 'pronouns', 'pronouns TEXT');
+    addColumn('users', 'custom_status_text', 'custom_status_text TEXT');
+    addColumn('users', 'custom_status_emoji', 'custom_status_emoji TEXT');
+    addColumn('users', 'custom_status_expires', 'custom_status_expires INTEGER');
+    addColumn('users', 'presence', 'presence TEXT');
+
+    // guild members: timeout
+    addColumn('guild_members', 'timeout_until', 'timeout_until INTEGER');
+
+    // messages: replies + nonce (pinned state lives in pins)
+    addColumn('messages', 'reply_to', 'reply_to TEXT');
+    addColumn('messages', 'nonce', 'nonce TEXT');
+
+    // channels: nullable guild_id (DMs), parent/category, nsfw, group owner, thread metadata
+    const channelSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='channels'").get()?.sql || '';
+    if (/guild_id\s+TEXT\s+NOT\s+NULL/i.test(channelSql)) {
+      db.exec(`
+        CREATE TABLE channels_v1 (
+          id TEXT PRIMARY KEY,
+          guild_id TEXT REFERENCES guilds(id) ON DELETE CASCADE,
+          name TEXT NOT NULL,
+          type INTEGER NOT NULL DEFAULT 0,
+          position INTEGER NOT NULL DEFAULT 0,
+          topic TEXT,
+          nsfw INTEGER NOT NULL DEFAULT 0,
+          parent_id TEXT,
+          owner_id TEXT,
+          thread_metadata TEXT,
+          created_at INTEGER NOT NULL
+        );
+        INSERT INTO channels_v1 (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at)
+          SELECT id, guild_id, name, type, position, topic, 0, NULL, NULL, NULL, created_at FROM channels;
+        DROP TABLE channels;
+        ALTER TABLE channels_v1 RENAME TO channels;
+      `);
+    } else {
+      addColumn('channels', 'nsfw', 'nsfw INTEGER NOT NULL DEFAULT 0');
+      addColumn('channels', 'parent_id', 'parent_id TEXT');
+      addColumn('channels', 'owner_id', 'owner_id TEXT');
+      addColumn('channels', 'thread_metadata', 'thread_metadata TEXT');
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_channels_guild ON channels(guild_id, position)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_channels_parent ON channels(parent_id, position)');
+
+    // roles & member roles
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS roles (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        permissions TEXT NOT NULL DEFAULT '0',
+        color INTEGER NOT NULL DEFAULT 0,
+        hoist INTEGER NOT NULL DEFAULT 0,
+        mentionable INTEGER NOT NULL DEFAULT 0,
+        position INTEGER NOT NULL DEFAULT 0,
+        managed INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_roles_guild ON roles(guild_id, position);
+      CREATE TABLE IF NOT EXISTS member_roles (
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+        PRIMARY KEY (user_id, role_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_member_roles_guild ON member_roles(guild_id, role_id);
+      CREATE TABLE IF NOT EXISTS channel_overwrites (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        target_id TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('role', 'member')),
+        allow TEXT NOT NULL DEFAULT '0',
+        deny TEXT NOT NULL DEFAULT '0',
+        PRIMARY KEY (channel_id, target_id)
+      );
+    `);
+
+    // social
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS friend_requests (
+        id TEXT PRIMARY KEY,
+        from_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id, status);
+      CREATE INDEX IF NOT EXISTS idx_friend_requests_from ON friend_requests(from_id, status);
+      CREATE TABLE IF NOT EXISTS friends (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        friend_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, friend_id)
+      );
+      CREATE TABLE IF NOT EXISTS blocks (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (user_id, blocked_id)
+      );
+      CREATE TABLE IF NOT EXISTS dm_members (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (channel_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_dm_members_user ON dm_members(user_id);
+    `);
+
+    // messages extras
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS attachments (
+        id TEXT PRIMARY KEY,
+        uploader_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel_id TEXT,
+        message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+        filename TEXT NOT NULL,
+        stored_name TEXT NOT NULL,
+        size INTEGER NOT NULL DEFAULT 0,
+        content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+        width INTEGER,
+        height INTEGER,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id);
+      CREATE TABLE IF NOT EXISTS pins (
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        pinned_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (channel_id, message_id)
+      );
+      CREATE TABLE IF NOT EXISTS read_states (
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        last_message_id TEXT,
+        last_read_at INTEGER NOT NULL,
+        mention_count INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, channel_id)
+      );
+      CREATE TABLE IF NOT EXISTS guild_bans (
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        moderator_id TEXT NOT NULL,
+        reason TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (guild_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        actor_id TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        target_id TEXT,
+        target_type TEXT,
+        changes TEXT NOT NULL DEFAULT '{}',
+        reason TEXT,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_audit_guild ON audit_log(guild_id, created_at DESC, id DESC);
+      CREATE TABLE IF NOT EXISTS custom_emojis (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        url TEXT NOT NULL,
+        uploader_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS stickers (
+        id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        description TEXT,
+        url TEXT NOT NULL,
+        uploader_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS voice_states (
+        user_id TEXT PRIMARY KEY,
+        guild_id TEXT,
+        channel_id TEXT,
+        self_mute INTEGER NOT NULL DEFAULT 0,
+        self_deaf INTEGER NOT NULL DEFAULT 0,
+        video INTEGER NOT NULL DEFAULT 0,
+        streaming INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+
+    // Seed @everyone role for existing guilds
+    const DEFAULT_EVERYONE = ((1n << 0n) | (1n << 6n) | (1n << 9n) | (1n << 10n) | (1n << 11n) | (1n << 14n) |
+      (1n << 15n) | (1n << 16n) | (1n << 18n) | (1n << 20n) | (1n << 21n) | (1n << 25n) | (1n << 26n) |
+      (1n << 31n) | (1n << 38n)).toString();
+    const guilds = db.prepare('SELECT id, created_at FROM guilds').all();
+    const ins = db.prepare(
+      `INSERT OR IGNORE INTO roles (id, guild_id, name, permissions, color, hoist, mentionable, position, managed, created_at)
+       VALUES (?, ?, '@everyone', ?, 0, 0, 0, 0, 0, ?)`
+    );
+    for (const g of guilds) ins.run(g.id, g.id, DEFAULT_EVERYONE, g.created_at);
+
+    db.pragma('user_version = 1');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+  const fkIssues = db.pragma('foreign_key_check');
+  if (fkIssues.length) console.error('[parallax] foreign_key_check issues:', fkIssues.slice(0, 5));
+}
+
+// ---------------------------------------------------------------------------
+// Query helpers
+// ---------------------------------------------------------------------------
+
 export function isMember(guildId, userId) {
   return !!db
     .prepare('SELECT 1 AS ok FROM guild_members WHERE guild_id = ? AND user_id = ?')
@@ -108,4 +338,69 @@ export function getChannels(guildId) {
 
 export function getUserRow(userId) {
   return db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+}
+
+export function getUserByUsername(username) {
+  return db.prepare('SELECT * FROM users WHERE lower(username) = lower(?)').get(username);
+}
+
+export function getRoles(guildId) {
+  return db.prepare('SELECT * FROM roles WHERE guild_id = ? ORDER BY position ASC, created_at ASC').all(guildId);
+}
+
+export function getRoleRow(roleId) {
+  return db.prepare('SELECT * FROM roles WHERE id = ?').get(roleId);
+}
+
+export function getMemberRoleIds(guildId, userId) {
+  return db
+    .prepare('SELECT role_id FROM member_roles WHERE guild_id = ? AND user_id = ?')
+    .all(guildId, userId)
+    .map((r) => r.role_id);
+}
+
+export function isDmMember(channelId, userId) {
+  return !!db
+    .prepare('SELECT 1 AS ok FROM dm_members WHERE channel_id = ? AND user_id = ?')
+    .get(channelId, userId);
+}
+
+export function getDmMemberIds(channelId) {
+  return db.prepare('SELECT user_id FROM dm_members WHERE channel_id = ?').all(channelId).map((r) => r.user_id);
+}
+
+export function getReadStates(userId) {
+  return db
+    .prepare('SELECT * FROM read_states WHERE user_id = ? ORDER BY last_read_at DESC')
+    .all(userId);
+}
+
+export function isBlockedEither(a, b) {
+  return !!db
+    .prepare('SELECT 1 AS ok FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)')
+    .get(a, b, b, a);
+}
+
+export function getFriendIds(userId) {
+  return db.prepare('SELECT friend_id FROM friends WHERE user_id = ?').all(userId).map((r) => r.friend_id);
+}
+
+export function writeAudit(guildId, actorId, actionType, targetId, targetType, changes = {}, reason = null) {
+  // lazy import avoids cycle at module init
+  const id = `${Date.now()}${Math.floor(Math.random() * 1e6)}`.padStart(20, '0');
+  db.prepare(
+    `INSERT INTO audit_log (id, guild_id, actor_id, action_type, target_id, target_type, changes, reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    guildId,
+    actorId,
+    actionType,
+    targetId ? String(targetId) : null,
+    targetType || null,
+    JSON.stringify(changes || {}),
+    reason || null,
+    Date.now()
+  );
+  return id;
 }

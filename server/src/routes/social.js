@@ -1,0 +1,282 @@
+import express from 'express';
+import { db, getUserRow, getUserByUsername, isBlockedEither } from '../db.js';
+import { authRequired } from '../auth.js';
+import { httpError, publicUser, snowflake, cleanText } from '../util.js';
+import {
+  channelPublic,
+  dmChannelsForUser,
+  friendRequestPublic,
+  friendsPayload,
+  userWithLivePresence,
+} from '../serialize.js';
+import { sendToUser, broadcastUsers } from '../hub.js';
+import { getVisibleStatus } from '../presence.js';
+
+const router = express.Router();
+
+// ---------------------------------------------------------------------------
+// Friends
+// ---------------------------------------------------------------------------
+
+function areFriends(a, b) {
+  return !!db.prepare('SELECT 1 AS ok FROM friends WHERE user_id = ? AND friend_id = ?').get(a, b);
+}
+
+function emitFriendAdd(a, b, since) {
+  const userA = getUserRow(a);
+  const userB = getUserRow(b);
+  sendToUser(a, { type: 'FRIEND_ADD', data: { user: userWithLivePresence(userB), since } });
+  sendToUser(b, { type: 'FRIEND_ADD', data: { user: userWithLivePresence(userA), since } });
+}
+
+router.get('/api/friends', authRequired, (req, res) => {
+  res.json(friendsPayload(req.user.id));
+});
+
+router.post('/api/friends/requests', authRequired, (req, res) => {
+  const body = req.body || {};
+  let target = null;
+  if (typeof body.userId === 'string' && body.userId) target = getUserRow(body.userId);
+  else if (typeof body.username === 'string' && body.username.trim()) {
+    target = getUserByUsername(body.username.trim().replace(/^@/, ''));
+  }
+  if (!target) throw httpError(404, 'Unknown User');
+  if (target.id === req.user.id) throw httpError(400, 'Cannot add yourself');
+  if (isBlockedEither(req.user.id, target.id)) throw httpError(403, 'Cannot send friend request');
+  if (areFriends(req.user.id, target.id)) throw httpError(409, 'Already friends');
+
+  const now = Date.now();
+  const incoming = db
+    .prepare("SELECT * FROM friend_requests WHERE from_id = ? AND to_id = ? AND status = 'pending'")
+    .get(target.id, req.user.id);
+  if (incoming) {
+    // inverse pending request -> auto-accept
+    const accept = db.transaction(() => {
+      db.prepare('INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)').run(
+        req.user.id,
+        target.id,
+        now
+      );
+      db.prepare('INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)').run(
+        target.id,
+        req.user.id,
+        now
+      );
+      db.prepare("UPDATE friend_requests SET status = 'accepted' WHERE id = ?").run(incoming.id);
+      db.prepare('DELETE FROM friend_requests WHERE id = ?').run(incoming.id);
+    });
+    accept();
+    emitFriendAdd(req.user.id, target.id, now);
+    sendToUser(req.user.id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: incoming.id } });
+    sendToUser(target.id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: incoming.id } });
+    const reqRow = { ...incoming, status: 'accepted' };
+    res.status(201).json(friendRequestPublic(reqRow));
+    return;
+  }
+  const outgoing = db
+    .prepare("SELECT * FROM friend_requests WHERE from_id = ? AND to_id = ? AND status = 'pending'")
+    .get(req.user.id, target.id);
+  if (outgoing) throw httpError(409, 'Friend request already pending');
+
+  const id = snowflake();
+  db.prepare(
+    "INSERT INTO friend_requests (id, from_id, to_id, status, created_at) VALUES (?, ?, ?, 'pending', ?)"
+  ).run(id, req.user.id, target.id, now);
+  const row = db.prepare('SELECT * FROM friend_requests WHERE id = ?').get(id);
+  const payload = friendRequestPublic(row);
+  sendToUser(target.id, { type: 'FRIEND_REQUEST', data: payload });
+  res.status(201).json(payload);
+});
+
+router.post('/api/friends/requests/:id/accept', authRequired, (req, res) => {
+  const row = db.prepare('SELECT * FROM friend_requests WHERE id = ?').get(req.params.id);
+  if (!row) throw httpError(404, 'Unknown Friend Request');
+  if (row.to_id !== req.user.id) throw httpError(403, 'Cannot accept this request');
+  if (row.status !== 'pending') throw httpError(409, 'Request is not pending');
+  const now = Date.now();
+  const tx = db.transaction(() => {
+    db.prepare('INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)').run(
+      row.from_id,
+      row.to_id,
+      now
+    );
+    db.prepare('INSERT OR IGNORE INTO friends (user_id, friend_id, created_at) VALUES (?, ?, ?)').run(
+      row.to_id,
+      row.from_id,
+      now
+    );
+    db.prepare('DELETE FROM friend_requests WHERE id = ?').run(row.id);
+  });
+  tx();
+  emitFriendAdd(row.from_id, row.to_id, now);
+  sendToUser(row.from_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
+  sendToUser(row.to_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
+  const other = getUserRow(row.from_id);
+  res.json({ user: userWithLivePresence(other), since: now });
+});
+
+router.post('/api/friends/requests/:id/decline', authRequired, (req, res) => {
+  const row = db.prepare('SELECT * FROM friend_requests WHERE id = ?').get(req.params.id);
+  if (!row) throw httpError(404, 'Unknown Friend Request');
+  if (row.to_id !== req.user.id && row.from_id !== req.user.id) {
+    throw httpError(403, 'Cannot decline this request');
+  }
+  db.prepare('DELETE FROM friend_requests WHERE id = ?').run(row.id);
+  sendToUser(row.from_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
+  sendToUser(row.to_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
+  res.status(204).end();
+});
+
+router.delete('/api/friends/:userId', authRequired, (req, res) => {
+  const otherId = req.params.userId;
+  const other = getUserRow(otherId);
+  if (!other) throw httpError(404, 'Unknown User');
+  const del = db.transaction(() => {
+    const r1 = db.prepare('DELETE FROM friends WHERE user_id = ? AND friend_id = ?').run(req.user.id, otherId);
+    const r2 = db.prepare('DELETE FROM friends WHERE user_id = ? AND friend_id = ?').run(otherId, req.user.id);
+    db.prepare(
+      "DELETE FROM friend_requests WHERE status = 'pending' AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))"
+    ).run(req.user.id, otherId, otherId, req.user.id);
+    return r1.changes + r2.changes;
+  });
+  const changed = del();
+  if (changed) {
+    sendToUser(otherId, { type: 'FRIEND_REMOVE', data: { userId: req.user.id } });
+    sendToUser(req.user.id, { type: 'FRIEND_REMOVE', data: { userId: otherId } });
+  }
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Blocks
+// ---------------------------------------------------------------------------
+
+router.get('/api/blocks', authRequired, (req, res) => {
+  const rows = db
+    .prepare(
+      `SELECT u.*, b.created_at AS blocked_at FROM blocks b JOIN users u ON u.id = b.blocked_id
+       WHERE b.user_id = ? ORDER BY b.created_at DESC`
+    )
+    .all(req.user.id);
+  res.json(rows.map((row) => ({ user: userWithLivePresence(row), createdAt: row.blocked_at })));
+});
+
+router.put('/api/blocks/:userId', authRequired, (req, res) => {
+  const target = getUserRow(req.params.userId);
+  if (!target) throw httpError(404, 'Unknown User');
+  if (target.id === req.user.id) throw httpError(400, 'Cannot block yourself');
+  const now = Date.now();
+  const wasFriend = areFriends(req.user.id, target.id);
+  const pending = db
+    .prepare(
+      "SELECT id FROM friend_requests WHERE status = 'pending' AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))"
+    )
+    .all(req.user.id, target.id, target.id, req.user.id);
+  const tx = db.transaction(() => {
+    db.prepare('INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)').run(
+      req.user.id,
+      target.id,
+      now
+    );
+    db.prepare('DELETE FROM friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)').run(
+      req.user.id,
+      target.id,
+      target.id,
+      req.user.id
+    );
+    db.prepare(
+      "DELETE FROM friend_requests WHERE status = 'pending' AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))"
+    ).run(req.user.id, target.id, target.id, req.user.id);
+  });
+  tx();
+  sendToUser(req.user.id, { type: 'BLOCK_ADD', data: { userId: target.id } });
+  if (wasFriend) {
+    sendToUser(target.id, { type: 'FRIEND_REMOVE', data: { userId: req.user.id } });
+    sendToUser(req.user.id, { type: 'FRIEND_REMOVE', data: { userId: target.id } });
+  }
+  for (const p of pending) {
+    sendToUser(req.user.id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: p.id } });
+    sendToUser(target.id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: p.id } });
+  }
+  res.status(204).end();
+});
+
+router.delete('/api/blocks/:userId', authRequired, (req, res) => {
+  db.prepare('DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?').run(req.user.id, req.params.userId);
+  sendToUser(req.user.id, { type: 'BLOCK_REMOVE', data: { userId: req.params.userId } });
+  res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// DMs & group DMs
+// ---------------------------------------------------------------------------
+
+router.get('/api/dms', authRequired, (req, res) => {
+  res.json(dmChannelsForUser(req.user.id));
+});
+
+router.post('/api/dms', authRequired, (req, res) => {
+  const recipientId = String((req.body || {}).recipientId || '');
+  const target = getUserRow(recipientId);
+  if (!target) throw httpError(404, 'Unknown User');
+  if (target.id === req.user.id) throw httpError(400, 'Cannot DM yourself');
+  if (isBlockedEither(req.user.id, target.id)) throw httpError(403, 'Cannot message this user');
+  const existing = db
+    .prepare(
+      `SELECT c.* FROM channels c
+       JOIN dm_members a ON a.channel_id = c.id AND a.user_id = ?
+       JOIN dm_members b ON b.channel_id = c.id AND b.user_id = ?
+       WHERE c.type = 1 AND (SELECT COUNT(*) FROM dm_members d WHERE d.channel_id = c.id) = 2
+       LIMIT 1`
+    )
+    .get(req.user.id, target.id);
+  if (existing) {
+    res.json(channelPublic(existing));
+    return;
+  }
+  const id = snowflake();
+  const now = Date.now();
+  const create = db.transaction(() => {
+    db.prepare(
+      'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 1, 0, NULL, 0, NULL, NULL, NULL, ?)'
+    ).run(id, '', now);
+    db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, req.user.id, now);
+    db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, target.id, now);
+  });
+  create();
+  const channel = channelPublic(db.prepare('SELECT * FROM channels WHERE id = ?').get(id));
+  broadcastUsers([req.user.id, target.id], { type: 'DM_CHANNEL_CREATE', data: channel });
+  res.status(201).json(channel);
+});
+
+router.post('/api/group-dms', authRequired, (req, res) => {
+  const body = req.body || {};
+  const rawIds = Array.isArray(body.recipientIds) ? body.recipientIds.map(String) : [];
+  const ids = [...new Set([req.user.id, ...rawIds])].filter(Boolean);
+  if (ids.length < 2) throw httpError(400, 'Add at least one recipient');
+  if (ids.length > 10) throw httpError(400, 'Group DMs support up to 10 members');
+  for (const uid of ids) {
+    if (!getUserRow(uid)) throw httpError(404, 'Unknown User');
+    if (uid !== req.user.id && isBlockedEither(req.user.id, uid)) {
+      throw httpError(403, 'Cannot add blocked user to group DM');
+    }
+  }
+  let name = '';
+  if (body.name !== undefined) name = cleanText(body.name, { min: 0, max: 100, field: 'name' });
+  const id = snowflake();
+  const now = Date.now();
+  const create = db.transaction(() => {
+    db.prepare(
+      'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 3, 0, NULL, 0, NULL, ?, NULL, ?)'
+    ).run(id, name, req.user.id, now);
+    for (const uid of ids) {
+      db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, uid, now);
+    }
+  });
+  create();
+  const channel = channelPublic(db.prepare('SELECT * FROM channels WHERE id = ?').get(id));
+  broadcastUsers(ids, { type: 'DM_CHANNEL_CREATE', data: channel });
+  res.status(201).json(channel);
+});
+
+export default router;

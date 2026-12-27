@@ -1,0 +1,105 @@
+import express from 'express';
+import { db } from './db.js';
+import { UPLOAD_DIR } from './config.js';
+import authRoutes from './routes/auth.js';
+import socialRoutes from './routes/social.js';
+import guildRoutes from './routes/guilds.js';
+import channelRoutes from './routes/channels.js';
+import messageRoutes from './routes/messages.js';
+import uploadRoutes from './routes/uploads.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true);
+app.use(express.json({ limit: '2mb' }));
+
+const LOCALHOST_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+function originAllowed(origin) {
+  if (!origin) return false;
+  return origin === 'https://parallax.kyklos.dev' || LOCALHOST_RE.test(origin);
+}
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (originAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(originAllowed(origin) || !origin ? 204 : 403).end();
+    return;
+  }
+  next();
+});
+
+// health + root
+app.get('/api/health', (req, res) => {
+  let dbOk = false;
+  try {
+    db.prepare('SELECT 1 AS ok').get();
+    dbOk = true;
+  } catch {
+    dbOk = false;
+  }
+  res.json({
+    status: dbOk ? 'ok' : 'degraded',
+    service: 'parallax',
+    version: '0.2.0',
+    time: Date.now(),
+    uptime: Math.round(process.uptime()),
+    db: dbOk,
+    users: db.prepare('SELECT COUNT(*) AS n FROM users').get().n,
+    guilds: db.prepare('SELECT COUNT(*) AS n FROM guilds').get().n,
+    messages: db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,
+  });
+});
+
+app.get('/', (req, res) => {
+  res.json({ service: 'Untitled Chat API', health: '/api/health', websocket: '/ws?token=JWT' });
+});
+
+// static uploads
+app.use(
+  '/uploads',
+  express.static(UPLOAD_DIR, {
+    fallthrough: true,
+    index: false,
+    setHeaders: (res) => {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
+  })
+);
+
+app.use(authRoutes);
+app.use(socialRoutes);
+app.use(guildRoutes);
+app.use(channelRoutes);
+app.use(messageRoutes);
+app.use(uploadRoutes);
+
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not Found' });
+});
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.parse.failed') {
+    res.status(400).json({ error: 'Invalid JSON body' });
+    return;
+  }
+  if (err && (err.name === 'MulterError' || String(err.code || '').startsWith('LIMIT_'))) {
+    const tooLarge = err.code === 'LIMIT_FILE_SIZE';
+    res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'File too large' : err.message || 'Upload failed' });
+    return;
+  }
+  const status = Number(err && err.status) || 500;
+  if (status >= 500) console.error('[parallax] error:', err);
+  res.status(status).json({ error: status >= 500 ? 'Internal Server Error' : err.message || 'Request failed' });
+});
+
+export default app;

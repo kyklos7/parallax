@@ -1,6 +1,129 @@
-import { db, getChannels, getGuildRow, isMember } from './db.js';
-import { publicChannel, publicUser } from './util.js';
-import { getStatus } from './hub.js';
+import {
+  db,
+  getChannels,
+  getDmMemberIds,
+  getGuildRow,
+  isMember,
+  getRoles,
+  getMemberRoleIds,
+} from './db.js';
+import { publicUser, customStatusPublic } from './util.js';
+import { getVisibleStatus, getStatus, visibleStatus } from './presence.js';
+
+/** Users see their own stored preference when not connected via WS. */
+export function selfUser(row) {
+  if (!row) return null;
+  const live = getStatus(row.id);
+  const presence = live !== 'offline' ? visibleStatus(live) : visibleStatus(row.presence || 'offline');
+  return publicUser(row, { presence });
+}
+
+// ---------------------------------------------------------------------------
+// Users / members
+// ---------------------------------------------------------------------------
+
+export function userWithLivePresence(row, { fallbackPreference = false } = {}) {
+  if (!row) return null;
+  let live = getVisibleStatus(row.id);
+  if (live === 'offline' && fallbackPreference && row.presence && row.presence !== 'invisible') {
+    live = row.presence;
+  }
+  return publicUser(row, { presence: live });
+}
+
+export function memberPublic(row) {
+  if (!row) return null;
+  return {
+    user: userWithLivePresence(row),
+    nickname: row.nickname || null,
+    roles: getMemberRoleIds(row.guild_id, row.id),
+    joinedAt: row.joined_at,
+    timeoutUntil: row.timeout_until || null,
+    status: getVisibleStatus(row.id),
+  };
+}
+
+export function memberPublicById(guildId, userId) {
+  const row = db
+    .prepare(
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until
+       FROM guild_members gm JOIN users u ON u.id = gm.user_id
+       WHERE gm.guild_id = ? AND gm.user_id = ?`
+    )
+    .get(guildId, userId);
+  return memberPublic(row);
+}
+
+// ---------------------------------------------------------------------------
+// Roles / channels
+// ---------------------------------------------------------------------------
+
+export function rolePublic(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    name: row.name,
+    permissions: String(row.permissions ?? '0'),
+    color: row.color ?? 0,
+    hoist: !!row.hoist,
+    mentionable: !!row.mentionable,
+    position: row.position ?? 0,
+    managed: !!row.managed,
+    createdAt: row.created_at ?? null,
+  };
+}
+
+export function overwritePublic(row) {
+  if (!row) return null;
+  return {
+    channelId: row.channel_id,
+    targetId: row.target_id,
+    type: row.type,
+    allow: String(row.allow ?? '0'),
+    deny: String(row.deny ?? '0'),
+  };
+}
+
+export function channelPublic(row) {
+  if (!row) return null;
+  const type = row.type;
+  const isDm = type === 1 || type === 3;
+  const isThread = type === 11 || type === 12;
+  let recipients = null;
+  if (isDm) {
+    recipients = getDmMemberIds(row.id)
+      .map((uid) => db.prepare('SELECT * FROM users WHERE id = ?').get(uid))
+      .filter(Boolean)
+      .map((u) => userWithLivePresence(u));
+  }
+  let threadMetadata = null;
+  if (isThread) {
+    try {
+      threadMetadata = row.thread_metadata ? JSON.parse(row.thread_metadata) : { archived: false };
+    } catch {
+      threadMetadata = { archived: false };
+    }
+  }
+  return {
+    id: row.id,
+    guildId: row.guild_id || null,
+    name: row.name,
+    type,
+    position: row.position,
+    parentId: row.parent_id || null,
+    topic: row.topic || '',
+    nsfw: !!row.nsfw,
+    createdAt: row.created_at ?? null,
+    recipients,
+    ownerId: isDm ? row.owner_id || null : null,
+    threadMetadata,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Guilds
+// ---------------------------------------------------------------------------
 
 export function guildSummary(guildId) {
   const g = getGuildRow(guildId);
@@ -12,7 +135,7 @@ export function guildSummary(guildId) {
     description: g.description || '',
     ownerId: g.owner_id,
     createdAt: g.created_at,
-    channels: getChannels(guildId).map(publicChannel),
+    channels: getChannels(guildId).map(channelPublic),
   };
 }
 
@@ -21,22 +144,17 @@ export function guildDetail(guildId, viewerId) {
   if (!g) return null;
   const members = db
     .prepare(
-      `SELECT u.*, gm.joined_at AS joined_at, gm.nickname AS nickname
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until
        FROM guild_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.guild_id = ? ORDER BY gm.joined_at ASC`
     )
     .all(guildId)
-    .map((row) => ({
-      user: publicUser(row),
-      nickname: row.nickname || null,
-      roles: [],
-      joinedAt: row.joined_at,
-      status: row.id === viewerId ? getStatus(row.id) || 'online' : getStatus(row.id) || 'offline',
-    }));
+    .map(memberPublic);
+  const roles = getRoles(guildId).map(rolePublic);
   return {
     ...guildSummary(guildId),
     members,
-    roles: [{ id: g.id, name: '@everyone', color: 0, hoist: false, position: 0 }],
+    roles,
     memberCount: members.length,
   };
 }
@@ -51,29 +169,182 @@ export function userGuilds(userId) {
   return rows.map((g) => guildSummary(g.id));
 }
 
-export function messagePublic(row) {
-  const author = db.prepare('SELECT * FROM users WHERE id = ?').get(row.author_id);
-  let attachments = [];
-  try {
-    attachments = JSON.parse(row.attachments || '[]');
-  } catch {
-    attachments = [];
-  }
+export function userGuildsDetail(userId) {
+  const rows = db
+    .prepare(
+      `SELECT g.* FROM guilds g JOIN guild_members gm ON gm.guild_id = g.id
+       WHERE gm.user_id = ? ORDER BY gm.joined_at ASC`
+    )
+    .all(userId);
+  return rows.map((g) => guildDetail(g.id, userId));
+}
+
+// ---------------------------------------------------------------------------
+// DMs / friends / read states
+// ---------------------------------------------------------------------------
+
+export function dmChannelsForUser(userId) {
+  const rows = db
+    .prepare(
+      `SELECT c.* FROM channels c JOIN dm_members dm ON dm.channel_id = c.id
+       WHERE dm.user_id = ? AND c.type IN (1, 3)
+       ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id), c.created_at) DESC`
+    )
+    .all(userId);
+  return rows.map(channelPublic);
+}
+
+export function friendRequestPublic(row) {
+  if (!row) return null;
+  const from = db.prepare('SELECT * FROM users WHERE id = ?').get(row.from_id);
+  const to = db.prepare('SELECT * FROM users WHERE id = ?').get(row.to_id);
   return {
     id: row.id,
+    from: userWithLivePresence(from),
+    to: userWithLivePresence(to),
+    status: row.status,
+    createdAt: row.created_at,
+  };
+}
+
+export function friendsPayload(userId) {
+  const friends = db
+    .prepare(
+      `SELECT u.*, f.created_at AS since FROM friends f JOIN users u ON u.id = f.friend_id
+       WHERE f.user_id = ? ORDER BY f.created_at ASC`
+    )
+    .all(userId)
+    .map((row) => ({
+      user: userWithLivePresence(row),
+      since: row.since,
+      status: getVisibleStatus(row.id),
+    }));
+  const outgoing = db
+    .prepare("SELECT * FROM friend_requests WHERE from_id = ? AND status = 'pending' ORDER BY created_at DESC")
+    .all(userId)
+    .map(friendRequestPublic);
+  const incoming = db
+    .prepare("SELECT * FROM friend_requests WHERE to_id = ? AND status = 'pending' ORDER BY created_at DESC")
+    .all(userId)
+    .map(friendRequestPublic);
+  return { friends, incoming, outgoing };
+}
+
+export function readStatePublic(row) {
+  if (!row) return null;
+  return {
     channelId: row.channel_id,
-    guildId: (db.prepare('SELECT guild_id FROM channels WHERE id = ?').get(row.channel_id) || {}).guild_id || null,
-    author: publicUser(author),
+    lastMessageId: row.last_message_id || null,
+    lastReadAt: row.last_read_at,
+    mentionCount: row.mention_count || 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Messages / attachments
+// ---------------------------------------------------------------------------
+
+export function attachmentPublic(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    filename: row.filename,
+    size: row.size,
+    contentType: row.content_type,
+    url: `/uploads/${row.stored_name}`,
+    width: row.width ?? null,
+    height: row.height ?? null,
+    createdAt: row.created_at,
+  };
+}
+
+const USER_MENTION_RE = /<@!?(\d+)>/g;
+
+export function parseMentionIds(content) {
+  const ids = new Set();
+  let m;
+  USER_MENTION_RE.lastIndex = 0;
+  while ((m = USER_MENTION_RE.exec(content || ''))) ids.add(m[1]);
+  return [...ids];
+}
+
+export function messagePublic(row, viewerId = null) {
+  if (!row) return null;
+  const author = db.prepare('SELECT * FROM users WHERE id = ?').get(row.author_id);
+  const channel = db.prepare('SELECT guild_id FROM channels WHERE id = ?').get(row.channel_id);
+  let attachments = db
+    .prepare('SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at ASC')
+    .all(row.id)
+    .map(attachmentPublic);
+  if (!attachments.length) {
+    try {
+      const legacy = JSON.parse(row.attachments || '[]');
+      if (Array.isArray(legacy) && legacy.length) attachments = legacy;
+    } catch {
+      /* ignore */
+    }
+  }
+  const reactionRows = db
+    .prepare(
+      `SELECT emoji, COUNT(*) AS count, MIN(created_at) AS first_at FROM reactions
+       WHERE message_id = ? GROUP BY emoji ORDER BY first_at ASC`
+    )
+    .all(row.id);
+  const reactions = reactionRows.map((r) => {
+    const users = db
+      .prepare('SELECT user_id FROM reactions WHERE message_id = ? AND emoji = ? ORDER BY created_at ASC')
+      .all(row.id, r.emoji)
+      .map((u) => u.user_id);
+    return {
+      emoji: r.emoji,
+      count: r.count,
+      me: viewerId ? users.includes(viewerId) : false,
+      users,
+    };
+  });
+
+  let replyTo = null;
+  if (row.reply_to) {
+    const ref = db.prepare('SELECT * FROM messages WHERE id = ?').get(row.reply_to);
+    if (ref) {
+      const refAuthor = db.prepare('SELECT * FROM users WHERE id = ?').get(ref.author_id);
+      replyTo = {
+        id: ref.id,
+        channelId: ref.channel_id,
+        author: userWithLivePresence(refAuthor),
+        content: ref.content,
+      };
+    }
+  }
+  const mentions = parseMentionIds(row.content)
+    .map((id) => db.prepare('SELECT * FROM users WHERE id = ?').get(id))
+    .filter(Boolean)
+    .map((u) => userWithLivePresence(u));
+  const pinned = !!db.prepare('SELECT 1 AS ok FROM pins WHERE message_id = ?').get(row.id);
+
+  const message = {
+    id: row.id,
+    channelId: row.channel_id,
+    guildId: channel?.guild_id || null,
+    author: publicUser(author, { presence: getVisibleStatus(author?.id || '') }),
     content: row.content,
     type: row.type,
     createdAt: row.created_at,
     editedAt: row.edited_at || null,
-    referencedMessage: null,
+    replyTo,
+    referencedMessage: replyTo,
     attachments,
-    mentions: [],
-    pinned: false,
+    reactions,
+    mentions,
+    pinned,
   };
+  if (row.nonce) message.nonce = row.nonce;
+  return message;
 }
+
+// ---------------------------------------------------------------------------
+// Invites / audit / emoji
+// ---------------------------------------------------------------------------
 
 export function invitePublic(row) {
   const guild = getGuildRow(row.guild_id);
@@ -92,7 +363,53 @@ export function invitePublic(row) {
     expiresAt: row.expires_at || null,
     guild: guild ? { id: guild.id, name: guild.name, icon: guild.icon || null } : null,
     channel: channel ? { id: channel.id, name: channel.name, type: channel.type } : null,
-    inviter: inviter ? publicUser(inviter) : null,
+    inviter: inviter ? userWithLivePresence(inviter) : null,
+  };
+}
+
+export function auditPublic(row) {
+  if (!row) return null;
+  let changes = {};
+  try {
+    changes = JSON.parse(row.changes || '{}');
+  } catch {
+    changes = {};
+  }
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    actorId: row.actor_id,
+    actionType: row.action_type,
+    targetId: row.target_id || null,
+    targetType: row.target_type || null,
+    changes,
+    reason: row.reason || null,
+    createdAt: row.created_at,
+  };
+}
+
+export function emojiPublic(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    name: row.name,
+    url: row.url,
+    uploaderId: row.uploader_id,
+    createdAt: row.created_at,
+  };
+}
+
+export function stickerPublic(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    guildId: row.guild_id,
+    name: row.name,
+    description: row.description || '',
+    url: row.url,
+    uploaderId: row.uploader_id,
+    createdAt: row.created_at,
   };
 }
 

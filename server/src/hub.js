@@ -1,21 +1,45 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import { db, guildMemberIds } from './db.js';
+import {
+  db,
+  guildMemberIds,
+  getDmMemberIds,
+  getChannelRow,
+  isMember,
+  isDmMember,
+} from './db.js';
 import { verifyToken } from './auth.js';
-import { publicUser } from './util.js';
+import { publicUser, customStatusPublic } from './util.js';
+import {
+  addConnection,
+  removeConnection,
+  getStatus,
+  getVisibleStatus,
+  onlineUserIds as presenceOnlineUserIds,
+  setStatus,
+  visibleStatus,
+  VALID_STATUS,
+} from './presence.js';
+import {
+  userGuildsDetail,
+  dmChannelsForUser,
+  friendsPayload,
+  readStatePublic,
+  messagePublic,
+  channelPublic,
+} from './serialize.js';
+import { canChannel, PERMS } from './perms.js';
 
 /** @type {Set<{ws: WebSocket, userId: string, status: string, alive: boolean, sessionId: string}>} */
 const clients = new Set();
-/** @type {Map<string, {status: string, connections: number}>} */
-const presence = new Map();
-const VALID_STATUS = new Set(['online', 'idle', 'dnd']);
+/** @type {Map<string, {userId: string, guildId: string|null, channelId: string, selfMute: boolean, selfDeaf: boolean, video: boolean, streaming: boolean, ws: WebSocket}>} */
+const voiceStates = new Map();
 
-export function getStatus(userId) {
-  const p = presence.get(userId);
-  return p && p.connections > 0 ? p.status : 'offline';
+export function getStatusForUser(userId) {
+  return getStatus(userId);
 }
 
 export function onlineUserIds() {
-  return [...presence.entries()].filter(([, p]) => p.connections > 0).map(([id]) => id);
+  return presenceOnlineUserIds();
 }
 
 export function sendToUser(userId, payload) {
@@ -30,14 +54,50 @@ export function sendToUser(userId, payload) {
   return sent;
 }
 
-export function broadcastGuild(guildId, payload, { exceptUserId = null, exceptWs = null } = {}) {
-  const memberIds = guildMemberIds(guildId);
+export function sendToUserRaw(userId, text) {
+  let sent = 0;
+  for (const client of clients) {
+    if (client.userId === userId && client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(text);
+      sent++;
+    }
+  }
+  return sent;
+}
+
+export function broadcastUsers(userIds, payload, { exceptUserId = null, exceptWs = null } = {}) {
+  const set = userIds instanceof Set ? userIds : new Set(userIds);
   const text = JSON.stringify(payload);
   for (const client of clients) {
     if (client.ws.readyState !== WebSocket.OPEN) continue;
     if (exceptWs && client.ws === exceptWs) continue;
     if (exceptUserId && client.userId === exceptUserId) continue;
-    if (memberIds.has(client.userId)) client.ws.send(text);
+    if (set.has(client.userId)) client.ws.send(text);
+  }
+}
+
+export function broadcastGuild(guildId, payload, { exceptUserId = null, exceptWs = null } = {}) {
+  const memberIds = guildMemberIds(guildId);
+  broadcastUsers(memberIds, payload, { exceptUserId, exceptWs });
+}
+
+/** Broadcast a channel-scoped event: guild members for guild channels, DM recipients otherwise. */
+export function broadcastChannel(channel, payload, opts = {}) {
+  if (!channel) return;
+  if (channel.guild_id) return broadcastGuild(channel.guild_id, payload, opts);
+  return broadcastUsers(getDmMemberIds(channel.id), payload, opts);
+}
+
+/** Message events carry per-viewer reaction `me` flags, so serialize per recipient. */
+export function broadcastMessageEvent(channel, type, row, { exceptWs = null } = {}) {
+  if (!channel || !row) return;
+  const ids = channel.guild_id ? guildMemberIds(channel.guild_id) : new Set(getDmMemberIds(channel.id));
+  for (const client of clients) {
+    if (client.ws.readyState !== WebSocket.OPEN) continue;
+    if (exceptWs && client.ws === exceptWs) continue;
+    if (!ids.has(client.userId)) continue;
+    const msg = messagePublic(row, client.userId);
+    client.ws.send(JSON.stringify({ type, data: msg }));
   }
 }
 
@@ -45,14 +105,93 @@ function userGuildIds(userId) {
   return db.prepare('SELECT guild_id FROM guild_members WHERE user_id = ?').all(userId).map((r) => r.guild_id);
 }
 
-function broadcastPresence(userId, status) {
+/** Broadcast PRESENCE_UPDATE for a user to shared guilds + friends. */
+export function broadcastPresenceForUser(userId, { status = null, customStatus = undefined } = {}) {
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!row) return;
+  const currentRaw = status || getStatus(userId);
+  const current = visibleStatus(currentRaw);
+  const cs = customStatus !== undefined ? customStatus : customStatusPublic(row);
+  const seenGuilds = new Set();
   for (const guildId of userGuildIds(userId)) {
-    broadcastGuild(guildId, { type: 'PRESENCE_UPDATE', data: { userId, status, guildId } });
+    seenGuilds.add(guildId);
+    broadcastGuild(guildId, { type: 'PRESENCE_UPDATE', data: { userId, status: current, customStatus: cs, guildId } });
+  }
+  const friendIds = db.prepare('SELECT friend_id FROM friends WHERE user_id = ?').all(userId).map((r) => r.friend_id);
+  for (const fid of friendIds) {
+    sendToUser(fid, { type: 'PRESENCE_UPDATE', data: { userId, status: current, customStatus: cs } });
+  }
+}
+
+export function getVoiceState(userId) {
+  const st = voiceStates.get(userId);
+  if (!st) return null;
+  return {
+    userId: st.userId,
+    guildId: st.guildId,
+    channelId: st.channelId,
+    selfMute: st.selfMute,
+    selfDeaf: st.selfDeaf,
+    video: st.video,
+    streaming: st.streaming,
+  };
+}
+
+export function voiceStatesInChannel(channelId) {
+  return [...voiceStates.values()]
+    .filter((s) => s.channelId === channelId)
+    .map(publicVoiceState);
+}
+
+function publicVoiceState(s) {
+  return {
+    userId: s.userId,
+    guildId: s.guildId,
+    channelId: s.channelId,
+    selfMute: s.selfMute,
+    selfDeaf: s.selfDeaf,
+    video: s.video,
+    streaming: s.streaming,
+  };
+}
+
+function visibleVoiceStates(userId) {
+  const guilds = new Set(userGuildIds(userId));
+  const out = [];
+  for (const st of voiceStates.values()) {
+    if (st.guildId && guilds.has(st.guildId)) out.push(publicVoiceState(st));
+  }
+  return out;
+}
+
+function broadcastVoiceState(st) {
+  if (!st) return;
+  const payload = { type: 'VOICE_STATE_UPDATE', data: publicVoiceState(st) };
+  const channel = getChannelRow(st.channelId);
+  if (st.guildId) broadcastGuild(st.guildId, payload);
+  else if (channel) broadcastUsers(getDmMemberIds(channel.id), payload);
+}
+
+function clearVoice(client, { announce = true } = {}) {
+  const st = voiceStates.get(client.userId);
+  if (!st || st.ws !== client.ws) return;
+  voiceStates.delete(client.userId);
+  if (announce) {
+    const cleared = {
+      userId: st.userId,
+      guildId: st.guildId,
+      channelId: null,
+      selfMute: false,
+      selfDeaf: false,
+      video: false,
+      streaming: false,
+    };
+    broadcastVoiceState(cleared);
   }
 }
 
 export function initHub(server) {
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 128 * 1024 });
 
   wss.on('connection', (ws, req) => {
     let token = null;
@@ -74,35 +213,50 @@ export function initHub(server) {
       return;
     }
 
+    const { status, cameOnline } = addConnection(user.id, user.presence);
     const client = {
       ws,
       userId: user.id,
-      status: presence.get(user.id)?.status && VALID_STATUS.has(presence.get(user.id).status) ? presence.get(user.id).status : 'online',
+      status,
       alive: true,
       sessionId: `${user.id}:${Date.now()}`,
     };
     clients.add(client);
 
-    const prev = presence.get(user.id);
-    presence.set(user.id, { status: client.status, connections: (prev?.connections || 0) + 1 });
-
-    ws.on('pong', () => {
+    const onPong = () => {
       client.alive = true;
-    });
+    };
+    ws.on('pong', onPong);
 
+    // READY
+    const guilds = userGuildsDetail(user.id);
     ws.send(
       JSON.stringify({
         type: 'READY',
         data: {
           sessionId: client.sessionId,
-          user: publicUser(user),
-          guildIds: userGuildIds(user.id),
+          user: publicUser(user, { presence: status === 'invisible' ? 'invisible' : status }),
+          guilds,
+          guildIds: guilds.map((g) => g.id),
+          dms: dmChannelsForUser(user.id),
+          friends: friendsPayload(user.id),
+          readStates: db
+            .prepare('SELECT * FROM read_states WHERE user_id = ? ORDER BY last_read_at DESC')
+            .all(user.id)
+            .map(readStatePublic),
           onlineUserIds: onlineUserIds(),
+          voiceStates: visibleVoiceStates(user.id),
           heartbeatInterval: 30000,
         },
       })
     );
-    if (!prev || prev.connections === 0) broadcastPresence(user.id, 'online');
+
+    if (cameOnline && status !== 'invisible') {
+      broadcastPresenceForUser(user.id, { status });
+    } else if (cameOnline) {
+      // invisible: tell others offline, don't advertise presence
+      broadcastPresenceForUser(user.id, { status: 'offline' });
+    }
 
     ws.on('message', (raw) => {
       client.alive = true;
@@ -116,22 +270,33 @@ export function initHub(server) {
       const type = String(msg.type || '').toUpperCase();
       const data = msg.data && typeof msg.data === 'object' ? msg.data : msg;
 
+      const sendSelf = (obj) => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+      };
+      const sendErr = (message, code = 4000) =>
+        sendSelf({ type: 'ERROR', data: { code, message } });
+
       if (type === 'PING') {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'PONG', data: { time: Date.now() } }));
+        sendSelf({ type: 'PONG', data: { time: Date.now() } });
         return;
       }
 
       if (type === 'TYPING_START') {
-        const channel = db.prepare('SELECT * FROM channels WHERE id = ?').get(String(data.channelId || ''));
+        const channel = getChannelRow(String(data.channelId || ''));
         if (!channel) return;
-        if (!guildMemberIds(channel.guild_id).has(user.id)) return;
-        broadcastGuild(
-          channel.guild_id,
+        if (channel.guild_id) {
+          if (!isMember(channel.guild_id, user.id)) return;
+          if (!canChannel(channel, user.id, PERMS.SEND_MESSAGES)) return;
+        } else if (!isDmMember(channel.id, user.id)) {
+          return;
+        }
+        broadcastChannel(
+          channel,
           {
             type: 'TYPING_START',
             data: {
               channelId: channel.id,
-              guildId: channel.guild_id,
+              guildId: channel.guild_id || null,
               userId: user.id,
               username: user.username,
               displayName: user.display_name || user.username,
@@ -144,25 +309,125 @@ export function initHub(server) {
       }
 
       if (type === 'PRESENCE_UPDATE') {
-        const status = VALID_STATUS.has(data.status) ? data.status : null;
-        if (!status) return;
-        client.status = status;
-        const cur = presence.get(user.id);
-        if (cur) cur.status = status;
-        broadcastPresence(user.id, status);
+        let changedStatus = null;
+        if (typeof data.status === 'string' && VALID_STATUS.has(data.status)) {
+          client.status = data.status;
+          setStatus(user.id, data.status);
+          db.prepare('UPDATE users SET presence = ? WHERE id = ?').run(data.status, user.id);
+          changedStatus = data.status;
+        }
+        if (Object.prototype.hasOwnProperty.call(data, 'customStatus')) {
+          const cs = data.customStatus;
+          if (cs === null) {
+            db.prepare(
+              'UPDATE users SET custom_status_text = NULL, custom_status_emoji = NULL, custom_status_expires = NULL WHERE id = ?'
+            ).run(user.id);
+          } else if (cs && typeof cs === 'object') {
+            const text = typeof cs.text === 'string' ? cs.text.trim().slice(0, 128) : '';
+            const emoji = typeof cs.emoji === 'string' ? cs.emoji.trim().slice(0, 32) : null;
+            const exp = Number.isFinite(Number(cs.expiresAt)) && Number(cs.expiresAt) > 0 ? Number(cs.expiresAt) : null;
+            db.prepare(
+              'UPDATE users SET custom_status_text = ?, custom_status_emoji = ?, custom_status_expires = ? WHERE id = ?'
+            ).run(text || null, emoji || null, exp, user.id);
+          }
+        }
+        broadcastPresenceForUser(user.id, { status: changedStatus || getStatus(user.id) });
+        return;
+      }
+
+      if (type === 'VOICE_JOIN') {
+        const channelId = String(data.channelId || '');
+        const guildId = data.guildId ? String(data.guildId) : null;
+        const channel = getChannelRow(channelId);
+        if (!channel || ![2, 13].includes(channel.type)) {
+          sendErr('Unknown voice channel');
+          return;
+        }
+        if (channel.guild_id) {
+          if (guildId && channel.guild_id !== guildId) {
+            sendErr('Channel does not belong to guild');
+            return;
+          }
+          if (!isMember(channel.guild_id, user.id) || !canChannel(channel, user.id, PERMS.CONNECT)) {
+            sendErr('Missing Access');
+            return;
+          }
+        } else if (!isDmMember(channel.id, user.id)) {
+          sendErr('Missing Access');
+          return;
+        }
+        // leave previous channel first
+        const prev = voiceStates.get(user.id);
+        if (prev && prev.channelId !== channel.id) clearVoice(client, { announce: true });
+        const state = {
+          userId: user.id,
+          guildId: channel.guild_id || null,
+          channelId: channel.id,
+          selfMute: !!data.selfMute,
+          selfDeaf: !!data.selfDeaf,
+          video: !!data.video,
+          streaming: !!data.streaming,
+          ws,
+        };
+        const existing = voiceStates.get(user.id);
+        if (existing) {
+          state.selfMute = !!data.selfMute || existing.selfMute;
+          state.selfDeaf = !!data.selfDeaf || existing.selfDeaf;
+        }
+        voiceStates.set(user.id, state);
+        sendSelf({
+          type: 'VOICE_STATE_LIST',
+          data: {
+            guildId: state.guildId,
+            channelId: state.channelId,
+            states: voiceStatesInChannel(state.channelId),
+          },
+        });
+        broadcastVoiceState(state);
+        return;
+      }
+
+      if (type === 'VOICE_LEAVE') {
+        clearVoice(client, { announce: true });
+        return;
+      }
+
+      if (type === 'VOICE_STATE_UPDATE') {
+        const st = voiceStates.get(user.id);
+        if (!st || st.ws !== ws) return;
+        if (typeof data.selfMute === 'boolean') st.selfMute = data.selfMute;
+        if (typeof data.selfDeaf === 'boolean') st.selfDeaf = data.selfDeaf;
+        if (typeof data.video === 'boolean') st.video = data.video;
+        if (typeof data.streaming === 'boolean') st.streaming = data.streaming;
+        broadcastVoiceState(st);
+        return;
+      }
+
+      if (type === 'VOICE_SIGNAL') {
+        const targetId = String(data.toUserId || '');
+        const st = voiceStates.get(user.id);
+        const target = voiceStates.get(targetId);
+        if (!st || st.ws !== ws) {
+          sendErr('Not in voice');
+          return;
+        }
+        if (!target || target.channelId !== st.channelId || target.guildId !== st.guildId) {
+          sendErr('Target not in voice channel');
+          return;
+        }
+        sendToUser(targetId, {
+          type: 'VOICE_SIGNAL',
+          data: { fromUserId: user.id, data: data.data ?? null },
+        });
+        return;
       }
     });
 
     ws.on('close', () => {
       clients.delete(client);
-      const cur = presence.get(user.id);
-      if (cur) {
-        cur.connections = Math.max(0, cur.connections - 1);
-        if (cur.connections === 0) {
-          presence.set(user.id, { status: 'offline', connections: 0 });
-          broadcastPresence(user.id, 'offline');
-        }
-      }
+      clearVoice(client, { announce: true });
+      const { wentOffline } = removeConnection(user.id);
+      if (wentOffline) broadcastPresenceForUser(user.id, { status: 'offline' });
     });
 
     ws.on('error', () => {
@@ -193,3 +458,5 @@ export function initHub(server) {
   wss.on('close', () => clearInterval(heartbeat));
   return wss;
 }
+
+export { getVisibleStatus };

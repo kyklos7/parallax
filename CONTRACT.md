@@ -1,4 +1,4 @@
-# PARALLAX API + Gateway Contract
+# Untitled Chat API + Gateway Contract
 
 Status: **phase 1** (M0 endpoints remain backward-compatible).
 Base URL: `https://parallax-api.kyklos.dev` · Gateway: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`

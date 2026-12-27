@@ -48,6 +48,13 @@ export async function api(path, { method = 'GET', body, token } = {}) {
     data = null;
   }
   if (!res.ok) {
+    if (res.status === 401 && auth && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new Event('parallax:unauthorized'));
+      } catch {
+        /* ignore */
+      }
+    }
     throw new ApiError((data && (data.error || data.message)) || `Request failed (${res.status})`, res.status);
   }
   return data;
@@ -58,6 +65,8 @@ export const apiHealth = () => api('/api/health', { token: '' });
 export const registerUser = (payload) => api('/api/auth/register', { method: 'POST', body: payload, token: '' });
 export const loginUser = (payload) => api('/api/auth/login', { method: 'POST', body: payload, token: '' });
 export const fetchMe = () => api('/api/users/@me');
+export const logoutSession = () => api('/api/auth/logout', { method: 'POST' });
+export const logoutAllSessions = () => api('/api/auth/logout-all', { method: 'POST' });
 
 export const updateProfile = (payload) => api('/api/users/@me', { method: 'PATCH', body: payload });
 

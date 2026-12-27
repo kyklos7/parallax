@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
-import { fetchMe, getToken, loginUser, registerUser, setToken } from './api.js';
+import {
+  fetchMe,
+  getToken,
+  loginUser,
+  logoutAllSessions,
+  logoutSession,
+  registerUser,
+  setToken,
+} from './api.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
 import { storageSet } from './lib/storage.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
@@ -370,12 +378,46 @@ export default function App() {
     setNotice('');
   }, []);
 
-  const onLogout = useCallback(() => {
-    setToken('');
-    setTokenState('');
-    setUser(null);
-    navigate('/login', { replace: true });
-  }, [navigate]);
+  const clearSession = useCallback(
+    (message) => {
+      setToken('');
+      setTokenState('');
+      setUser(null);
+      if (message) setNotice(message);
+      navigate('/login', { replace: true });
+    },
+    [navigate]
+  );
+
+  const onLogout = useCallback(
+    async (options = {}) => {
+      const all = !!(options && options.all);
+      const localOnly = !!(options && options.local);
+      if (!localOnly && getToken()) {
+        try {
+          if (all) await logoutAllSessions();
+          else await logoutSession();
+        } catch {
+          /* even if the session was already gone, still clear locally */
+        }
+      }
+      clearSession();
+    },
+    [clearSession]
+  );
+
+  const onUnauthorized = useCallback(() => {
+    clearSession('Your session expired. Please log in again.');
+  }, [clearSession]);
+
+  // Any authenticated REST call that comes back 401 clears the local session.
+  useEffect(() => {
+    const handler = () => {
+      if (getToken()) onUnauthorized();
+    };
+    window.addEventListener('parallax:unauthorized', handler);
+    return () => window.removeEventListener('parallax:unauthorized', handler);
+  }, [onUnauthorized]);
 
   // Invite links: hold the code until the user is authenticated.
   useEffect(() => {
@@ -421,6 +463,7 @@ export default function App() {
       messageId={route.messageId}
       navigate={navigate}
       onLogout={onLogout}
+      onUnauthorized={onUnauthorized}
       pendingInvite={inviteCode}
       onInviteConsumed={() => setInviteCode(null)}
       theme={theme}

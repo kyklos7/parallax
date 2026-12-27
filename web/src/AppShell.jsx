@@ -5,6 +5,7 @@ import {
   ChevronIcon,
   CloseIcon,
   CrownIcon,
+  DoorIcon,
   ParallaxMark,
   EditIcon,
   GIFIcon,
@@ -1809,7 +1810,7 @@ function UserModal({ user, onClose, onLogout }) {
 // app shell
 // ---------------------------------------------------------------------------
 
-export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
+export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUnauthorized, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
   const [guilds, setGuilds] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -2029,7 +2030,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       } catch (err) {
         if (cancelled) return;
         if (err.status === 401) {
-          onLogout();
+          onUnauthorized?.();
           return;
         }
         showToast(err.message || 'Could not load your servers');
@@ -2557,9 +2558,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
         handlersRef.current?.(msg);
       };
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (wsRef.current === ws) wsRef.current = null;
         if (stopped) return;
+        if (event && event.code === 4001) {
+          onUnauthorized?.();
+          return;
+        }
         setWsStatus('disconnected');
         try {
           voiceRef.current?.handleSocketClose?.();
@@ -2639,6 +2644,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
+  function handleLogoutAll() {
+    onLogout?.({ all: true });
+  }
+
   function openUserStatusMenu(e) {
     const rect = e.currentTarget ? e.currentTarget.getBoundingClientRect() : null;
     const x = e.clientX || (rect ? rect.left : 16);
@@ -2656,7 +2665,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => setSettingsOpen(true) },
         { label: 'Copy User ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(user.id) },
         { divider: true },
-        { label: 'Log Out', icon: <CloseIcon size={16} />, danger: true, onClick: onLogout },
+        {
+          label: 'Log Out All Devices',
+          icon: <CloseIcon size={16} />,
+          danger: true,
+          onClick: handleLogoutAll,
+        },
+        { label: 'Log Out', icon: <DoorIcon size={16} />, danger: true, onClick: () => onLogout?.() },
       ],
     });
   }
@@ -3351,7 +3366,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             user={user}
             onStatus={setPresence}
             onSettings={() => setSettingsOpen(true)}
-            onLogout={onLogout}
+            onLogout={() => onLogout?.()}
+            onLogoutAll={handleLogoutAll}
             onCopyId={copyToClipboard}
           />
         ) : showFriends ? (
@@ -3516,7 +3532,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               <div className="no-guild-user">
                 <Avatar user={user} size={28} status="online" />
                 <span>{user.displayName || user.username}</span>
-                <button className="link-btn" onClick={onLogout}>
+                <button className="link-btn" onClick={() => onLogout?.()}>
                   Log Out
                 </button>
               </div>
@@ -3626,7 +3642,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           }}
           voice={voice}
           onClose={() => setSettingsOpen(false)}
-          onLogout={onLogout}
+          onLogout={() => onLogout?.()}
+          onLogoutAll={handleLogoutAll}
           onUpdateProfile={handleUpdateProfile}
           onCopyId={copyToClipboard}
         />

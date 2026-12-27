@@ -264,6 +264,7 @@ export default function SettingsModal({
   voice,
   onClose,
   onLogout,
+  onLogoutAll,
   onUpdateProfile,
   onCopyId,
 }) {
@@ -388,8 +389,11 @@ export default function SettingsModal({
             <button className="btn btn-primary" onClick={onClose}>
               Done
             </button>
-            <button className="btn btn-ghost" onClick={onLogout}>
+            <button className="btn btn-ghost" onClick={() => onLogout?.()}>
               Log Out
+            </button>
+            <button className="btn btn-ghost btn-small settings-logout-all" onClick={() => (onLogoutAll || onLogout)?.()}>
+              Log Out All Devices
             </button>
           </div>
         </nav>

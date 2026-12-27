@@ -139,7 +139,7 @@ const STATUS_OPTIONS = [
   { id: 'invisible', label: 'Invisible' },
 ];
 
-export function MobileYouPanel({ user, onStatus, onSettings, onLogout, onCopyId }) {
+export function MobileYouPanel({ user, onStatus, onSettings, onLogout, onLogoutAll, onCopyId }) {
   const [openStatus, setOpenStatus] = useState(false);
   const name = user.displayName || user.username;
   return (
@@ -199,6 +199,10 @@ export function MobileYouPanel({ user, onStatus, onSettings, onLogout, onCopyId 
       </div>
 
       <div className="mobile-you-section">
+        <button type="button" className="mobile-you-row danger" onClick={onLogoutAll}>
+          <span>Log Out All Devices</span>
+          <CloseIcon size={18} />
+        </button>
         <button type="button" className="mobile-you-row danger" onClick={onLogout}>
           <span>Log Out</span>
           <CloseIcon size={18} />

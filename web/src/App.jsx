@@ -27,7 +27,28 @@ function parseRoute(path) {
   if (parts[0] === 'login') return { name: 'login' };
   if (parts[0] === 'register') return { name: 'register' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'friends') {
+    return {
+      name: 'app',
+      view: 'friends',
+      friendsTab: parts[1] || null,
+      guildId: null,
+      channelId: null,
+      messageId: null,
+    };
+  }
   if (parts[0] === 'channels') {
+    if (parts[1] === '@me') {
+      return {
+        name: 'app',
+        view: parts[2] ? 'dm' : 'friends',
+        dmId: parts[2] || null,
+        friendsTab: null,
+        guildId: null,
+        channelId: null,
+        messageId: parts[3] || null,
+      };
+    }
     return {
       name: 'app',
       guildId: parts[1] || null,
@@ -392,6 +413,9 @@ export default function App() {
       token={token}
       user={user}
       onUserUpdate={setUser}
+      view={route.view || null}
+      friendsTab={route.friendsTab || null}
+      dmId={route.dmId || null}
       guildId={route.guildId}
       channelId={route.channelId}
       messageId={route.messageId}

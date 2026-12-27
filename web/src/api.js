@@ -25,7 +25,8 @@ export class ApiError extends Error {
 
 export async function api(path, { method = 'GET', body, token } = {}) {
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   const auth = token === undefined ? getToken() : token;
   if (auth) headers.Authorization = `Bearer ${auth}`;
 
@@ -34,7 +35,7 @@ export async function api(path, { method = 'GET', body, token } = {}) {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body !== undefined ? (isForm ? body : JSON.stringify(body)) : undefined,
     });
   } catch {
     throw new ApiError("Can't reach Parallax. Check your connection and try again.", 0);
@@ -104,3 +105,52 @@ export const fetchPins = (channelId) => api(`/api/channels/${channelId}/pins?lim
 export const editMessage = (messageId, content) =>
   api(`/api/messages/${messageId}`, { method: 'PATCH', body: { content } });
 export const deleteMessage = (messageId) => api(`/api/messages/${messageId}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Friends, blocks, DMs
+// ---------------------------------------------------------------------------
+
+export const fetchFriends = () => api('/api/friends');
+export const sendFriendRequest = (username) =>
+  api('/api/friends/requests', { method: 'POST', body: { username } });
+export const acceptFriendRequest = (id) =>
+  api(`/api/friends/requests/${id}/accept`, { method: 'POST', body: {} });
+export const declineFriendRequest = (id) =>
+  api(`/api/friends/requests/${id}/decline`, { method: 'POST', body: {} });
+export const removeFriend = (userId) => api(`/api/friends/${userId}`, { method: 'DELETE' });
+export const fetchBlocks = () => api('/api/blocks');
+export const blockUser = (userId) => api(`/api/blocks/${userId}`, { method: 'PUT', body: {} });
+export const unblockUser = (userId) => api(`/api/blocks/${userId}`, { method: 'DELETE' });
+
+export const fetchDms = () => api('/api/dms');
+export const createDm = (recipientId) => api('/api/dms', { method: 'POST', body: { recipientId } });
+export const createGroupDm = (recipientIds, name) =>
+  api('/api/group-dms', { method: 'POST', body: { recipientIds, ...(name ? { name } : {}) } });
+export const updateChannel = (channelId, payload) =>
+  api(`/api/channels/${channelId}`, { method: 'PATCH', body: payload });
+export const deleteChannel = (channelId) => api(`/api/channels/${channelId}`, { method: 'DELETE' });
+export const addGroupDmMember = (channelId, userId) =>
+  api(`/api/channels/${channelId}/members`, { method: 'POST', body: { userId } });
+export const removeGroupDmMember = (channelId, userId) =>
+  api(`/api/channels/${channelId}/members/${userId}`, { method: 'DELETE' });
+
+export const fetchReadStates = () => api('/api/users/@me/read-states');
+export const ackChannel = (channelId, messageId) =>
+  api(`/api/channels/${channelId}/read`, {
+    method: 'PUT',
+    body: messageId ? { messageId } : {},
+  });
+
+export const fetchInbox = () => api('/api/users/@me/inbox');
+export const markInboxRead = (channelId) =>
+  api('/api/users/@me/inbox/read', { method: 'POST', body: channelId ? { channelId } : {} });
+export const fetchNotificationSettings = () => api('/api/users/@me/notification-settings');
+export const patchNotificationSettings = (payload) =>
+  api('/api/users/@me/notification-settings', { method: 'PATCH', body: payload });
+
+export const uploadFile = (file, { channelId } = {}) => {
+  const form = new FormData();
+  form.append('file', file);
+  if (channelId) form.append('channelId', channelId);
+  return api('/api/uploads', { method: 'POST', body: form });
+};

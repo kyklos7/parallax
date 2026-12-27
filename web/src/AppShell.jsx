@@ -32,23 +32,38 @@ import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
+import FriendsView from './components/FriendsView.jsx';
+import NotificationsView from './components/NotificationsView.jsx';
+import {
+  MobileTabBar,
+  MobileTopBar,
+  MobileYouPanel,
+  useIsMobile,
+  useVisualViewport,
+} from './mobile/MobileChrome.jsx';
 import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel } from './voice/index.js';
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import { storageGet, storageRemove, storageSet } from './lib/storage.js';
+import { useLongPress } from './lib/touch.js';
 import {
   API_BASE,
+  ackChannel,
   addReaction,
   createChannel,
   createGuild,
   createInvite,
   deleteMessage,
   editMessage,
+  fetchBlocks,
+  fetchFriends,
   fetchGuild,
   fetchGuilds,
+  fetchInbox,
   fetchMessages,
   fetchPins,
+  fetchReadStates,
   getToken,
   joinInvite,
   mediaUrl,
@@ -167,6 +182,35 @@ function Toggle({ checked, onChange, label }) {
 // server rail
 // ---------------------------------------------------------------------------
 
+function RailGuildButton({ guild, active, onSelect, onGuildContextMenu }) {
+  const lp = useLongPress(
+    ({ clientX, clientY }) =>
+      onGuildContextMenu &&
+      onGuildContextMenu(guild, {
+        clientX,
+        clientY,
+        preventDefault() {},
+        stopPropagation() {},
+      }),
+    () => onSelect(guild.id)
+  );
+  return (
+    <div className="rail-item">
+      <span className={`rail-pill ${active ? 'active' : ''}`} />
+      <button
+        className={`rail-guild ${active ? 'active' : ''}`}
+        style={{ background: guild.icon ? undefined : colorFor(guild.id) }}
+        title={guild.name}
+        aria-label={guild.name}
+        onContextMenu={(e) => onGuildContextMenu && onGuildContextMenu(guild, e)}
+        {...lp}
+      >
+        {guild.icon ? <img src={guild.icon} alt="" /> : (guild.name || '?').slice(0, 2).toUpperCase()}
+      </button>
+    </div>
+  );
+}
+
 function ServerRail({ guilds, activeGuildId, onSelect, onAdd, onGuildContextMenu }) {
   return (
     <nav className="server-rail" aria-label="Servers">
@@ -178,24 +222,15 @@ function ServerRail({ guilds, activeGuildId, onSelect, onAdd, onGuildContextMenu
         <ParallaxMark size={28} mono />
       </button>
       <div className="rail-divider" />
-      {guilds.map((g) => {
-        const active = g.id === activeGuildId;
-        return (
-          <div key={g.id} className="rail-item">
-            <span className={`rail-pill ${active ? 'active' : ''}`} />
-            <button
-              className={`rail-guild ${active ? 'active' : ''}`}
-              style={{ background: g.icon ? undefined : colorFor(g.id) }}
-              title={g.name}
-              aria-label={g.name}
-              onClick={() => onSelect(g.id)}
-              onContextMenu={(e) => onGuildContextMenu && onGuildContextMenu(g, e)}
-            >
-              {g.icon ? <img src={g.icon} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}
-            </button>
-          </div>
-        );
-      })}
+      {guilds.map((g) => (
+        <RailGuildButton
+          key={g.id}
+          guild={g}
+          active={g.id === activeGuildId}
+          onSelect={onSelect}
+          onGuildContextMenu={onGuildContextMenu}
+        />
+      ))}
       <div className="rail-item">
         <button className="rail-add" aria-label="Add a server" title="Add a server" onClick={onAdd}>
           <PlusIcon size={24} />
@@ -208,6 +243,30 @@ function ServerRail({ guilds, activeGuildId, onSelect, onAdd, onGuildContextMenu
 // ---------------------------------------------------------------------------
 // channel sidebar
 // ---------------------------------------------------------------------------
+
+function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title }) {
+  const lp = useLongPress(
+    ({ clientX, clientY }) =>
+      onContextMenu &&
+      onContextMenu(channel, {
+        clientX,
+        clientY,
+        preventDefault() {},
+        stopPropagation() {},
+      }),
+    (e) => onSelect && onSelect(e)
+  );
+  return (
+    <button
+      className={className}
+      title={title}
+      onContextMenu={(e) => onContextMenu && onContextMenu(channel, e)}
+      {...lp}
+    >
+      {children}
+    </button>
+  );
+}
 
 function ChannelSidebar({
   guild,
@@ -298,15 +357,16 @@ function ChannelSidebar({
         {textChannels.map((c) => {
           const active = c.id === activeChannelId;
           return (
-            <button
+            <SidebarChannelButton
               key={c.id}
+              channel={c}
               className={`channel-row ${active ? 'active' : ''}`}
-              onClick={() => onSelectChannel(c.id)}
-              onContextMenu={(e) => onChannelContextMenu && onChannelContextMenu(c, e)}
+              onSelect={() => onSelectChannel(c.id)}
+              onContextMenu={onChannelContextMenu}
             >
               <HashIcon size={22} className="channel-icon" />
               <span className="channel-name">{c.name}</span>
-            </button>
+            </SidebarChannelButton>
           );
         })}
 
@@ -331,17 +391,18 @@ function ChannelSidebar({
               const connectedHere = voiceSnap && voiceSnap.joined && voiceSnap.channelId === c.id;
               return (
                 <React.Fragment key={c.id}>
-                  <button
+                  <SidebarChannelButton
+                    channel={c}
                     className={`channel-row channel-voice ${c.id === activeChannelId ? 'active' : ''} ${
                       connectedHere ? 'voice-connected-row' : ''
                     }`}
-                    onClick={() => onVoiceChannelClick && onVoiceChannelClick(c)}
-                    onContextMenu={(e) => onChannelContextMenu && onChannelContextMenu(c, e)}
+                    onSelect={() => onVoiceChannelClick && onVoiceChannelClick(c)}
+                    onContextMenu={onChannelContextMenu}
                     title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
                   >
                     <VolumeIcon size={22} className="channel-icon" />
                     <span className="channel-name">{c.name}</span>
-                  </button>
+                  </SidebarChannelButton>
                   {occupants.length ? (
                     <div className="voice-occupants">
                       {occupants.map((st) => {
@@ -564,14 +625,27 @@ function MessageRow({
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
   const hasContent = message.content != null && message.content !== '';
+  const rowRef = useRef(null);
+  const lp = useLongPress(({ clientX, clientY }) => {
+    onOpenMenu &&
+      onOpenMenu(message, {
+        clientX,
+        clientY,
+        currentTarget: rowRef.current,
+        preventDefault() {},
+        stopPropagation() {},
+      });
+  });
 
   return (
     <div
+      ref={rowRef}
       className={`msg ${newGroup ? 'msg-group-start' : ''} ${showDay ? 'msg-after-day' : ''} ${
         compact ? 'msg-compact' : ''
       } ${highlighted ? 'msg-highlighted' : ''}`}
       data-message-id={message.id}
       data-pinned={message.pinned ? '1' : '0'}
+      {...lp}
     >
       {showDay ? (
         <div className="day-divider" role="separator">
@@ -1278,27 +1352,47 @@ function Chat({
 // member list
 // ---------------------------------------------------------------------------
 
+function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
+  const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
+  const owner = member.user.id === guild.ownerId;
+  const lp = useLongPress(
+    ({ clientX, clientY }) =>
+      onMemberContextMenu &&
+      onMemberContextMenu(member, {
+        clientX,
+        clientY,
+        preventDefault() {},
+        stopPropagation() {},
+      }),
+    (e) => onMemberClick && onMemberClick(member, e)
+  );
+  return (
+    <div
+      className={`member-row clickable ${member.status === 'offline' ? 'offline' : ''}`}
+      onContextMenu={(e) => onMemberContextMenu && onMemberContextMenu(member, e)}
+      {...lp}
+    >
+      <Avatar user={{ ...member.user, displayName: name }} size={32} status={member.status} />
+      <span className="member-name">{name}</span>
+      {owner ? <CrownIcon size={13} className="member-crown" /> : null}
+    </div>
+  );
+}
+
 function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
   const members = guild.members || [];
   const online = members.filter((m) => m.status !== 'offline');
   const offline = members.filter((m) => m.status === 'offline');
 
-  const row = (m) => {
-    const name = (m.nickname || m.user.displayName || m.user.username) || m.user.username;
-    const owner = m.user.id === guild.ownerId;
-    return (
-      <div
-        className={`member-row clickable ${m.status === 'offline' ? 'offline' : ''}`}
-        key={m.user.id}
-        onClick={(e) => onMemberClick && onMemberClick(m, e)}
-        onContextMenu={(e) => onMemberContextMenu && onMemberContextMenu(m, e)}
-      >
-        <Avatar user={{ ...m.user, displayName: name }} size={32} status={m.status} />
-        <span className="member-name">{name}</span>
-        {owner ? <CrownIcon size={13} className="member-crown" /> : null}
-      </div>
-    );
-  };
+  const row = (m) => (
+    <MemberRow
+      key={m.user.id}
+      member={m}
+      guild={guild}
+      onMemberClick={onMemberClick}
+      onMemberContextMenu={onMemberContextMenu}
+    />
+  );
 
   return (
     <aside className="members" aria-label="Member list">
@@ -1611,7 +1705,7 @@ function UserModal({ user, onClose, onLogout }) {
 // app shell
 // ---------------------------------------------------------------------------
 
-export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange }) {
+export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
   const [guilds, setGuilds] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -1632,7 +1726,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
   const [pinsModal, setPinsModal] = useState(null);
+  const [friendsData, setFriendsData] = useState({ friends: [], incoming: [], outgoing: [] });
+  const [blocks, setBlocks] = useState([]);
+  const [friendsNonce, setFriendsNonce] = useState(0);
+  const [friendsLoading, setFriendsLoading] = useState(false);
+  const [readStates, setReadStates] = useState({});
+  const [unreadLocal, setUnreadLocal] = useState({});
+  const [inboxMentions, setInboxMentions] = useState(0);
+  const isMobile = useIsMobile();
+  const keyboardOpen = useVisualViewport(isMobile);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState(view === 'friends' ? 'friends' : 'messages');
   const jumpTriedRef = useRef(null);
+  const lastChannelPathRef = useRef(null);
 
   const wsRef = useRef(null);
   const handlersRef = useRef(null);
@@ -1685,6 +1792,61 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     },
     []
   );
+
+  // Mobile tabs mirror the /friends route.
+  useEffect(() => {
+    if (view === 'friends' && mobileTab !== 'notifications' && mobileTab !== 'you') setMobileTab('friends');
+    else if (view !== 'friends' && mobileTab === 'friends') setMobileTab('messages');
+  }, [view, mobileTab]);
+
+  // Friends, blocks, read states and inbox badge.
+  useEffect(() => {
+    let cancelled = false;
+    setFriendsLoading(true);
+    fetchFriends()
+      .then((d) => {
+        if (cancelled || !d) return;
+        setFriendsData({
+          friends: Array.isArray(d.friends) ? d.friends : [],
+          incoming: Array.isArray(d.incoming) ? d.incoming : [],
+          outgoing: Array.isArray(d.outgoing) ? d.outgoing : [],
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setFriendsLoading(false);
+      });
+    fetchBlocks()
+      .then((list) => {
+        if (!cancelled) setBlocks(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [friendsNonce]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchReadStates()
+      .then((list) => {
+        if (cancelled) return;
+        const map = {};
+        (list || []).forEach((r) => {
+          if (r && r.channelId) map[r.channelId] = r;
+        });
+        setReadStates(map);
+      })
+      .catch(() => {});
+    fetchInbox()
+      .then((d) => {
+        if (!cancelled) setInboxMentions((d && d.totalMentions) || 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Global shortcuts: Ctrl/Cmd+K quick switcher, Ctrl+/ shortcuts sheet.
   useEffect(() => {
@@ -1819,12 +1981,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
   // Landing on "/" while logged in with servers: open the first channel.
   useEffect(() => {
-    if (!booted || guildId) return;
+    if (!booted || guildId || view === 'friends') return;
     const first = guilds[0];
     if (!first) return;
     const ch = first.channels && first.channels[0];
     navigate(ch ? `/channels/${first.id}/${ch.id}` : `/channels/${first.id}`, { replace: true });
-  }, [booted, guildId, guilds, navigate]);
+  }, [booted, guildId, guilds, navigate, view]);
 
   // Keep the URL pointed at a valid channel.
   useEffect(() => {
@@ -1861,7 +2023,21 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
         setNewDividerId(divider);
         if (chrono.length) {
-          storageSet(`lastread:${channelId}`, chrono[chrono.length - 1].id);
+          const lastId = chrono[chrono.length - 1].id;
+          storageSet(`lastread:${channelId}`, lastId);
+          ackChannel(channelId, lastId)
+            .then((state) => {
+              if (!cancelled && state) {
+                setReadStates((prev) => ({ ...prev, [channelId]: state }));
+              }
+            })
+            .catch(() => {});
+          setUnreadLocal((prev) => {
+            if (!prev[channelId]) return prev;
+            const next = { ...prev };
+            delete next[channelId];
+            return next;
+          });
         }
       })
       .catch((err) => {
@@ -1927,6 +2103,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             /* ignore */
           }
         }
+        if (data?.friends) {
+          setFriendsData({
+            friends: Array.isArray(data.friends.friends) ? data.friends.friends : [],
+            incoming: Array.isArray(data.friends.incoming) ? data.friends.incoming : [],
+            outgoing: Array.isArray(data.friends.outgoing) ? data.friends.outgoing : [],
+          });
+        }
+        if (Array.isArray(data?.readStates)) {
+          const map = {};
+          data.readStates.forEach((r) => {
+            if (r && r.channelId) map[r.channelId] = r;
+          });
+          setReadStates(map);
+        }
         const ids = new Set(data?.onlineUserIds || []);
         setGuildDetail((prev) =>
           prev
@@ -1948,7 +2138,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         break;
       }
       case 'MESSAGE_CREATE': {
-        if (!data || data.channelId !== channelRef.current) break;
+        if (!data) break;
+        if (data.channelId !== channelRef.current) {
+          if (data.author && data.author.id !== user.id) {
+            setUnreadLocal((prev) => ({
+              ...prev,
+              [data.channelId]: (prev[data.channelId] || 0) + 1,
+            }));
+          }
+          break;
+        }
         setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
         storageSet(`lastread:${data.channelId}`, data.id);
         setTyping((prev) => {
@@ -1968,6 +2167,34 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       case 'MESSAGE_DELETE': {
         if (!data) break;
         setMessages((prev) => prev.filter((m) => m.id !== data.id));
+        break;
+      }
+      case 'CHANNEL_ACK': {
+        if (!data || !data.channelId) break;
+        setReadStates((prev) => ({
+          ...prev,
+          [data.channelId]: {
+            channelId: data.channelId,
+            lastMessageId: data.lastMessageId || null,
+            lastReadAt: data.lastReadAt,
+            mentionCount: 0,
+          },
+        }));
+        setUnreadLocal((prev) => {
+          if (!prev[data.channelId]) return prev;
+          const next = { ...prev };
+          delete next[data.channelId];
+          return next;
+        });
+        break;
+      }
+      case 'FRIEND_REQUEST':
+      case 'FRIEND_REQUEST_REMOVE':
+      case 'FRIEND_ADD':
+      case 'FRIEND_REMOVE':
+      case 'BLOCK_ADD':
+      case 'BLOCK_REMOVE': {
+        setFriendsNonce((n) => n + 1);
         break;
       }
       case 'CHANNEL_CREATE': {
@@ -1999,6 +2226,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'PRESENCE_UPDATE': {
         if (!data) break;
+        setFriendsData((prev) => ({
+          ...prev,
+          friends: (prev.friends || []).map((f) =>
+            f.user && f.user.id === data.userId
+              ? {
+                  ...f,
+                  status: data.status,
+                  user: {
+                    ...f.user,
+                    presence: data.status,
+                    customStatus: data.customStatus !== undefined ? data.customStatus : f.user.customStatus,
+                  },
+                }
+              : f
+          ),
+        }));
         setGuildDetail((prev) =>
           prev
             ? {
@@ -2414,6 +2657,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     mergeGuild(full);
     setGuildDetail(full);
     setModal(null);
+    setDrawerOpen(false);
+    setMobileTab('messages');
     const ch = full.channels && full.channels[0];
     navigate(ch ? `/channels/${full.id}/${ch.id}` : `/channels/${full.id}`);
   }
@@ -2428,6 +2673,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     const channel = await createChannel(guildId, name, type);
     addChannel(channel);
     setModal(null);
+    setDrawerOpen(false);
     navigate(`/channels/${guildId}/${channel.id}`);
   }
 
@@ -2442,6 +2688,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         return;
       }
     }
+    setDrawerOpen(false);
     navigate(`/channels/${guildId}/${c.id}`);
   }
 
@@ -2458,7 +2705,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
   function selectGuild(id) {
     if (!id) {
-      navigate('/');
+      navigate('/friends');
       return;
     }
     const g = guildsRef.current.find((x) => x.id === id);
@@ -2496,156 +2743,348 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return { id: voiceSnap.channelId, name: 'Voice', type: 2 };
   }, [voiceSnap?.channelId, guilds, guildDetail]);
 
-  return (
-    <div className="app">
-      <ServerRail
-        guilds={guilds}
-        activeGuildId={activeGuild ? guildId : null}
-        onSelect={selectGuild}
-        onAdd={() => setModal('add')}
-        onGuildContextMenu={openGuildContextMenu}
-      />
+  useEffect(() => {
+    if (guildId && channelId) lastChannelPathRef.current = `/channels/${guildId}/${channelId}`;
+  }, [guildId, channelId]);
 
-      {activeGuild ? (
-        <>
-          <ChannelSidebar
-            guild={activeGuild}
-            channels={channels}
-            activeChannelId={channelId}
-            user={user}
-            voice={voice}
-            voiceSnap={voiceSnap}
-            usersById={usersById}
-            voiceChannel={voiceChannel}
-            onSelectChannel={(cid) => navigate(`/channels/${activeGuild.id}/${cid}`)}
-            onCreateChannel={() => {
-              setChannelType(0);
-              setModal('channel');
+  const unreadTotal = useMemo(() => {
+    const mentions = Object.values(readStates).reduce((n, r) => n + (r && r.mentionCount ? r.mentionCount : 0), 0);
+    const local = Object.values(unreadLocal).reduce((n, x) => n + x, 0);
+    return mentions + local;
+  }, [readStates, unreadLocal]);
+
+  const activeMobileTab =
+    mobileTab === 'notifications' || mobileTab === 'you'
+      ? mobileTab
+      : view === 'friends'
+        ? 'friends'
+        : 'messages';
+
+  function goBackToMessages() {
+    setMobileTab('messages');
+    setDrawerOpen(false);
+    setMobileMembersOpen(false);
+    if (view === 'friends') {
+      const last = lastChannelPathRef.current;
+      if (last) {
+        navigate(last);
+        return;
+      }
+      const g = guilds.find((x) => x.id === guildId) || guilds[0];
+      const ch = g && g.channels && g.channels[0];
+      navigate(g ? (ch ? `/channels/${g.id}/${ch.id}` : `/channels/${g.id}`) : '/');
+    }
+  }
+
+  function handleMobileTab(tab) {
+    setDrawerOpen(false);
+    setMobileMembersOpen(false);
+    if (tab === 'friends') {
+      setMobileTab('friends');
+      if (view !== 'friends') navigate('/friends');
+      return;
+    }
+    if (tab === 'messages') {
+      setMobileTab('messages');
+      if (view === 'friends') {
+        const last = lastChannelPathRef.current;
+        if (last) {
+          navigate(last);
+          return;
+        }
+        const g = guilds.find((x) => x.id === guildId) || guilds[0];
+        const ch = g && g.channels && g.channels[0];
+        navigate(g ? (ch ? `/channels/${g.id}/${ch.id}` : `/channels/${g.id}`) : '/');
+      }
+      return;
+    }
+    setMobileTab(tab);
+  }
+
+  const showFriends = view === 'friends';
+  const mobileOverlayTab = isMobile && (mobileTab === 'notifications' || mobileTab === 'you');
+
+  const memberListHandlers = {
+    guild: guildDetail || activeGuild,
+    userId: user.id,
+    onMemberClick: (m, e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setProfilePopout({
+        member: m,
+        x: Math.max(16, rect.left - 300),
+        y: Math.min(rect.bottom, window.innerHeight - 420),
+      });
+    },
+    onMemberContextMenu: openMemberContextMenu,
+  };
+
+  const topbarTitle =
+    activeMobileTab === 'friends'
+      ? 'Friends'
+      : activeMobileTab === 'notifications'
+        ? 'Notifications'
+        : activeMobileTab === 'you'
+          ? 'You'
+          : activeGuild
+            ? activeChannel
+              ? `${activeChannel.type === 0 ? '#' : ''}${activeChannel.name}`
+              : activeGuild.name
+            : 'Parallax';
+
+  const topbarSubtitle =
+    activeMobileTab === 'messages' && activeGuild && activeChannel ? activeGuild.name : null;
+
+  return (
+    <div
+      className={`app ${isMobile ? 'is-mobile' : ''} ${keyboardOpen ? 'keyboard-open' : ''} ${
+        drawerOpen ? 'drawer-open' : ''
+      }`}
+    >
+      {isMobile ? (
+        <MobileTopBar
+          title={topbarTitle}
+          subtitle={topbarSubtitle}
+          onMenu={() => setDrawerOpen((v) => !v)}
+          onBack={activeMobileTab === 'notifications' || activeMobileTab === 'you' ? goBackToMessages : undefined}
+          showMenu={activeMobileTab === 'messages' || activeMobileTab === 'friends'}
+          right={
+            activeMobileTab === 'messages' && activeGuild && activeChannel && activeChannel.type === 0 ? (
+              <>
+                <button
+                  type="button"
+                  className="mobile-topbar-btn"
+                  aria-label="Pinned messages"
+                  title="Pinned messages"
+                  onClick={openPins}
+                >
+                  <PinIcon size={21} />
+                </button>
+                <button
+                  type="button"
+                  className="mobile-topbar-btn"
+                  aria-label="Show member list"
+                  title="Members"
+                  onClick={() => setMobileMembersOpen((v) => !v)}
+                >
+                  <MembersIcon size={21} />
+                </button>
+              </>
+            ) : null
+          }
+        />
+      ) : null}
+      <div className="app-body">
+        {!mobileOverlayTab ? (
+          <div className={`drawer ${drawerOpen ? 'open' : ''}`}>
+            <ServerRail
+              guilds={guilds}
+              activeGuildId={activeGuild ? guildId : null}
+              onSelect={selectGuild}
+              onAdd={() => setModal('add')}
+              onGuildContextMenu={openGuildContextMenu}
+            />
+            {showFriends ? (
+              <aside className="sidebar dm-sidebar">
+                <div className="sidebar-header dm-sidebar-head">
+                  <span className="sidebar-guild-name">Direct Messages</span>
+                </div>
+                <div className="dm-sidebar-placeholder">
+                  <p>Friends and DMs live here.</p>
+                </div>
+              </aside>
+            ) : activeGuild ? (
+              <ChannelSidebar
+                guild={activeGuild}
+                channels={channels}
+                activeChannelId={channelId}
+                user={user}
+                voice={voice}
+                voiceSnap={voiceSnap}
+                usersById={usersById}
+                voiceChannel={voiceChannel}
+                onSelectChannel={(cid) => {
+                  setDrawerOpen(false);
+                  navigate(`/channels/${activeGuild.id}/${cid}`);
+                }}
+                onCreateChannel={() => {
+                  setChannelType(0);
+                  setModal('channel');
+                }}
+                onCreateVoiceChannel={() => {
+                  setChannelType(2);
+                  setModal('channel');
+                }}
+                onVoiceChannelClick={handleVoiceChannelClick}
+                onChannelContextMenu={openChannelContextMenu}
+                onInvite={openInvite}
+                onUserMenu={() => setSettingsOpen(true)}
+                onUserStatusMenu={openUserStatusMenu}
+                onOpenAdd={() => setModal('add')}
+              />
+            ) : null}
+          </div>
+        ) : null}
+        {isMobile && drawerOpen ? (
+          <div className="mobile-backdrop drawer-backdrop" onClick={() => setDrawerOpen(false)} />
+        ) : null}
+
+        {mobileOverlayTab && mobileTab === 'notifications' ? (
+          <NotificationsView
+            onOpenChannel={(gid, cid, mid) => {
+              setMobileTab('messages');
+              if (gid) navigate(`/channels/${gid}/${cid}${mid ? `/${mid}` : ''}`);
+              else navigate(`/channels/@me/${cid}${mid ? `/${mid}` : ''}`);
             }}
-            onCreateVoiceChannel={() => {
-              setChannelType(2);
-              setModal('channel');
-            }}
-            onVoiceChannelClick={handleVoiceChannelClick}
-            onChannelContextMenu={openChannelContextMenu}
-            onInvite={openInvite}
-            onUserMenu={() => setSettingsOpen(true)}
-            onUserStatusMenu={openUserStatusMenu}
-            onOpenAdd={() => setModal('add')}
+            onUnreadChange={(n) => setInboxMentions(n)}
+            refreshKey={friendsNonce}
           />
-          <main className="chat">
-            {activeChannel && activeChannel.type !== 0 ? (
-              voiceSnap.joined && voiceSnap.channelId === activeChannel.id ? (
-                <VoiceCallView
-                  client={voice}
-                  currentUser={user}
-                  users={usersById}
+        ) : mobileOverlayTab && mobileTab === 'you' ? (
+          <MobileYouPanel
+            user={user}
+            onStatus={setPresence}
+            onSettings={() => setSettingsOpen(true)}
+            onLogout={onLogout}
+            onCopyId={copyToClipboard}
+          />
+        ) : showFriends ? (
+          <FriendsView
+            data={friendsData}
+            blocks={blocks}
+            loading={friendsLoading}
+            initialTab={friendsTab}
+            onRefresh={() => setFriendsNonce((n) => n + 1)}
+            onToast={showToast}
+          />
+        ) : activeGuild ? (
+          <>
+            <main className="chat">
+              {activeChannel && activeChannel.type !== 0 ? (
+                voiceSnap.joined && voiceSnap.channelId === activeChannel.id ? (
+                  <VoiceCallView
+                    client={voice}
+                    currentUser={user}
+                    users={usersById}
+                    channel={activeChannel}
+                    voiceStates={voiceSnap.states}
+                    className="voice-call-pane"
+                    onDisconnect={() => {
+                      try {
+                        voice.leave?.();
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                  />
+                ) : (
+                  <div className="voice-lobby">
+                    <div className="voice-lobby-icon">
+                      <VolumeIcon size={40} />
+                    </div>
+                    <h3>{activeChannel.name}</h3>
+                    <p>{activeChannel.topic || 'Hang out together with voice, video and screen share.'}</p>
+                    <button className="btn btn-primary" onClick={() => handleVoiceChannelClick(activeChannel)}>
+                      Join Voice
+                    </button>
+                  </div>
+                )
+              ) : activeChannel ? (
+                <Chat
+                  guild={activeGuild}
                   channel={activeChannel}
-                  voiceStates={voiceSnap.states}
-                  className="voice-call-pane"
-                  onDisconnect={() => {
-                    try {
-                      voice.leave?.();
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
+                  channels={channels}
+                  members={guildDetail?.members || []}
+                  roles={guildDetail?.roles || []}
+                  messages={messages}
+                  loading={messagesLoading}
+                  user={user}
+                  typingUsers={typingUsers}
+                  display={messageDisplay}
+                  newDividerId={newDividerId}
+                  jumpMessageId={messageId}
+                  onSend={handleSend}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                  onTyping={onTyping}
+                  onInvite={openInvite}
+                  onToggleMembers={() => (isMobile ? setMobileMembersOpen((v) => !v) : setMembersOpen((v) => !v))}
+                  onToggleReaction={handleToggleReaction}
+                  onTogglePin={handleTogglePin}
+                  onOpenPins={openPins}
                 />
               ) : (
-                <div className="voice-lobby">
-                  <div className="voice-lobby-icon">
-                    <VolumeIcon size={40} />
-                  </div>
-                  <h3>{activeChannel.name}</h3>
-                  <p>{activeChannel.topic || 'Hang out together with voice, video and screen share.'}</p>
-                  <button className="btn btn-primary" onClick={() => handleVoiceChannelClick(activeChannel)}>
-                    Join Voice
+                <div className="chat-empty">
+                  <h3>No text channels yet</h3>
+                  <p>Create a channel to start the conversation.</p>
+                  <button className="btn btn-primary" onClick={() => setModal('channel')}>
+                    Create Channel
                   </button>
                 </div>
-              )
-            ) : activeChannel ? (
-              <Chat
-                guild={activeGuild}
-                channel={activeChannel}
-                channels={channels}
-                members={guildDetail?.members || []}
-                roles={guildDetail?.roles || []}
-                messages={messages}
-                loading={messagesLoading}
-                user={user}
-                typingUsers={typingUsers}
-                display={messageDisplay}
-                newDividerId={newDividerId}
-                jumpMessageId={messageId}
-                onSend={handleSend}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-                onTyping={onTyping}
-                onInvite={openInvite}
-                onToggleMembers={() => setMembersOpen((v) => !v)}
-                onToggleReaction={handleToggleReaction}
-                onTogglePin={handleTogglePin}
-                onOpenPins={openPins}
-              />
-            ) : (
-              <div className="chat-empty">
-                <h3>No text channels yet</h3>
-                <p>Create a channel to start the conversation.</p>
-                <button className="btn btn-primary" onClick={() => setModal('channel')}>
-                  Create Channel
+              )}
+              {wsStatus !== 'connected' ? (
+                <div className="ws-banner" role="status">
+                  {wsStatus === 'connecting' ? 'Connecting to gateway…' : 'Gateway disconnected — reconnecting…'}
+                </div>
+              ) : null}
+            </main>
+            {!isMobile && membersOpen ? <MemberList {...memberListHandlers} /> : null}
+          </>
+        ) : (
+          <div className="no-guild">
+            <div className="no-guild-card">
+              <div className="no-guild-logo">
+                <ParallaxMark size={56} />
+              </div>
+              <h2>{booted ? 'Welcome to Parallax' : 'Loading your servers…'}</h2>
+              <p>
+                {booted
+                  ? 'Create a server for your crew, or join one with an invite code.'
+                  : 'Hang tight…'}
+              </p>
+              {booted ? (
+                <div className="no-guild-actions">
+                  <button className="btn btn-primary" onClick={() => setModal('create')}>
+                    Create a server
+                  </button>
+                  <button className="btn btn-ghost" onClick={() => setModal('join')}>
+                    Join a server
+                  </button>
+                </div>
+              ) : null}
+              <div className="no-guild-user">
+                <Avatar user={user} size={28} status="online" />
+                <span>{user.displayName || user.username}</span>
+                <button className="link-btn" onClick={onLogout}>
+                  Log Out
                 </button>
               </div>
-            )}
-            {wsStatus !== 'connected' ? (
-              <div className="ws-banner" role="status">
-                {wsStatus === 'connecting' ? 'Connecting to gateway…' : 'Gateway disconnected — reconnecting…'}
-              </div>
-            ) : null}
-          </main>
-          {membersOpen ? (
-            <MemberList
-              guild={guildDetail || activeGuild}
-              userId={user.id}
-              onMemberClick={(m, e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                setProfilePopout({ member: m, x: Math.max(16, rect.left - 300), y: Math.min(rect.bottom, window.innerHeight - 420) });
-              }}
-              onMemberContextMenu={openMemberContextMenu}
-            />
-          ) : null}
-        </>
-      ) : (
-        <div className="no-guild">
-          <div className="no-guild-card">
-            <div className="no-guild-logo">
-              <ParallaxMark size={56} />
-            </div>
-            <h2>{booted ? 'Welcome to Parallax' : 'Loading your servers…'}</h2>
-            <p>
-              {booted
-                ? 'Create a server for your crew, or join one with an invite code.'
-                : 'Hang tight…'}
-            </p>
-            {booted ? (
-              <div className="no-guild-actions">
-                <button className="btn btn-primary" onClick={() => setModal('create')}>
-                  Create a server
-                </button>
-                <button className="btn btn-ghost" onClick={() => setModal('join')}>
-                  Join a server
-                </button>
-              </div>
-            ) : null}
-            <div className="no-guild-user">
-              <Avatar user={user} size={28} status="online" />
-              <span>{user.displayName || user.username}</span>
-              <button className="link-btn" onClick={onLogout}>
-                Log Out
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {isMobile && mobileMembersOpen && !showFriends && !mobileOverlayTab && activeGuild ? (
+          <>
+            <div className="mobile-backdrop members-backdrop" onClick={() => setMobileMembersOpen(false)} />
+            <div className="mobile-members-sheet" role="dialog" aria-label="Member list">
+              <div className="mobile-sheet-head">
+                <span>Members</span>
+                <button type="button" aria-label="Close members" onClick={() => setMobileMembersOpen(false)}>
+                  <CloseIcon size={18} />
+                </button>
+              </div>
+              <MemberList {...memberListHandlers} />
+            </div>
+          </>
+        ) : null}
+      </div>
+
+      <div className="mobile-nav-host" hidden={!isMobile}>
+        <MobileTabBar
+          tab={activeMobileTab}
+          onChange={handleMobileTab}
+          unread={unreadTotal}
+          mentions={inboxMentions}
+        />
+      </div>
 
       {modal === 'add' ? <AddServerModal onClose={() => setModal(null)} goto={gotoModal} /> : null}
       {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} goto={gotoModal} /> : null}

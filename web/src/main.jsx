@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { applyTheme, loadTheme } from './lib/theme.js';
 import './styles.css';
+import './mobile.css';
 
 // Apply theme before first paint to avoid a flash.
 applyTheme(loadTheme());

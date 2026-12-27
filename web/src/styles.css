@@ -214,7 +214,8 @@ a:hover {
 
 .app {
   display: flex;
-  height: 100vh;
+  flex-direction: column;
+  height: var(--app-height, 100vh);
   width: 100vw;
   overflow: hidden;
   background: var(--frame);

@@ -42,7 +42,15 @@ async function register(page, u) {
 }
 
 console.log('e2e web:', WEB);
-const browser = await chromium.launch({ headless: true });
+// Host DNS can lag behind the Pages/Cloudflare records; map the two live hosts
+// explicitly so Chromium always resolves them (override with PW_HOST_RESOLVER).
+const resolverRules =
+  process.env.PW_HOST_RESOLVER ||
+  'MAP parallax.kyklos.dev 185.199.108.153, MAP parallax-api.kyklos.dev 104.21.37.13';
+const browser = await chromium.launch({
+  headless: true,
+  args: [`--host-resolver-rules=${resolverRules}`],
+});
 
 // ---------------------------------------------------------------- user A
 const ctxA = await browser.newContext({ viewport: { width: 1440, height: 900 } });

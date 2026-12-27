@@ -243,6 +243,26 @@ function clearVoice(client, { announce = true } = {}) {
   }
 }
 
+/** Close live WS connections whose session was revoked (or all of a user's sockets). */
+export function kickSessions(userId, { sessionIds = null, exceptSessionId = null, all = false } = {}) {
+  const set = sessionIds ? new Set(sessionIds) : null;
+  for (const client of [...clients]) {
+    if (client.userId !== userId) continue;
+    if (client.isBot) continue;
+    let match = false;
+    if (all) match = true;
+    else if (set) match = !!client.sid && set.has(client.sid);
+    else if (exceptSessionId) match = client.sid !== exceptSessionId;
+    if (!match) continue;
+    try {
+      client.ws.close(4001, 'Session revoked');
+    } catch {
+      /* ignore */
+    }
+    clients.delete(client);
+  }
+}
+
 export function initHub(server) {
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 128 * 1024 });
 
@@ -285,6 +305,9 @@ export function initHub(server) {
       status,
       alive: true,
       sessionId: `${user.id}:${Date.now()}`,
+      sid: payload?.sid || null,
+      tokenVersion: payload?.tv || 0,
+      isBot: !payload,
     };
     clients.add(client);
 
@@ -335,6 +358,22 @@ export function initHub(server) {
 
     ws.on('message', (raw) => {
       client.alive = true;
+      if (!client.isBot) {
+        const u = db.prepare('SELECT disabled, token_version FROM users WHERE id = ?').get(client.userId);
+        let valid = !!u && !u.disabled && (u.token_version || 0) === (client.tokenVersion || 0);
+        if (valid && client.sid) {
+          const sess = db.prepare('SELECT revoked FROM sessions WHERE id = ? AND user_id = ?').get(client.sid, client.userId);
+          valid = !!sess && !sess.revoked;
+        }
+        if (!valid) {
+          try {
+            ws.close(4001, 'Session revoked');
+          } catch {
+            /* ignore */
+          }
+          return;
+        }
+      }
       let msg;
       try {
         msg = JSON.parse(raw.toString());

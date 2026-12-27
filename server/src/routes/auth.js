@@ -8,6 +8,7 @@ import { uploadImage, saveUploadedFile } from '../storage.js';
 import { broadcastPresenceForUser } from '../hub.js';
 import { setStatus, VALID_STATUS, getStatus } from '../presence.js';
 import { verifyTotp } from '../totp.js';
+import { clearLoginFailures, loginFailureBlocked, recordLoginFailure } from '../ratelimit.js';
 
 const router = express.Router();
 
@@ -52,8 +53,7 @@ router.post('/api/auth/register', (req, res) => {
     ).run(id, username, email, hashPassword(password), displayName, null, now, dob, termsAcceptedAt);
   } catch (err) {
     if (uniqueViolation(err)) {
-      const msg = /username/i.test(err.message) ? 'Username is already taken' : 'Email is already registered';
-      throw httpError(409, msg);
+      throw httpError(409, 'Username or email is already in use');
     }
     throw err;
   }
@@ -69,10 +69,17 @@ router.post('/api/auth/login', (req, res) => {
   const user = db
     .prepare('SELECT * FROM users WHERE lower(email) = ? OR lower(username) = ?')
     .get(identifier, identifier);
+  const acctKey = user ? `acct:${user.id}` : `login:${identifier}`;
+  const loginKey = `login:${identifier}`;
+  if (loginFailureBlocked(acctKey, res) || loginFailureBlocked(loginKey, res)) return;
   if (!user || user.deleted_at || !verifyPassword(password, user.password_hash)) {
+    recordLoginFailure(acctKey);
+    recordLoginFailure(loginKey);
     throw httpError(401, 'Invalid credentials');
   }
   if (user.disabled) throw httpError(403, 'Account disabled');
+  clearLoginFailures(acctKey);
+  clearLoginFailures(loginKey);
   if (user.totp_enabled) {
     const challengeId = snowflake();
     const challengeToken = crypto.randomBytes(24).toString('hex');
@@ -98,6 +105,8 @@ router.post('/api/auth/login/2fa', (req, res) => {
   }
   const user = getUserRow(ch.user_id);
   if (!user || user.disabled || user.deleted_at) throw httpError(401, 'Invalid credentials');
+  const failKey = `acct2fa:${user.id}`;
+  if (loginFailureBlocked(failKey, res)) return;
   let ok = false;
   if (typeof body.code === 'string' && verifyTotp(user.totp_secret, body.code)) ok = true;
   if (!ok && typeof body.backupCode === 'string' && body.backupCode.trim()) {
@@ -110,7 +119,11 @@ router.post('/api/auth/login/2fa', (req, res) => {
       ok = true;
     }
   }
-  if (!ok) throw httpError(401, 'Invalid code');
+  if (!ok) {
+    recordLoginFailure(failKey);
+    throw httpError(401, 'Invalid code');
+  }
+  clearLoginFailures(failKey);
   db.prepare('UPDATE login_challenges SET used = 1 WHERE id = ?').run(ch.id);
   const auth = issueAuth(user, req);
   res.json({ token: auth.token, user: selfUser(auth.user) });

@@ -21,6 +21,7 @@ import { cleanText, httpError, publicUser, snowflake } from '../util.js';
 import { selfUser, userWithLivePresence } from '../serialize.js';
 import { generateTotpSecret, verifyTotp, otpauthUrl } from '../totp.js';
 import { getNotificationSettings, getHighlights } from '../notify.js';
+import { kickSessions } from '../hub.js';
 
 const router = express.Router();
 
@@ -142,6 +143,7 @@ router.get('/api/users/@me/sessions', authRequired, (req, res) => {
 router.delete('/api/users/@me/sessions/:id', authRequired, (req, res) => {
   const changes = revokeSession(req.user.id, req.params.id);
   if (!changes) throw httpError(404, 'Unknown Session');
+  kickSessions(req.user.id, { sessionIds: [req.params.id] });
   res.status(204).end();
 });
 
@@ -150,9 +152,30 @@ router.delete('/api/users/@me/sessions', authRequired, (req, res) => {
   if (includeCurrent) {
     revokeAllSessions(req.user.id, null);
     db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(req.user.id);
+    kickSessions(req.user.id, { all: true });
   } else {
     revokeAllSessions(req.user.id, req.sessionId);
+    kickSessions(req.user.id, { exceptSessionId: req.sessionId });
   }
+  res.status(204).end();
+});
+
+router.post('/api/auth/logout', authRequired, (req, res) => {
+  if (req.sessionId) {
+    revokeSession(req.user.id, req.sessionId);
+    kickSessions(req.user.id, { sessionIds: [req.sessionId] });
+  } else {
+    db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(req.user.id);
+    revokeAllSessions(req.user.id, null);
+    kickSessions(req.user.id, { all: true });
+  }
+  res.status(204).end();
+});
+
+router.post('/api/auth/logout-all', authRequired, (req, res) => {
+  revokeAllSessions(req.user.id, null);
+  db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(req.user.id);
+  kickSessions(req.user.id, { all: true });
   res.status(204).end();
 });
 
@@ -171,6 +194,7 @@ router.post('/api/users/@me/password', authRequired, (req, res) => {
   }
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(next), req.user.id);
   revokeAllSessions(req.user.id, req.sessionId);
+  kickSessions(req.user.id, { exceptSessionId: req.sessionId });
   res.json({ ok: true });
 });
 
@@ -178,23 +202,19 @@ router.post('/api/auth/password-reset/request', (req, res) => {
   const email = String((req.body || {}).email || '').trim().toLowerCase();
   if (!email) throw httpError(400, 'email is required');
   const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
-  if (!user || user.deleted_at) {
-    res.json({ ok: true });
-    return;
+  if (user && !user.deleted_at) {
+    const token = crypto.randomBytes(32).toString('hex');
+    const now = Date.now();
+    const expiresAt = now + 30 * 60 * 1000;
+    db.prepare(
+      'INSERT INTO auth_tokens (id, user_id, type, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
+    ).run(snowflake(), user.id, 'password_reset', hashToken(token), expiresAt, now);
+    // No mailer configured: the token is written to the service journal only (never returned to the caller).
+    console.log(
+      `[parallax] password-reset token issued for user=${user.id} email=${email} expiresAt=${expiresAt} delivery=mailer-not-configured token=${token}`
+    );
   }
-  const token = crypto.randomBytes(32).toString('hex');
-  const now = Date.now();
-  const expiresAt = now + 30 * 60 * 1000;
-  db.prepare(
-    'INSERT INTO auth_tokens (id, user_id, type, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
-  ).run(snowflake(), user.id, 'password_reset', hashToken(token), expiresAt, now);
-  res.json({
-    ok: true,
-    token,
-    expiresAt,
-    resetUrl: `${baseUrl()}/reset?token=${token}`,
-    delivery: 'mailer-not-configured',
-  });
+  res.json({ ok: true });
 });
 
 router.post('/api/auth/password-reset/confirm', (req, res) => {
@@ -217,6 +237,7 @@ router.post('/api/auth/password-reset/confirm', (req, res) => {
   );
   db.prepare('UPDATE auth_tokens SET used = 1 WHERE id = ?').run(row.id);
   revokeAllSessions(user.id, null);
+  kickSessions(user.id, { all: true });
   res.json({ ok: true });
 });
 
@@ -261,6 +282,7 @@ router.post('/api/users/@me/disable', authRequired, (req, res) => {
   if (!verifyPassword(body.password, req.user.password_hash)) throw httpError(401, 'Password is incorrect');
   db.prepare('UPDATE users SET disabled = 1, token_version = token_version + 1 WHERE id = ?').run(req.user.id);
   revokeAllSessions(req.user.id, null);
+  kickSessions(req.user.id, { all: true });
   res.json({ disabled: true });
 });
 
@@ -302,6 +324,7 @@ router.delete('/api/users/@me', authRequired, (req, res) => {
     db.prepare('DELETE FROM qr_login_requests WHERE user_id = ?').run(id);
   });
   del();
+  kickSessions(id, { all: true });
   res.json({ deleted: true });
 });
 
@@ -715,8 +738,18 @@ router.get('/api/auth/qr/:id', (req, res) => {
   if (!row) throw httpError(404, 'Unknown QR request');
   const code = String(req.query.code || '');
   if (row.code !== code) throw httpError(403, 'Invalid QR code');
-  if (row.status === 'pending' && row.expires_at < Date.now()) {
-    db.prepare("UPDATE qr_login_requests SET status = 'expired' WHERE id = ?").run(row.id);
+  const expired = row.expires_at < Date.now();
+  if (row.status === 'consumed') {
+    res.json({ status: 'consumed' });
+    return;
+  }
+  if (row.status === 'denied') {
+    res.json({ status: 'denied' });
+    return;
+  }
+  // Expiry is checked BEFORE any token delivery, even for approved requests.
+  if (expired) {
+    db.prepare("UPDATE qr_login_requests SET status = 'expired' WHERE id = ? AND status IN ('pending','approved')").run(row.id);
     res.json({ status: 'expired' });
     return;
   }

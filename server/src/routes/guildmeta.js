@@ -297,12 +297,11 @@ router.post('/api/guilds/:id/soundboard', authRequired, uploadAny.single('file')
   if (!Number.isFinite(volume) || volume < 0 || volume > 200) throw httpError(400, 'volume must be 0-200');
   let url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 512) : null;
   if (req.file) {
-    const type = String(req.file.mimetype || '');
-    if (!/^audio\//.test(type) && !/^(video\/webm|application\/ogg)$/.test(type)) {
-      throw httpError(400, 'Sound must be an audio file');
-    }
-    const saved = saveUploadedFile(req.file);
+    const saved = saveUploadedFile(req.file, { audioOnly: true });
     url = `/uploads/${saved.storedName}`;
+  }
+  if (url && !/^\/uploads\/[A-Za-z0-9._-]+\.(mp3|ogg|wav|webm|mp4)$/.test(url)) {
+    throw httpError(400, 'Sound URL must be an uploaded audio file');
   }
   if (!url) throw httpError(400, 'Sound file is required');
   const id = snowflake();

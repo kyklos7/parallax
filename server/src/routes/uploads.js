@@ -67,6 +67,7 @@ router.post('/api/guilds/:id/emojis', authRequired, uploadImage.single('file'), 
   const name = String(body.name || '').trim();
   if (!EMOJI_NAME_RE.test(name)) throw httpError(400, 'Emoji name must be 2-32 chars: letters, numbers, underscores');
   let url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 512) : null;
+  if (url && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) throw httpError(400, 'Emoji URL must be an uploaded file');
   if (req.file) {
     const saved = saveUploadedFile(req.file, { imagesOnly: true });
     url = `/uploads/${saved.storedName}`;
@@ -103,6 +104,7 @@ router.post('/api/guilds/:id/stickers', authRequired, uploadImage.single('file')
   const name = cleanText(body.name, { min: 1, max: 32, field: 'name' });
   const description = typeof body.description === 'string' ? body.description.trim().slice(0, 100) : '';
   let url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 512) : null;
+  if (url && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) throw httpError(400, 'Sticker URL must be an uploaded file');
   if (req.file) {
     const saved = saveUploadedFile(req.file, { imagesOnly: true });
     url = `/uploads/${saved.storedName}`;

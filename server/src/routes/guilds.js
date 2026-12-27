@@ -30,6 +30,9 @@ import {
   PERMS,
   DEFAULT_EVERYONE_PERMS,
   canGuild,
+  canGrantPermissions,
+  canManageRole,
+  canModerateTarget,
   guildBasePermissions,
   highestRolePosition,
   requireGuildPerm,
@@ -231,6 +234,7 @@ router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
       }
     } else {
       if (!(actorPerms & PERMS.MANAGE_NICKNAMES)) throw httpError(403, 'Missing Permissions');
+      if (!canModerateTarget(actor, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
     }
     let nick = body.nickname;
     if (nick !== null) {
@@ -244,14 +248,17 @@ router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   if (Object.prototype.hasOwnProperty.call(body, 'roles')) {
     if (!Array.isArray(body.roles)) throw httpError(400, 'roles must be an array of role ids');
     if (!(actorPerms & PERMS.MANAGE_ROLES)) throw httpError(403, 'Missing Permissions');
-    if (targetId === guild.owner_id && actor !== guild.owner_id) throw httpError(403, 'Cannot edit the server owner');
+    if (!canModerateTarget(actor, guild.id, targetId)) {
+      throw httpError(403, actor === targetId ? 'Cannot change your own roles' : 'Cannot edit a member with an equal or higher role');
+    }
     const roleIds = [...new Set(body.roles.map(String))];
-    const actorMax = highestRolePosition(guild.id, actor);
     for (const rid of roleIds) {
       if (rid === guild.id) throw httpError(400, 'Cannot assign @everyone');
       const role = getRoleRow(rid);
       if (!role || role.guild_id !== guild.id) throw httpError(400, 'Invalid role id');
-      if (actor !== guild.owner_id && role.position >= actorMax) throw httpError(403, 'Cannot assign a role at or above your highest role');
+      if (!canManageRole(actor, guild.id, role, BigInt(role.permissions || '0'))) {
+        throw httpError(403, 'Cannot assign a role at or above your highest role or grant permissions you lack');
+      }
     }
     const before = getMemberRoleIds(guild.id, targetId);
     const tx = db.transaction(() => {
@@ -266,6 +273,7 @@ router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   if (Object.prototype.hasOwnProperty.call(body, 'timeoutUntil')) {
     if (!(actorPerms & PERMS.MODERATE_MEMBERS)) throw httpError(403, 'Missing Permissions');
     if (targetId === guild.owner_id) throw httpError(403, 'Cannot timeout the server owner');
+    if (!canModerateTarget(actor, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
     let until = body.timeoutUntil;
     if (until !== null) {
       const n = Number(until);
@@ -290,12 +298,11 @@ function changeMemberRole(req, res, assign) {
   const role = getRoleRow(roleId);
   if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
-  if (targetId === guild.owner_id && req.user.id !== guild.owner_id) {
-    throw httpError(403, 'Cannot edit the server owner');
+  if (!canModerateTarget(req.user.id, guild.id, targetId)) {
+    throw httpError(403, req.user.id === targetId ? 'Cannot change your own roles' : 'Cannot edit a member with an equal or higher role');
   }
-  const actorMax = highestRolePosition(guild.id, req.user.id);
-  if (req.user.id !== guild.owner_id && role.position >= actorMax) {
-    throw httpError(403, 'Cannot assign a role at or above your highest role');
+  if (!canManageRole(req.user.id, guild.id, role, BigInt(role.permissions || '0'))) {
+    throw httpError(403, 'Cannot assign a role at or above your highest role or grant permissions you lack');
   }
   const before = getMemberRoleIds(guild.id, targetId);
   const viewSnapshot = snapshotGuildChannelViewers(guild.id);
@@ -330,6 +337,7 @@ router.delete('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   if (targetId === guild.owner_id) throw httpError(400, 'Cannot kick the server owner');
   if (targetId === req.user.id) throw httpError(400, 'Use leave instead of kicking yourself');
   requireGuildPerm(guild.id, req.user.id, PERMS.KICK_MEMBERS);
+  if (!canModerateTarget(req.user.id, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
   const reason = typeof req.query.reason === 'string' ? req.query.reason.slice(0, 512) : null;
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
@@ -373,6 +381,7 @@ router.put('/api/guilds/:id/bans/:userId', authRequired, (req, res) => {
   if (!target) throw httpError(404, 'Unknown User');
   if (targetId === guild.owner_id) throw httpError(403, 'Cannot ban the server owner');
   if (targetId === req.user.id) throw httpError(400, 'Cannot ban yourself');
+  if (!canModerateTarget(req.user.id, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
   const body = req.body || {};
   const reason = typeof body.reason === 'string' ? body.reason.slice(0, 512) : null;
   const now = Date.now();
@@ -423,13 +432,20 @@ router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
   const body = req.body || {};
   const name = cleanText(body.name, { min: 1, max: 100, field: 'name' });
-  const permissions = body.permissions !== undefined ? toBigIntPerm(body.permissions).toString() : '0';
+  const permsBig = body.permissions !== undefined ? toBigIntPerm(body.permissions) : 0n;
+  if (!canGrantPermissions(guild.id, req.user.id, permsBig)) {
+    throw httpError(403, 'Cannot grant permissions you do not hold');
+  }
+  const permissions = permsBig.toString();
   const color = normalizeColor(body.color, 0);
   const hoist = body.hoist ? 1 : 0;
   const mentionable = body.mentionable ? 1 : 0;
   const maxPos = db.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM roles WHERE guild_id = ?').get(guild.id).m;
-  const position =
-    body.position !== undefined && Number.isFinite(Number(body.position)) ? Math.trunc(Number(body.position)) : maxPos + 1;
+  const actorIsOwner = guild.owner_id === req.user.id;
+  const actorAdmin = actorIsOwner || (guildBasePermissions(guild.id, req.user.id) & PERMS.ADMINISTRATOR) !== 0n;
+  const actorMax = highestRolePosition(guild.id, req.user.id);
+  // Client position is ignored; the server assigns a position below the creator's own highest role for non-admins.
+  const position = actorAdmin ? maxPos + 1 : Math.max(0, Math.min(maxPos + 1, actorMax - 1));
   const id = snowflake();
   const now = Date.now();
   db.prepare(
@@ -447,11 +463,15 @@ router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
   const role = getRoleRow(req.params.roleId);
   if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
-  const actorMax = highestRolePosition(guild.id, req.user.id);
-  if (req.user.id !== guild.owner_id && role.id !== guild.id && role.position >= actorMax) {
+  const body = req.body || {};
+  if (!canManageRole(req.user.id, guild.id, role)) {
     throw httpError(403, 'Cannot edit a role at or above your highest role');
   }
-  const body = req.body || {};
+  const newPermsBig =
+    Object.prototype.hasOwnProperty.call(body, 'permissions') ? toBigIntPerm(body.permissions) : BigInt(role.permissions || '0');
+  if (!canGrantPermissions(guild.id, req.user.id, newPermsBig)) {
+    throw httpError(403, 'Cannot grant permissions you do not hold');
+  }
   const sets = [];
   const args = [];
   const changes = {};
@@ -463,7 +483,7 @@ router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
     changes.name = { before: role.name, after: name };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'permissions')) {
-    const permissions = toBigIntPerm(body.permissions).toString();
+    const permissions = newPermsBig.toString();
     sets.push('permissions = ?');
     args.push(permissions);
     changes.permissions = { before: role.permissions, after: permissions };
@@ -486,7 +506,13 @@ router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
   }
   if (Object.prototype.hasOwnProperty.call(body, 'position')) {
     const pos = Math.trunc(Number(body.position));
-    if (!Number.isFinite(pos)) throw httpError(400, 'position must be a number');
+    if (!Number.isFinite(pos) || pos < 0 || pos > 10000) throw httpError(400, 'position must be 0-10000');
+    const actorIsOwnerP = guild.owner_id === req.user.id;
+    const actorAdminP = actorIsOwnerP || (guildBasePermissions(guild.id, req.user.id) & PERMS.ADMINISTRATOR) !== 0n;
+    if (!actorAdminP) {
+      const actorMaxP = highestRolePosition(guild.id, req.user.id);
+      if (pos >= actorMaxP) throw httpError(403, 'Cannot move a role at or above your highest role');
+    }
     sets.push('position = ?');
     args.push(pos);
     changes.position = { before: role.position, after: pos };
@@ -507,8 +533,7 @@ router.delete('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
   const role = getRoleRow(req.params.roleId);
   if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
   if (role.id === guild.id) throw httpError(400, 'Cannot delete @everyone');
-  const actorMax = highestRolePosition(guild.id, req.user.id);
-  if (req.user.id !== guild.owner_id && role.position >= actorMax) {
+  if (!canManageRole(req.user.id, guild.id, role)) {
     throw httpError(403, 'Cannot delete a role at or above your highest role');
   }
   const affected = db

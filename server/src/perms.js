@@ -164,6 +164,37 @@ export function requireChannelPerm(channel, userId, bit, message = 'Missing Acce
   if (!canChannel(channel, userId, bit)) throw httpError(403, message);
 }
 
+/** True when the actor may grant every permission bit in `perms` (owner/admin bypass; non-admins: subset only). */
+export function canGrantPermissions(guildId, actorId, perms) {
+  const guild = getGuildRow(guildId);
+  if (!guild) return false;
+  if (guild.owner_id === actorId) return true;
+  const base = guildBasePermissions(guildId, actorId);
+  if ((perms & PERMS.ADMINISTRATOR) !== 0n) return (base & PERMS.ADMINISTRATOR) !== 0n;
+  return (perms & ~base) === 0n;
+}
+
+/** Role hierarchy: @everyone is position 0; non-owners cannot manage roles at/above their highest role. */
+export function canManageRole(actorId, guildId, role, newPermissions = null) {
+  const guild = getGuildRow(guildId);
+  if (!guild) return false;
+  if (guild.owner_id === actorId) return true;
+  const actorMax = highestRolePosition(guildId, actorId);
+  const rolePos = role.id === guildId ? 0 : role.position || 0;
+  if (rolePos >= actorMax) return false;
+  if (newPermissions !== null && !canGrantPermissions(guildId, actorId, newPermissions)) return false;
+  return true;
+}
+
+/** Moderation hierarchy: actor's highest position must be strictly above the target's (owner exempt; self-protected). */
+export function canModerateTarget(actorId, guildId, targetId) {
+  const guild = getGuildRow(guildId);
+  if (!guild) return false;
+  if (guild.owner_id === actorId) return true;
+  if (actorId === targetId) return false;
+  return highestRolePosition(guildId, actorId) > highestRolePosition(guildId, targetId);
+}
+
 /** Highest role position for a member (owner = Infinity). */
 export function highestRolePosition(guildId, userId) {
   const guild = getGuildRow(guildId);

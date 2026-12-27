@@ -1,4 +1,5 @@
 import express from 'express';
+import path from 'node:path';
 import { db } from './db.js';
 import { UPLOAD_DIR } from './config.js';
 import authRoutes from './routes/auth.js';
@@ -20,11 +21,12 @@ import messagingRoutes from './routes/messaging.js';
 import pushRoutes from './routes/push.js';
 import serverExtrasRoutes from './routes/serverextras.js';
 import { authRateLimit } from './ratelimit.js';
+import { STATIC_TYPES } from './storage.js';
 import { materializeRecurringEvents } from './recurrence.js';
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', true);
+app.set('trust proxy', false);
 app.use(express.json({ limit: '2mb' }));
 
 const LOCALHOST_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
@@ -83,9 +85,18 @@ app.use(
   express.static(UPLOAD_DIR, {
     fallthrough: true,
     index: false,
-    setHeaders: (res) => {
+    setHeaders: (res, filePath) => {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      const ext = path.extname(filePath || '').toLowerCase();
+      const safe = STATIC_TYPES[ext] || null;
+      if (!safe) {
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', 'attachment');
+      } else {
+        res.setHeader('Content-Type', safe);
+        if (!/^(image|audio|video)\//.test(safe)) res.setHeader('Content-Disposition', 'attachment');
+      }
     },
   })
 );

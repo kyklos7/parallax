@@ -27,10 +27,12 @@ import {
 import EmojiPicker from './components/EmojiPicker.jsx';
 import Lightbox from './components/Lightbox.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
+import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel } from './voice/index.js';
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import {
+  API_BASE,
   createChannel,
   createGuild,
   createInvite,
@@ -199,8 +201,14 @@ function ChannelSidebar({
   channels,
   activeChannelId,
   user,
+  voice,
+  voiceSnap,
+  usersById,
+  voiceChannel,
   onSelectChannel,
   onCreateChannel,
+  onCreateVoiceChannel,
+  onVoiceChannelClick,
   onInvite,
   onUserMenu,
   onOpenAdd,
@@ -292,17 +300,71 @@ function ChannelSidebar({
               <span className="category-name">
                 <ChevronIcon size={12} /> Voice Channels
               </span>
+              <button
+                className="category-add"
+                aria-label="Create voice channel"
+                title="Create Voice Channel"
+                onClick={onCreateVoiceChannel}
+              >
+                <PlusIcon size={16} />
+              </button>
             </div>
-            {voiceChannels.map((c) => (
-              <div key={c.id} className="channel-row channel-voice" title="Voice is coming in a later milestone">
-                <VolumeIcon size={22} className="channel-icon" />
-                <span className="channel-name">{c.name}</span>
-              </div>
-            ))}
+            {voiceChannels.map((c) => {
+              const states = voiceSnap && voiceSnap.states ? voiceSnap.states : {};
+              const occupants = Object.values(states).filter((st) => st && st.channelId === c.id);
+              const connectedHere = voiceSnap && voiceSnap.joined && voiceSnap.channelId === c.id;
+              return (
+                <React.Fragment key={c.id}>
+                  <button
+                    className={`channel-row channel-voice ${c.id === activeChannelId ? 'active' : ''} ${
+                      connectedHere ? 'voice-connected-row' : ''
+                    }`}
+                    onClick={() => onVoiceChannelClick && onVoiceChannelClick(c)}
+                    title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
+                  >
+                    <VolumeIcon size={22} className="channel-icon" />
+                    <span className="channel-name">{c.name}</span>
+                  </button>
+                  {occupants.length ? (
+                    <div className="voice-occupants">
+                      {occupants.map((st) => {
+                        const u =
+                          (usersById && usersById[st.userId]) || {
+                            id: st.userId,
+                            username: 'User',
+                            displayName: 'User',
+                          };
+                        const speaking = !!(voiceSnap && voiceSnap.speaking && voiceSnap.speaking[st.userId]);
+                        return (
+                          <div className="voice-occupant" key={st.userId} title={u.displayName || u.username}>
+                            <Avatar user={u} size={24} className={speaking ? 'speaking' : ''} />
+                            <span className="voice-occupant-name">{u.displayName || u.username}</span>
+                            {st.selfMute ? (
+                              <span className="voice-occupant-flag" title="Muted">
+                                <MicIcon size={14} muted />
+                              </span>
+                            ) : null}
+                            {st.selfDeaf ? (
+                              <span className="voice-occupant-flag" title="Deafened">
+                                <HeadphonesIcon size={14} />
+                              </span>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </React.Fragment>
+              );
+            })}
           </>
         ) : null}
         <div className="channels-spacer" />
       </div>
+
+      {voiceSnap && (voiceSnap.joined || voiceSnap.connectionStatus === 'reconnecting') ? (
+        <VoiceConnectedPanel client={voice} channel={voiceChannel} className="sidebar-voice-panel" />
+      ) : null}
 
       <div className="user-panel">
         <button className="user-panel-main" aria-label="User menu" onClick={onUserMenu}>
@@ -313,10 +375,20 @@ function ChannelSidebar({
           </div>
         </button>
         <div className="user-panel-actions">
-          <button className="icon-btn" aria-label="Mute" title="Mute (coming soon)">
-            <MicIcon size={20} />
+          <button
+            className={`icon-btn ${voiceSnap && voiceSnap.selfMute ? 'voice-btn-active' : ''}`}
+            aria-label="Mute"
+            title={voiceSnap && voiceSnap.selfMute ? 'Unmute' : 'Mute'}
+            onClick={() => voice && voice.toggleMute && voice.toggleMute()}
+          >
+            <MicIcon size={20} muted={!!(voiceSnap && voiceSnap.selfMute)} />
           </button>
-          <button className="icon-btn" aria-label="Deafen" title="Deafen (coming soon)">
+          <button
+            className={`icon-btn ${voiceSnap && voiceSnap.selfDeaf ? 'voice-btn-active' : ''}`}
+            aria-label="Deafen"
+            title={voiceSnap && voiceSnap.selfDeaf ? 'Undeafen' : 'Deafen'}
+            onClick={() => voice && voice.toggleDeaf && voice.toggleDeaf()}
+          >
             <HeadphonesIcon size={20} />
           </button>
           <button className="icon-btn" aria-label="User settings" title="User settings" onClick={onUserMenu}>
@@ -1184,8 +1256,9 @@ function JoinServerModal({ onClose, onSubmit, goto }) {
   );
 }
 
-function CreateChannelModal({ onClose, onSubmit }) {
+function CreateChannelModal({ onClose, onSubmit, initialType = 0 }) {
   const [name, setName] = useState('');
+  const [type, setType] = useState(initialType === 2 ? 2 : 0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1195,7 +1268,7 @@ function CreateChannelModal({ onClose, onSubmit }) {
     setBusy(true);
     setError('');
     try {
-      await onSubmit(name.trim());
+      await onSubmit(name.trim(), type);
     } catch (err) {
       setError(err.message || 'Could not create the channel');
       setBusy(false);
@@ -1203,15 +1276,43 @@ function CreateChannelModal({ onClose, onSubmit }) {
   }
 
   return (
-    <Modal title="Create Channel" subtitle="Channels are where conversations happen. Use text channels for any topic." onClose={onClose}>
+    <Modal
+      title="Create Channel"
+      subtitle={
+        type === 2
+          ? 'Voice channels are where you hang out together by voice, video and screen share.'
+          : 'Channels are where conversations happen. Use text channels for any topic.'
+      }
+      onClose={onClose}
+    >
       <form onSubmit={submit}>
+        <div className="channel-type-row" role="radiogroup" aria-label="Channel type">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={type === 0}
+            className={`channel-type-opt ${type === 0 ? 'active' : ''}`}
+            onClick={() => setType(0)}
+          >
+            <HashIcon size={18} /> Text
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={type === 2}
+            className={`channel-type-opt ${type === 2 ? 'active' : ''}`}
+            onClick={() => setType(2)}
+          >
+            <VolumeIcon size={18} /> Voice
+          </button>
+        </div>
         <div className="field">
           <label htmlFor="channel-name">CHANNEL NAME</label>
           <input
             id="channel-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="new-channel"
+            placeholder={type === 2 ? 'General' : 'new-channel'}
             maxLength={100}
             autoFocus
             required
@@ -1332,6 +1433,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [wsStatus, setWsStatus] = useState('connecting');
   const [messageDisplay, setMessageDisplay] = useState(() => loadMessageDisplay());
   const [newDividerId, setNewDividerId] = useState(null);
+  const [channelType, setChannelType] = useState(0);
   const jumpTriedRef = useRef(null);
 
   const wsRef = useRef(null);
@@ -1346,6 +1448,32 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   guildDetailRef.current = guildDetail;
   guildRef.current = guildId;
   channelRef.current = channelId;
+
+  const voice = useMemo(
+    () =>
+      createVoiceClient({
+        userId: user.id,
+        apiBase: API_BASE,
+        wsSend: (message) => {
+          const sock = wsRef.current;
+          if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(message));
+        },
+      }),
+    [user.id]
+  );
+  const voiceRef = useRef(null);
+  voiceRef.current = voice;
+  const voiceSnap = useVoice(voice);
+  useEffect(
+    () => () => {
+      try {
+        voice.destroy?.();
+      } catch {
+        /* ignore */
+      }
+    },
+    [voice]
+  );
 
   const showToast = useCallback((text) => {
     setToast(text);
@@ -1595,6 +1723,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     const { type, data } = msg || {};
     switch (type) {
       case 'READY': {
+        if (Array.isArray(data?.voiceStates)) {
+          try {
+            voiceRef.current?.handleWsMessage?.({ type: 'VOICE_STATE_LIST', data: { states: data.voiceStates } });
+          } catch {
+            /* ignore */
+          }
+        }
         const ids = new Set(data?.onlineUserIds || []);
         setGuildDetail((prev) =>
           prev
@@ -1696,6 +1831,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'ERROR': {
         if (data?.message) showToast(data.message);
+        try {
+          const vs = voiceRef.current?.getSnapshot?.();
+          if (vs && vs.desiredChannelId && !vs.joined) voiceRef.current?.leave?.();
+        } catch {
+          /* ignore */
+        }
         break;
       }
       default:
@@ -1730,6 +1871,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       ws.onopen = () => {
         attempt = 0;
         setWsStatus('connected');
+        try {
+          voiceRef.current?.handleSocketOpen?.();
+        } catch {
+          /* ignore */
+        }
       };
       ws.onmessage = (e) => {
         let msg;
@@ -1738,12 +1884,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         } catch {
           return;
         }
+        try {
+          if (voiceRef.current?.handleWsMessage?.(msg)) return;
+        } catch {
+          /* never let a voice message break the app gateway */
+        }
         handlersRef.current?.(msg);
       };
       ws.onclose = () => {
         if (wsRef.current === ws) wsRef.current = null;
         if (stopped) return;
         setWsStatus('disconnected');
+        try {
+          voiceRef.current?.handleSocketClose?.();
+        } catch {
+          /* ignore */
+        }
         schedule();
       };
       ws.onerror = () => {
@@ -1831,12 +1987,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setModal(null);
   }
 
-  async function handleCreateChannel(name) {
+  async function handleCreateChannel(name, type = 0) {
     if (!guildId) return;
-    const channel = await createChannel(guildId, name);
+    const channel = await createChannel(guildId, name, type);
     addChannel(channel);
     setModal(null);
     navigate(`/channels/${guildId}/${channel.id}`);
+  }
+
+  async function handleVoiceChannelClick(c) {
+    if (!guildId) return;
+    const snap = voiceRef.current?.getSnapshot?.();
+    if (!(snap && snap.joined && snap.channelId === c.id)) {
+      try {
+        await voice.join(guildId, c.id);
+      } catch (err) {
+        showToast(err?.message || 'Could not join voice');
+        return;
+      }
+    }
+    navigate(`/channels/${guildId}/${c.id}`);
   }
 
   async function openInvite() {
@@ -1869,6 +2039,27 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return Object.values(typing[channelId] || {});
   }, [typing, channelId]);
 
+  const usersById = useMemo(() => {
+    const map = {};
+    (guildDetail?.members || []).forEach((m) => {
+      if (m && m.user) map[m.user.id] = m.user;
+    });
+    map[user.id] = map[user.id] || user;
+    return map;
+  }, [guildDetail, user]);
+
+  const voiceChannel = useMemo(() => {
+    if (!voiceSnap?.channelId) return null;
+    for (const g of guilds) {
+      const found = (g.channels || []).find((c) => c.id === voiceSnap.channelId);
+      if (found) return found;
+    }
+    if (guildDetail && guildDetail.channels) {
+      return guildDetail.channels.find((c) => c.id === voiceSnap.channelId) || null;
+    }
+    return { id: voiceSnap.channelId, name: 'Voice', type: 2 };
+  }, [voiceSnap?.channelId, guilds, guildDetail]);
+
   return (
     <div className="app">
       <ServerRail guilds={guilds} activeGuildId={activeGuild ? guildId : null} onSelect={selectGuild} onAdd={() => setModal('add')} />
@@ -1880,14 +2071,55 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             channels={channels}
             activeChannelId={channelId}
             user={user}
+            voice={voice}
+            voiceSnap={voiceSnap}
+            usersById={usersById}
+            voiceChannel={voiceChannel}
             onSelectChannel={(cid) => navigate(`/channels/${activeGuild.id}/${cid}`)}
-            onCreateChannel={() => setModal('channel')}
+            onCreateChannel={() => {
+              setChannelType(0);
+              setModal('channel');
+            }}
+            onCreateVoiceChannel={() => {
+              setChannelType(2);
+              setModal('channel');
+            }}
+            onVoiceChannelClick={handleVoiceChannelClick}
             onInvite={openInvite}
             onUserMenu={() => setModal('user')}
             onOpenAdd={() => setModal('add')}
           />
           <main className="chat">
-            {activeChannel ? (
+            {activeChannel && activeChannel.type !== 0 ? (
+              voiceSnap.joined && voiceSnap.channelId === activeChannel.id ? (
+                <VoiceCallView
+                  client={voice}
+                  currentUser={user}
+                  users={usersById}
+                  channel={activeChannel}
+                  voiceStates={voiceSnap.states}
+                  className="voice-call-pane"
+                  onDisconnect={() => {
+                    try {
+                      voice.leave?.();
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                />
+              ) : (
+                <div className="voice-lobby">
+                  <div className="voice-lobby-icon">
+                    <VolumeIcon size={40} />
+                  </div>
+                  <h3>{activeChannel.name}</h3>
+                  <p>{activeChannel.topic || 'Hang out together with voice, video and screen share.'}</p>
+                  <button className="btn btn-primary" onClick={() => handleVoiceChannelClick(activeChannel)}>
+                    Join Voice
+                  </button>
+                </div>
+              )
+            ) : activeChannel ? (
               <Chat
                 guild={activeGuild}
                 channel={activeChannel}
@@ -1961,7 +2193,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {modal === 'add' ? <AddServerModal onClose={() => setModal(null)} goto={gotoModal} /> : null}
       {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} goto={gotoModal} /> : null}
       {modal === 'join' ? <JoinServerModal onClose={() => setModal(null)} onSubmit={handleJoinServer} goto={gotoModal} /> : null}
-      {modal === 'channel' ? <CreateChannelModal onClose={() => setModal(null)} onSubmit={handleCreateChannel} /> : null}
+      {modal === 'channel' ? <CreateChannelModal onClose={() => setModal(null)} onSubmit={handleCreateChannel} initialType={channelType} /> : null}
       {modal === 'invite' && invite ? <InviteModal invite={invite} guild={activeGuild || { name: 'your server' }} onClose={() => setModal(null)} /> : null}
       {modal === 'user' ? <UserModal user={user} onClose={() => setModal(null)} onLogout={onLogout} /> : null}
 

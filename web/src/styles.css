@@ -2734,3 +2734,135 @@ a:hover {
   width: 64px;
   height: 64px;
 }
+
+/* ------------------------------------------------------------------ */
+/* Voice channel integration                                          */
+/* ------------------------------------------------------------------ */
+
+.channel-type-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.channel-type-opt {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--lower);
+  color: var(--text-normal);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.channel-type-opt:hover {
+  background: var(--menu);
+}
+
+.channel-type-opt.active {
+  border-color: var(--blurple);
+  background: rgba(88, 101, 242, 0.14);
+  color: var(--text-strong);
+}
+
+.channel-voice {
+  cursor: pointer;
+}
+
+.channel-voice.voice-connected-row .channel-icon {
+  color: var(--green);
+}
+
+.voice-occupants {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px 28px;
+}
+
+.voice-occupant {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.voice-occupant:hover {
+  background: var(--hover);
+}
+
+.voice-occupant-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.voice-occupant-flag {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.avatar-wrap.speaking .avatar {
+  box-shadow: 0 0 0 2px var(--green);
+}
+
+.icon-btn.voice-btn-active {
+  color: #f23f43;
+}
+
+.sidebar .voice-root.sidebar-voice-panel {
+  border-top: 1px solid var(--border);
+}
+
+.voice-lobby {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.voice-lobby-icon {
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: var(--tile);
+  color: var(--text-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.voice-lobby h3 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--text-strong);
+}
+
+.voice-lobby p {
+  margin: 0 0 10px;
+  max-width: 420px;
+  font-size: 14px;
+}
+
+.chat > .voice-root.voice-call-pane {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}

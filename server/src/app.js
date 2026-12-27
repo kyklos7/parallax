@@ -9,6 +9,7 @@ import messageRoutes from './routes/messages.js';
 import uploadRoutes from './routes/uploads.js';
 import notificationRoutes from './routes/notifications.js';
 import threadRoutes from './routes/threads.js';
+import searchRoutes from './routes/search.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -85,6 +86,7 @@ app.use(messageRoutes);
 app.use(uploadRoutes);
 app.use(notificationRoutes);
 app.use(threadRoutes);
+app.use(searchRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Not Found' });

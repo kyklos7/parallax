@@ -345,6 +345,14 @@ Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_
 |---|---|---|
 | GET | `/api/voice/config` | `{iceServers:[{urls:["stun:stun.l.google.com:19302"]}]}`; when env `TURN_URL` is set, appends `{urls:[TURN_URL],username:TURN_USERNAME,credential:TURN_PASSWORD}`. Public. |
 
+### Search
+| Method | Path | Query | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/search` | `q`, `from` (userId, comma-separated), `in` (channelId list), `mentions` (userId list), `has` (`link\|embed\|file\|attachment\|image\|video\|sound\|audio\|mention`), `pinned=true`, `links=true`, `files=true`, `before`, `after` (messageId or epoch ms), `during` (`YYYY-MM-DD` or `YYYY-MM`, UTC), `limit` (1-100, default 25), `offset`, `context` (`false` to omit) | `{guildId,total,messages:[Message],results:[{message,context:{before:[Message],after:[Message]}}]}` |
+| GET | `/api/channels/:id/search` | same as above (channel-scoped; `in` optional) | `{channelId,total,messages,results}` |
+
+Search is case-insensitive substring matching (terms ANDed), requires guild membership (`403` otherwise) and only searches channels the user can VIEW + READ_MESSAGE_HISTORY; hidden/private channels are excluded. Results are newest-first. `context.before`/`context.after` return up to 2 adjacent messages per result (newest-first); pass `context=false` to omit. `400` if neither `q` nor any filter is given.
+
 ---
 
 ## WebSocket gateway

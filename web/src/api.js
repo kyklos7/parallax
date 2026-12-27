@@ -163,3 +163,16 @@ export const uploadFile = (file, { channelId } = {}) => {
   if (channelId) form.append('channelId', channelId);
   return api('/api/uploads', { method: 'POST', body: form });
 };
+
+export const uploadMyAvatar = (file) => {
+  const form = new FormData();
+  form.append('file', file);
+  return api('/api/users/@me/avatar', { method: 'PUT', body: form });
+};
+export const deleteMyAvatar = () => api('/api/users/@me/avatar', { method: 'DELETE' });
+export const uploadMyBanner = (file) => {
+  const form = new FormData();
+  form.append('file', file);
+  return api('/api/users/@me/banner', { method: 'PUT', body: form });
+};
+export const deleteMyBanner = () => api('/api/users/@me/banner', { method: 'DELETE' });

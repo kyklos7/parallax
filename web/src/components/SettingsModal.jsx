@@ -19,6 +19,7 @@ import {
 import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { VoiceDeviceSettings } from '../voice/index.js';
+import { mediaUrl } from '../api.js';
 
 const SECTIONS = [
   { id: 'account', label: 'My Account', icon: <MembersIcon size={18} /> },
@@ -58,12 +59,22 @@ function ToggleRow({ label, hint, checked, onChange, disabled = false }) {
   );
 }
 
-function AccountSection({ user, onUpdateProfile, onCopyId }) {
+function AccountSection({
+  user,
+  onUpdateProfile,
+  onCopyId,
+  onAvatarUpload,
+  onAvatarRemove,
+  onBannerUpload,
+  onBannerRemove,
+}) {
   const [displayName, setDisplayName] = useState(user.displayName || '');
   const [pronouns, setPronouns] = useState(user.pronouns || '');
   const [bio, setBio] = useState(user.bio || '');
   const [statusText, setStatusText] = useState(user.customStatus?.text || '');
   const [statusEmoji, setStatusEmoji] = useState(user.customStatus?.emoji || '');
+  const [accent, setAccent] = useState(user.accentColor || '#5865F2');
+  const [uploadBusy, setUploadBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -74,7 +85,34 @@ function AccountSection({ user, onUpdateProfile, onCopyId }) {
     setBio(user.bio || '');
     setStatusText(user.customStatus?.text || '');
     setStatusEmoji(user.customStatus?.emoji || '');
+    setAccent(user.accentColor || '#5865F2');
   }, [user.id]);
+
+  async function runUpload(fn, file) {
+    if (!file || uploadBusy) return;
+    setUploadBusy(true);
+    setError('');
+    try {
+      await fn(file);
+    } catch (err) {
+      setError(err.message || 'Could not upload that image');
+    } finally {
+      setUploadBusy(false);
+    }
+  }
+
+  async function runRemove(fn) {
+    if (!fn || uploadBusy) return;
+    setUploadBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message || 'Could not remove that image');
+    } finally {
+      setUploadBusy(false);
+    }
+  }
 
   async function save(e) {
     e.preventDefault();
@@ -88,6 +126,7 @@ function AccountSection({ user, onUpdateProfile, onCopyId }) {
         displayName: displayName.trim(),
         pronouns: pronouns.trim(),
         bio,
+        accentColor: accent,
         customStatus: custom,
       });
       setSaved(true);
@@ -113,6 +152,91 @@ function AccountSection({ user, onUpdateProfile, onCopyId }) {
           >
             <CopyIcon size={14} /> Copy User ID
           </button>
+        </div>
+      </div>
+
+      <div className="settings-upload-grid">
+        <div className="settings-upload-card">
+          <div className="settings-upload-label">AVATAR</div>
+          <div className="settings-upload-actions">
+            <label className={`btn btn-ghost btn-small ${uploadBusy ? 'disabled' : ''}`}>
+              Upload
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                aria-label="Upload avatar"
+                hidden
+                disabled={uploadBusy}
+                onChange={(e) => {
+                  const f = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  runUpload(onAvatarUpload, f);
+                }}
+              />
+            </label>
+            {user.avatar ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                disabled={uploadBusy}
+                onClick={() => runRemove(onAvatarRemove)}
+              >
+                Remove
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="settings-upload-card">
+          <div className="settings-upload-label">BANNER</div>
+          <div
+            className="settings-banner-preview"
+            style={
+              user.banner
+                ? { backgroundImage: `url(${mediaUrl(user.banner)})` }
+                : undefined
+            }
+          />
+          <div className="settings-upload-actions">
+            <label className={`btn btn-ghost btn-small ${uploadBusy ? 'disabled' : ''}`}>
+              Upload
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                aria-label="Upload banner"
+                hidden
+                disabled={uploadBusy}
+                onChange={(e) => {
+                  const f = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  runUpload(onBannerUpload, f);
+                }}
+              />
+            </label>
+            {user.banner ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                disabled={uploadBusy}
+                onClick={() => runRemove(onBannerRemove)}
+              >
+                Remove
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="settings-upload-card">
+          <label className="settings-upload-label" htmlFor="settings-accent">
+            ACCENT COLOR
+          </label>
+          <div className="settings-color-row">
+            <input
+              id="settings-accent"
+              type="color"
+              value={accent}
+              onChange={(e) => setAccent(e.target.value)}
+            />
+            <span>{accent}</span>
+          </div>
         </div>
       </div>
 
@@ -267,6 +391,10 @@ export default function SettingsModal({
   onLogoutAll,
   onUpdateProfile,
   onCopyId,
+  onAvatarUpload,
+  onAvatarRemove,
+  onBannerUpload,
+  onBannerRemove,
 }) {
   const [section, setSection] = useState('account');
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -283,7 +411,17 @@ export default function SettingsModal({
 
   let content;
   if (section === 'account') {
-    content = <AccountSection user={user} onUpdateProfile={onUpdateProfile} onCopyId={onCopyId} />;
+    content = (
+      <AccountSection
+        user={user}
+        onUpdateProfile={onUpdateProfile}
+        onCopyId={onCopyId}
+        onAvatarUpload={onAvatarUpload}
+        onAvatarRemove={onAvatarRemove}
+        onBannerUpload={onBannerUpload}
+        onBannerRemove={onBannerRemove}
+      />
+    );
   } else if (section === 'appearance') {
     content = (
       <AppearanceSection

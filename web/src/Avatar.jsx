@@ -1,4 +1,5 @@
 import React from 'react';
+import { mediaUrl } from './api.js';
 
 const PALETTE = ['#5865f2', '#3ba55c', '#faa81a', '#ed4245', '#eb459e', '#7289da', '#00a8fc', '#9b59b6', '#1abc9c'];
 
@@ -23,7 +24,7 @@ export default function Avatar({ user, size = 40, status = null, className = '' 
     <div className={`avatar-wrap ${className}`} style={{ width: size, height: size }}>
       <div className="avatar" style={style} title={name}>
         {user && user.avatar ? (
-          <img src={user.avatar} alt="" />
+          <img src={mediaUrl(user.avatar)} alt="" />
         ) : (
           <span>{initials(name)}</span>
         )}

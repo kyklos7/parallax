@@ -39,6 +39,7 @@ import ShortcutsModal from './components/ShortcutsModal.jsx';
 import UserPanel from './components/UserPanel.jsx';
 import FriendsView from './components/FriendsView.jsx';
 import NotificationsView from './components/NotificationsView.jsx';
+import NotificationSettingsModal from './components/NotificationSettingsModal.jsx';
 import {
   MobileTabBar,
   MobileTopBar,
@@ -67,6 +68,8 @@ import {
   createGroupDm,
   createGuild,
   createInvite,
+  deleteMyAvatar,
+  deleteMyBanner,
   deleteChannel,
   deleteMessage,
   editMessage,
@@ -89,6 +92,8 @@ import {
   unpinMessage,
   updateChannel,
   updateProfile,
+  uploadMyAvatar,
+  uploadMyBanner,
   wsUrl,
 } from './api.js';
 
@@ -807,6 +812,7 @@ function Chat({
   onStartCall,
   onDmSettings,
   onAddDmMember,
+  onOpenInbox,
 }) {
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState(null);
@@ -1240,7 +1246,7 @@ function Chat({
               <button className="icon-btn" aria-label="Threads" title="Threads (coming soon)">
                 <GiftIcon size={22} />
               </button>
-              <button className="icon-btn" aria-label="Notification settings" title="Notification settings (coming soon)">
+              <button className="icon-btn" aria-label="Notifications" title="Notifications" onClick={onOpenInbox}>
                 <BellIcon size={22} />
               </button>
               <button className="icon-btn" aria-label="Pinned messages" title="Pinned messages" onClick={onOpenPins}>
@@ -1841,6 +1847,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [dms, setDms] = useState([]);
   const [dmsLoaded, setDmsLoaded] = useState(false);
   const [dmModal, setDmModal] = useState(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [notifModal, setNotifModal] = useState(null);
   const isMobile = useIsMobile();
   const keyboardOpen = useVisualViewport(isMobile);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -2618,8 +2626,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     [showToast]
   );
 
-  async function handleUpdateProfile(payload) {
-    const updated = await updateProfile(payload);
+  function applyUserUpdate(updated) {
+    if (!updated) return;
     onUserUpdate?.(updated);
     setGuildDetail((prev) =>
       prev
@@ -2631,7 +2639,37 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           }
         : prev
     );
+  }
+
+  async function handleUpdateProfile(payload) {
+    const updated = await updateProfile(payload);
+    applyUserUpdate(updated);
     showToast('Profile updated', 'success');
+    return updated;
+  }
+
+  async function handleAvatarUpload(file) {
+    const updated = await uploadMyAvatar(file);
+    applyUserUpdate(updated);
+    showToast('Avatar updated', 'success');
+    return updated;
+  }
+  async function handleAvatarRemove() {
+    const updated = await deleteMyAvatar();
+    applyUserUpdate(updated);
+    showToast('Avatar removed', 'success');
+    return updated;
+  }
+  async function handleBannerUpload(file) {
+    const updated = await uploadMyBanner(file);
+    applyUserUpdate(updated);
+    showToast('Banner updated', 'success');
+    return updated;
+  }
+  async function handleBannerRemove() {
+    const updated = await deleteMyBanner();
+    applyUserUpdate(updated);
+    showToast('Banner removed', 'success');
     return updated;
   }
 
@@ -2690,6 +2728,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         icon: <LinkIcon size={16} />,
         onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
       },
+      {
+        label: 'Notification Settings',
+        icon: <BellIcon size={16} />,
+        onClick: () => setNotifModal({ scope: 'channel', target: c }),
+      },
     ];
     if (c.type === 2) {
       items.push(
@@ -2739,6 +2782,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           disabled: g.id !== guildId,
           hint: g.id !== guildId ? 'open first' : undefined,
           onClick: openInvite,
+        },
+        {
+          label: 'Notification Settings',
+          icon: <BellIcon size={16} />,
+          onClick: () => setNotifModal({ scope: 'guild', target: g }),
         },
       ],
     });
@@ -3037,6 +3085,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       label: 'Mark as Read',
       icon: <CheckIcon size={16} />,
       onClick: () => markChannelRead(channel.id),
+    });
+    items.push({
+      label: 'Notification Settings',
+      icon: <BellIcon size={16} />,
+      onClick: () =>
+        setNotifModal({
+          scope: 'channel',
+          target: { id: channel.id, name: dmChannelName(channel, user) },
+        }),
     });
     items.push({ divider: true });
     items.push({
@@ -3428,6 +3485,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onStartCall={handleStartDmCall}
               onDmSettings={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
+              onOpenInbox={() => setInboxOpen(true)}
             />
           </main>
         ) : dmId ? (
@@ -3489,6 +3547,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onToggleReaction={handleToggleReaction}
                   onTogglePin={handleTogglePin}
                   onOpenPins={openPins}
+                  onOpenInbox={() => setInboxOpen(true)}
                 />
               ) : (
                 <div className="chat-empty">
@@ -3592,6 +3651,43 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onToast={showToast}
         />
       ) : null}
+      {notifModal ? (
+        <NotificationSettingsModal
+          scope={notifModal.scope}
+          target={notifModal.target}
+          onClose={() => setNotifModal(null)}
+          onToast={showToast}
+        />
+      ) : null}
+      {inboxOpen ? (
+        <div
+          className="modal-overlay"
+          onMouseDown={(e) => e.target === e.currentTarget && setInboxOpen(false)}
+        >
+          <div className="modal inbox-modal" role="dialog" aria-modal="true" aria-label="Notifications">
+            <div className="inbox-modal-head">
+              <h2 className="modal-title">Notifications</h2>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Close notifications"
+                onClick={() => setInboxOpen(false)}
+              >
+                <CloseIcon size={20} />
+              </button>
+            </div>
+            <NotificationsView
+              onOpenChannel={(gid, cid, mid) => {
+                setInboxOpen(false);
+                if (gid) navigate(`/channels/${gid}/${cid}${mid ? `/${mid}` : ''}`);
+                else navigate(`/channels/@me/${cid}${mid ? `/${mid}` : ''}`);
+              }}
+              onUnreadChange={(n) => setInboxMentions(n)}
+              refreshKey={friendsNonce}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {pinsModal ? (
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPinsModal(null)}>
@@ -3646,6 +3742,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onLogoutAll={handleLogoutAll}
           onUpdateProfile={handleUpdateProfile}
           onCopyId={copyToClipboard}
+          onAvatarUpload={handleAvatarUpload}
+          onAvatarRemove={handleAvatarRemove}
+          onBannerUpload={handleBannerUpload}
+          onBannerRemove={handleBannerRemove}
         />
       ) : null}
       {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}

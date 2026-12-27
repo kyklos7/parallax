@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PARALLAX backend — Discord-shaped chat API + WebSocket gateway",
+  "description": "Parallax backend — chat API + WebSocket gateway",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",

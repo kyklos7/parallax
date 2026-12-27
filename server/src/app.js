@@ -24,7 +24,7 @@ app.use(express.json({ limit: '2mb' }));
 const LOCALHOST_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 function originAllowed(origin) {
   if (!origin) return false;
-  return origin === 'https://parallax.kyklos.dev' || origin === 'https://parallax.kyklos.dev' || LOCALHOST_RE.test(origin);
+  return origin === 'https://parallax.kyklos.dev' || LOCALHOST_RE.test(origin);
 }
 
 app.use((req, res, next) => {

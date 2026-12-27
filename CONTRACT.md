@@ -1,0 +1,394 @@
+# PARALLAX API + Gateway Contract
+
+Status: **phase 1** (M0 endpoints remain backward-compatible).
+Base URL: `https://parallax-api.kyklos.dev` · Gateway: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`
+All REST bodies are JSON unless noted (`multipart/form-data` for uploads). Auth header: `Authorization: Bearer <JWT>`.
+Errors: `{ "error": "<message>" }` with `400` bad input, `401` unauthenticated, `403` missing permission/access, `404` unknown resource, `409` conflict, `410` expired invite, `413` too large, `429` rate limited.
+
+IDs are decimal snowflakes encoded as **strings**. Timestamps are epoch **milliseconds** (numbers). `null` means absent. Presence values: `online | idle | dnd | offline | invisible`.
+
+## Shared objects
+
+### User
+```json
+{
+  "id": "123456789012345678",
+  "username": "alice",
+  "displayName": "Alice",
+  "avatar": "/uploads/abc.png",          // URL or null
+  "banner": "/uploads/def.png",          // URL or null
+  "accentColor": "#5865F2",              // hex string or null
+  "bio": "about me",                     // string (may be "")
+  "pronouns": "she/her",                 // string (may be "")
+  "customStatus": { "text": "shipping", "emoji": "🚀", "expiresAt": 1735689600000 },
+  "presence": "online",                  // online|idle|dnd|offline|invisible
+  "createdAt": 1700000000000,
+  "bot": false
+}
+```
+`customStatus` is `null` when unset. `avatar`/`banner` are served by `GET /uploads/<file>`. *(M0 fields kept: `id, username, displayName, avatar, createdAt, bot`.)*
+
+### Channel
+```json
+{
+  "id": "222",
+  "guildId": "111",            // null for DM / GROUP_DM
+  "name": "general",
+  "type": 0,
+  "position": 0,
+  "parentId": null,            // category channel id, or null
+  "topic": "",
+  "nsfw": false,
+  "createdAt": 1700000000000,
+  "recipients": null,          // DM/GROUP_DM only: [User]
+  "ownerId": null,             // GROUP_DM only
+  "threadMetadata": null       // threads only: { "archived": false }
+}
+```
+Channel `type`:
+`0` text · `2` voice · `4` category · `5` announcement · `13` stage · `15` forum · `16` media · `1` DM · `3` GROUP_DM · `11` public thread · `12` private thread.
+*(M0 channels omit the new keys or return them null; existing consumers only read id/guildId/name/type/position/topic.)*
+
+### Role
+```json
+{
+  "id": "111",                 // @everyone role id == guild id
+  "guildId": "111",
+  "name": "@everyone",
+  "permissions": "1071698660929",  // decimal string bitfield
+  "color": 0,                      // int 0xRRGGBB
+  "hoist": false,
+  "mentionable": false,
+  "position": 0,
+  "managed": false,
+  "createdAt": 1700000000000
+}
+```
+
+### Guild (summary)
+```json
+{ "id": "111", "name": "Server", "icon": null, "description": "", "ownerId": "u1",
+  "createdAt": 1700000000000, "channels": [Channel] }
+```
+### Guild (detail, returned by `GET /api/guilds/:id` and `READY.guilds[]`)
+```json
+{ ...Guild, "roles": [Role], "members": [GuildMember], "memberCount": 2 }
+```
+### GuildMember
+```json
+{ "user": User, "nickname": null, "roles": ["roleId"], "joinedAt": 1700000000000,
+  "timeoutUntil": null, "status": "offline" }
+```
+`status` is the live WS presence (included for convenience).
+### Member (REST member endpoints)
+Same shape as GuildMember: `{ user, nickname, roles, joinedAt, timeoutUntil, status }`.
+
+### Attachment
+```json
+{ "id": "333", "filename": "cat.png", "size": 12345, "contentType": "image/png",
+  "url": "/uploads/333-abc.png", "width": 800, "height": 600, "createdAt": 1700000000000 }
+```
+### Message
+```json
+{
+  "id": "444",
+  "channelId": "222",
+  "guildId": "111",            // null in DMs
+  "author": User,
+  "content": "hello",
+  "type": 0,
+  "createdAt": 1700000000000,
+  "editedAt": null,
+  "replyTo": { "id": "400", "channelId": "222", "author": User, "content": "hi" },
+  "referencedMessage": null,   // M0 alias, same shape as replyTo
+  "attachments": [Attachment],
+  "reactions": [ { "emoji": "👍", "count": 2, "me": true, "users": ["u1","u2"] } ],
+  "mentions": [User],
+  "pinned": false,
+  "nonce": "client-123"        // only echoed on the sender's REST response and MESSAGE_CREATE when supplied
+}
+```
+### Invite
+```json
+{ "code": "abcd1234", "guildId": "111", "channelId": "222", "inviterId": "u1",
+  "createdAt": 1700000000000, "uses": 0, "maxUses": 0, "expiresAt": null,
+  "guild": { "id": "111", "name": "Server", "icon": null },
+  "channel": { "id": "222", "name": "general", "type": 0 },
+  "inviter": User }
+```
+### Overwrite
+```json
+{ "channelId": "222", "targetId": "111", "type": "role", "allow": "1024", "deny": "2048" }
+```
+`type` is `"role"` or `"member"`; `allow`/`deny` decimal strings.
+### VoiceState
+```json
+{ "userId": "u1", "guildId": "111", "channelId": "222", "selfMute": false,
+  "selfDeaf": false, "video": false, "streaming": false }
+```
+`channelId` null means not in voice.
+### ReadState
+```json
+{ "channelId": "222", "lastMessageId": "444", "lastReadAt": 1700000000000, "mentionCount": 0 }
+```
+### AuditLogEntry
+```json
+{ "id": "555", "guildId": "111", "actorId": "u1", "actionType": "CHANNEL_CREATE",
+  "targetId": "222", "targetType": "channel", "changes": {}, "reason": null, "createdAt": 1700000000000 }
+```
+
+## Permission bitfield (Discord-style)
+Client sends/receives `permissions` as a **decimal string**. DB stores integer.
+
+| Bit | Name | Bit | Name |
+|---|---|---|---|
+| 0 | CREATE_INSTANT_INVITE | 20 | CONNECT |
+| 1 | KICK_MEMBERS | 21 | SPEAK |
+| 2 | BAN_MEMBERS | 22 | MUTE_MEMBERS |
+| 3 | ADMINISTRATOR | 23 | DEAFEN_MEMBERS |
+| 4 | MANAGE_CHANNELS | 24 | MOVE_MEMBERS |
+| 5 | MANAGE_GUILD | 25 | USE_VAD |
+| 6 | ADD_REACTIONS | 26 | CHANGE_NICKNAME |
+| 7 | VIEW_AUDIT_LOG | 27 | MANAGE_NICKNAMES |
+| 8 | PRIORITY_SPEAKER | 28 | MANAGE_ROLES |
+| 9 | STREAM | 29 | MANAGE_WEBHOOKS |
+| 10 | VIEW_CHANNEL | 30 | MANAGE_EMOJIS_AND_STICKERS |
+| 11 | SEND_MESSAGES | 31 | USE_APPLICATION_COMMANDS |
+| 12 | SEND_TTS_MESSAGES | 32 | REQUEST_TO_SPEAK |
+| 13 | MANAGE_MESSAGES | 33 | MANAGE_EVENTS |
+| 14 | EMBED_LINKS | 34 | MANAGE_THREADS |
+| 15 | ATTACH_FILES | 35 | CREATE_PUBLIC_THREADS |
+| 16 | READ_MESSAGE_HISTORY | 36 | CREATE_PRIVATE_THREADS |
+| 17 | MENTION_EVERYONE | 37 | USE_EXTERNAL_STICKERS |
+| 18 | USE_EXTERNAL_EMOJIS | 38 | SEND_MESSAGES_IN_THREADS |
+| 19 | VIEW_GUILD_INSIGHTS | 39 | USE_EMBEDDED_ACTIVITIES |
+| | | 40 | MODERATE_MEMBERS |
+
+Computation: `base = @everyone.permissions | union(member role permissions)`; `ADMINISTRATOR` (bit 3) short-circuits to all bits. Then apply channel overwrites in order `@everyone role overwrite` → `all member role overwrites` (allow/deny unioned) → `member overwrite`: `perms = (perms & ~deny) | allow`. Guild owner and administrators always pass. `@everyone` default permissions: bits 0,6,9,10,11,14,15,16,18,20,21,25,26,31,38.
+
+403 semantics: not a member / can't view channel / lacking specific permission → `403 {"error":"Missing Access"}` or `"Missing Permissions"`. Unknown id → `404 {"error":"Unknown ..."}`.
+
+---
+
+## REST — M0 (existing, unchanged)
+
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/health` | — | `{status:"ok",service:"parallax",version,time,uptime,db,users,guilds,messages}` |
+| GET | `/` | — | service info |
+| POST | `/api/auth/register` | `{username,email,password,displayName?}` | `201 {token,user}` |
+| POST | `/api/auth/login` | `{login,password}` (email or username; `email`/`username` also accepted) | `{token,user}` |
+| GET | `/api/users/@me` | — | `User` |
+| GET | `/api/users/:id` | — | `User` |
+| GET | `/api/guilds` | — | `[Guild]` |
+| POST | `/api/guilds` | `{name,icon?}` | `201 GuildDetail` (creates `#general`) |
+| GET | `/api/guilds/:id` | — | `GuildDetail` |
+| GET | `/api/guilds/:id/channels` | — | `[Channel]` |
+| POST | `/api/guilds/:id/channels` | `{name,type?,topic?}` | `201 Channel` |
+| POST | `/api/guilds/:id/invites` | `{channelId?,maxUses?,expiresAt?}` | `201 Invite` |
+| GET | `/api/invites/:code` | — | `Invite` |
+| POST | `/api/invites/:code` | — | `GuildDetail` (joins if not member) |
+| GET | `/api/channels/:id/messages` | `?limit=50&before=<msgId>` | `[Message]` newest-first |
+| POST | `/api/channels/:id/messages` | `{content,nonce?}` | `201 Message` |
+| PATCH | `/api/messages/:id` | `{content}` | `Message` (author only) |
+| DELETE | `/api/messages/:id` | — | `204` (author or MANAGE_MESSAGES/owner) |
+
+## REST — Phase 1 (new)
+
+### Profile / presence
+| Method | Path | Body | Response / notes |
+|---|---|---|---|
+| PATCH | `/api/users/@me` | `{displayName?,bio?,pronouns?,accentColor?,customStatus?:{text,emoji?,expiresAt?}\|null,presence?}` | `User`. `presence` ∈ online/idle/dnd/invisible. Broadcasts `PRESENCE_UPDATE` (guilds + friends). |
+| PUT | `/api/users/@me/avatar` | multipart field `file` (image ≤8 MB) | `User`; sets `avatar`. |
+| DELETE | `/api/users/@me/avatar` | — | `User` (`avatar:null`). |
+| PUT | `/api/users/@me/banner` | multipart field `file` (image ≤8 MB) | `User`; sets `banner`. |
+| DELETE | `/api/users/@me/banner` | — | `User` (`banner:null`). |
+
+Allowed image types: png/jpeg/webp/gif. Uploads are stored in `UPLOAD_DIR`; URLs are `/uploads/<file>`.
+
+### Friends & blocks
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/friends` | — | `{friends:[{user:User,since,status}], incoming:[FriendRequest], outgoing:[FriendRequest]}` |
+| POST | `/api/friends/requests` | `{username}` or `{userId}` | `201 FriendRequest {id,from:User,to:User,status:"pending",createdAt}` |
+| POST | `/api/friends/requests/:id/accept` | — | `{user:User,since}` (emits `FRIEND_ADD` to both) |
+| POST | `/api/friends/requests/:id/decline` | — | `204` (emits `FRIEND_REQUEST_REMOVE`) |
+| DELETE | `/api/friends/:userId` | — | `204` (emits `FRIEND_REMOVE` to both) |
+| GET | `/api/blocks` | — | `[{user:User,createdAt}]` |
+| PUT | `/api/blocks/:userId` | — | `204` (removes friendship/pending requests; emits `BLOCK_ADD` to self) |
+| DELETE | `/api/blocks/:userId` | — | `204` (emits `BLOCK_REMOVE`) |
+
+Rules: cannot friend yourself; duplicate pending request → accept existing/409; inverse pending request → accept automatically; blocked users cannot send requests/DMs (403); accept/decline only by the recipient.
+
+### DMs & group DMs
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/dms` | — | `[Channel]` (type 1/3, `recipients` populated, ordered by last activity) |
+| POST | `/api/dms` | `{recipientId}` | `Channel` (existing or created; emits `DM_CHANNEL_CREATE` to both) |
+| POST | `/api/group-dms` | `{recipientIds:[...],name?}` | `201 Channel` type 3 (emits `DM_CHANNEL_CREATE`) |
+| PATCH | `/api/channels/:id` | `{name?}` (group owner only) | `Channel` |
+| DELETE | `/api/channels/:id` | — | `204` (group owner/leave DM) |
+
+DM channels support the messages, reactions, pins, read-state, typing and upload endpoints. Access: only recipients (else 403/404). Broadcasting uses per-user fan-out instead of guild broadcast.
+
+### Guild members
+| Method | Path | Body | Response / perm |
+|---|---|---|---|
+| GET | `/api/guilds/:id/members` | `?limit=100&after=<userId>` | `[Member]` |
+| PATCH | `/api/guilds/:id/members/:userId` | `{nickname?,roles?,[roleIds],timeoutUntil?}` | `Member`. Nickname: self needs CHANGE_NICKNAME, others MANAGE_NICKNAMES; roles need MANAGE_ROLES; timeout needs MODERATE_MEMBERS. Emits `GUILD_MEMBER_UPDATE`. |
+| PUT | `/api/guilds/:id/members/:userId/roles/:roleId` | — | `Member` (assign role; MANAGE_ROLES; emits `GUILD_MEMBER_UPDATE`). |
+| DELETE | `/api/guilds/:id/members/:userId/roles/:roleId` | — | `Member` (remove role). |
+| DELETE | `/api/guilds/:id/members/:userId` | `?reason=` | `204` kick (KICK_MEMBERS; cannot kick owner/self; emits `GUILD_MEMBER_REMOVE`). |
+| GET | `/api/guilds/:id/bans` | — | `[{user:User,reason,moderatorId,createdAt}]` (BAN_MEMBERS) |
+| PUT | `/api/guilds/:id/bans/:userId` | `{deleteMessageSeconds?,reason?}` | `204` (BAN_MEMBERS; cannot ban owner/self; removes member, invalidates invites join; emits `GUILD_MEMBER_REMOVE`). |
+| DELETE | `/api/guilds/:id/bans/:userId` | — | `204` unban (BAN_MEMBERS; emits `GUILD_BAN_REMOVE`). |
+
+### Roles
+| Method | Path | Body | Response / perm |
+|---|---|---|---|
+| GET | `/api/guilds/:id/roles` | — | `[Role]` (includes `@everyone`) |
+| POST | `/api/guilds/:id/roles` | `{name,permissions?,color?,hoist?,mentionable?,position?}` | `201 Role` (MANAGE_ROLES; emits `ROLE_CREATE`). `permissions` decimal string or number. |
+| PATCH | `/api/guilds/:id/roles/:roleId` | any of above (`name,permissions,color,hoist,mentionable,position`) | `Role` (MANAGE_ROLES; cannot edit @everyone name/id; emits `ROLE_UPDATE`). |
+| DELETE | `/api/guilds/:id/roles/:roleId` | — | `204` (MANAGE_ROLES; not @everyone; emits `ROLE_DELETE`). |
+
+Role creation also assigns the role to the creating user? **No** — explicit assign only. Role deletion removes `member_roles`, overwrites and emits updates.
+Member role assignment emits `GUILD_MEMBER_UPDATE`.
+
+### Channels, categories, reorder, overwrites
+| Method | Path | Body | Response / perm |
+|---|---|---|---|
+| POST | `/api/guilds/:id/channels` | `{name,type?,parentId?,topic?,position?,nsfw?}` | `201 Channel` (MANAGE_CHANNELS; type ∈ 0,2,4,5,13,15,16; categories type 4 have `parentId:null`; emits `CHANNEL_CREATE`). |
+| PATCH | `/api/channels/:id` | `{name?,topic?,type?,parentId?,position?,nsfw?}` | `Channel` (MANAGE_CHANNELS; validates parent category; emits `CHANNEL_UPDATE`). |
+| DELETE | `/api/channels/:id` | — | `204` (MANAGE_CHANNELS; cascades messages; emits `CHANNEL_DELETE`). |
+| PATCH | `/api/guilds/:id/channels/reorder` | `{channels:[{id,position?,parentId?}]}` | `[Channel]` (MANAGE_CHANNELS; emits `CHANNEL_UPDATE` for each changed channel). |
+| GET | `/api/channels/:id/overwrites` | — | `[Overwrite]` (MANAGE_CHANNELS or VIEW_CHANNEL) |
+| PUT | `/api/channels/:id/overwrites/:targetId` | `{type:"role"\|"member",allow?,deny?,reason?}` | `Overwrite` (MANAGE_CHANNELS; emits `CHANNEL_OVERWRITE_UPDATE`). |
+| DELETE | `/api/channels/:id/overwrites/:targetId` | `?type=role\|member` | `204` (emits `CHANNEL_OVERWRITE_DELETE`). |
+
+Also `PATCH /api/guilds/:id` `{name?,icon?,description?}` → `GuildDetail` (MANAGE_GUILD; emits `GUILD_UPDATE`), `DELETE /api/guilds/:id` → `204` (owner; emits `GUILD_DELETE`).
+`GET /api/guilds/:id/invites` → `[Invite]` (MANAGE_GUILD or CREATE_INSTANT_INVITE); `DELETE /api/invites/:code` → `204` (MANAGE_GUILD or invite creator; emits nothing required).
+
+### Messages, reactions, pins, threads
+| Method | Path | Body / Query | Response |
+|---|---|---|---|
+| GET | `/api/channels/:id/messages` | `?limit=50&before=&after=&around=` | `[Message]`. `before`/`after` are message ids; `around` returns messages before+after centered on id. Results newest-first. Requires VIEW_CHANNEL + READ_MESSAGE_HISTORY. |
+| POST | `/api/channels/:id/messages` | `{content?,nonce?,replyTo?,attachmentIds?:[attachmentId],tts?}` | `201 Message` (SEND_MESSAGES; needs content or attachments; ATTACH_FILES required for attachments; emits `MESSAGE_CREATE`). |
+| PATCH | `/api/messages/:id` | `{content}` | `Message` (author; emits `MESSAGE_UPDATE`). |
+| DELETE | `/api/messages/:id` | — | `204` (author or MANAGE_MESSAGES; emits `MESSAGE_DELETE`). |
+| GET | `/api/messages/:id/reactions` | — | `[{emoji,count,me,users}]` (actually available on every `Message.reactions`; endpoint optional) |
+| PUT | `/api/messages/:id/reactions/:emoji/@me` | — | `204` (ADD_REACTIONS; emits `REACTION_ADD` with `{messageId,channelId,guildId,userId,emoji}`). `:emoji` URL-encoded. |
+| DELETE | `/api/messages/:id/reactions/:emoji/@me` | — | `204` (emits `REACTION_REMOVE` same shape). |
+| GET | `/api/channels/:id/pins` | `?limit=50&before=` | `[Message]` (READ_MESSAGE_HISTORY; pinned) |
+| PUT | `/api/channels/:id/pins/:messageId` | `{reason?}` | `204` (MANAGE_MESSAGES; audit MESSAGE_PIN; message.pinned=true) |
+| DELETE | `/api/channels/:id/pins/:messageId` | — | `204` (MANAGE_MESSAGES; audit MESSAGE_UNPIN) |
+| POST | `/api/channels/:id/threads` | `{name,type?:11\|12}` | `201 Channel` (thread; `parentId` = parent channel; SEND_MESSAGES / CREATE_PUBLIC_THREADS for public; emits `CHANNEL_CREATE`). |
+| GET | `/api/channels/:id/threads` | — | `[Channel]` (threads whose parentId = channel id) |
+
+Message fetch permission: for guild channels, VIEW_CHANNEL and READ_MESSAGE_HISTORY required (403 `Missing Access`); posting requires SEND_MESSAGES. Mentions are parsed from `<@userId>` and `<@&roleId>` in content; `mentions` lists mentioned users. `MENTION_EVERYONE` gates @everyone/@here.
+
+### Read state / ack
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/users/@me/read-states` | — | `[ReadState]` |
+| PUT | `/api/channels/:id/read` | `{messageId?}` (defaults to latest message in channel) | `ReadState` (also used by `POST /api/channels/:id/ack` alias; emits `CHANNEL_ACK` `{channelId,lastMessageId,lastReadAt,userId}` to self's other connections and channel recipients? — **to the acking user's connections only**). |
+
+### Audit log
+| Method | Path | Query | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/audit-logs` | `?limit=50&before=<entryId>&actionType=` | `[AuditLogEntry]` (VIEW_AUDIT_LOG; newest-first). |
+
+Actions recorded: `MEMBER_KICK`, `MEMBER_BAN_ADD`, `MEMBER_BAN_REMOVE`, `MEMBER_UPDATE`, `MEMBER_ROLE_UPDATE`, `MEMBER_TIMEOUT`, `CHANNEL_CREATE`, `CHANNEL_UPDATE`, `CHANNEL_DELETE`, `CHANNEL_OVERWRITE_UPDATE`, `CHANNEL_OVERWRITE_DELETE`, `ROLE_CREATE`, `ROLE_UPDATE`, `ROLE_DELETE`, `INVITE_CREATE`, `INVITE_DELETE`, `MESSAGE_PIN`, `MESSAGE_UNPIN`, `MESSAGE_DELETE`.
+
+### Uploads
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/uploads` | multipart field `file` (≤25 MB; optional `channelId`) | `201 Attachment`. Requires auth; if `channelId` given and guild channel, ATTACH_FILES. |
+| GET | `/uploads/:file` | — | raw file with content-type (public, unguessable filename). |
+
+### Emoji & stickers (tables + minimal CRUD)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/guilds/:id/emojis` | — | `[{id,guildId,name,url,uploaderId,createdAt}]` |
+| POST | `/api/guilds/:id/emojis` | multipart `file` + `name` (or `{name,url}`) | `201 Emoji` (MANAGE_EMOJIS_AND_STICKERS) |
+| DELETE | `/api/guilds/:id/emojis/:emojiId` | — | `204` (MANAGE_EMOJIS_AND_STICKERS) |
+| GET | `/api/guilds/:id/stickers` | — | `[{id,guildId,name,description,url,uploaderId,createdAt}]` |
+| POST | `/api/guilds/:id/stickers` | multipart `file` + `name` + `description?` | `201 Sticker` (MANAGE_EMOJIS_AND_STICKERS) |
+| DELETE | `/api/guilds/:id/stickers/:stickerId` | — | `204` (MANAGE_EMOJIS_AND_STICKERS) |
+
+### Voice config
+| Method | Path | Response |
+|---|---|---|
+| GET | `/api/voice/config` | `{iceServers:[{urls:["stun:stun.l.google.com:19302"]}]}`; when env `TURN_URL` is set, appends `{urls:[TURN_URL],username:TURN_USERNAME,credential:TURN_PASSWORD}`. Public. |
+
+---
+
+## WebSocket gateway
+
+Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
+**Every** server frame is `{ "type": "<EVENT>", "data": { ... } }`. Client frames have the same shape (`{type,data}`; `data` may be omitted/merged at top level for backwards compatibility with M0 `{type:...}` frames).
+
+### Server → client
+| Type | Data |
+|---|---|
+| `READY` | `{sessionId,user,guilds:[GuildDetail],guildIds:[...],dms:[Channel],friends:{friends,incoming,outgoing},readStates:[ReadState],onlineUserIds:[...],voiceStates:[VoiceState],heartbeatInterval:30000}` |
+| `PONG` | `{time}` |
+| `ERROR` | `{code,message}` |
+| `MESSAGE_CREATE` / `MESSAGE_UPDATE` / `MESSAGE_DELETE` | `Message` (DELETE: `{id,channelId,guildId}`) |
+| `REACTION_ADD` / `REACTION_REMOVE` | `{messageId,channelId,guildId,userId,emoji}` |
+| `TYPING_START` | `{channelId,guildId,userId,username,displayName,timestamp}` |
+| `PRESENCE_UPDATE` | `{userId,status,customStatus,guildId?}` (guild-scoped; DM friends get the same without guildId) |
+| `GUILD_CREATE` / `GUILD_UPDATE` | `GuildDetail` |
+| `GUILD_DELETE` | `{guildId}` |
+| `GUILD_MEMBER_ADD` / `GUILD_MEMBER_UPDATE` | `{guildId,member:Member}` |
+| `GUILD_MEMBER_REMOVE` | `{guildId,userId}` |
+| `GUILD_BAN_ADD` / `GUILD_BAN_REMOVE` | `{guildId,userId}` |
+| `ROLE_CREATE` / `ROLE_UPDATE` | `Role` |
+| `ROLE_DELETE` | `{guildId,roleId}` |
+| `CHANNEL_CREATE` / `CHANNEL_UPDATE` | `Channel` |
+| `CHANNEL_DELETE` | `{id,channelId,guildId}` (both `id` and `channelId` are the channel id) |
+| `CHANNEL_OVERWRITE_UPDATE` | `Overwrite` |
+| `CHANNEL_OVERWRITE_DELETE` | `{channelId,guildId,targetId,type}` |
+| `DM_CHANNEL_CREATE` | `Channel` (DM/GROUP_DM, sent to all recipients) |
+| `FRIEND_REQUEST` | `FriendRequest {id,from,to,status,createdAt}` |
+| `FRIEND_REQUEST_REMOVE` | `{id}` |
+| `FRIEND_ADD` | `{user:User,since}` |
+| `FRIEND_REMOVE` | `{userId}` |
+| `BLOCK_ADD` / `BLOCK_REMOVE` | `{userId}` |
+| `CHANNEL_ACK` | `{channelId,lastMessageId,lastReadAt,userId}` |
+| `VOICE_STATE_LIST` | `{guildId,channelId,states:[VoiceState]}` (sent to joiner after `VOICE_JOIN`) |
+| `VOICE_STATE_UPDATE` | `VoiceState` |
+| `VOICE_SIGNAL` | `{fromUserId,data}` |
+
+Fan-out rules:
+- Guild-scoped events go to **current members** of the guild only (plus the acting user where relevant).
+- Channel-scoped events in guilds (typing, reactions, acks, message deletes) are filtered by guild membership at minimum; `MESSAGE_*` go to guild members (phase 2 will add per-channel VIEW_CHANNEL filtering).
+- DM/group-DM events go to recipients only.
+- Friend/block/presence-direct events go to the two users involved (presence also to shared guilds).
+- `GUILD_MEMBER_ADD`/`UPDATE`/`REMOVE`, `ROLE_*`, `CHANNEL_*` go to guild members (the acted-on user receives `GUILD_MEMBER_REMOVE` too).
+
+### Client → server
+| Type | Data | Effect |
+|---|---|---|
+| `PING` | — | `PONG` |
+| `TYPING_START` | `{channelId}` | Broadcast typing (needs SEND_MESSAGES on channel). |
+| `PRESENCE_UPDATE` | `{status?,customStatus?}` | Updates presence/custom status; broadcasts `PRESENCE_UPDATE`. |
+| `VOICE_JOIN` | `{guildId,channelId}` | Validates VOICE channel (type 2/13) + CONNECT; leaves previous; adds state; sends `VOICE_STATE_LIST` to joiner; broadcasts `VOICE_STATE_UPDATE` to guild members. |
+| `VOICE_LEAVE` | `{}` | Clears voice state; broadcasts `VOICE_STATE_UPDATE` with `channelId:null`. |
+| `VOICE_STATE_UPDATE` | `{selfMute?,selfDeaf?,video?,streaming?}` | Updates own voice state flags; broadcasts `VOICE_STATE_UPDATE` to guild members. |
+| `VOICE_SIGNAL` | `{toUserId,data}` | Relays `{type:"VOICE_SIGNAL",data:{fromUserId,data}}` to `toUserId` (must be in the same voice channel, else dropped/ERROR). |
+
+Disconnect: any voice state owned by the closed connection is cleared and `VOICE_STATE_UPDATE {channelId:null}` is broadcast. Multiple connections per user are allowed; presence is online if ≥1 connection; voice state belongs to the connection.
+
+---
+
+## Migration notes (phase 1)
+Background-compatible SQLite migrations, applied at boot (idempotent, `PRAGMA user_version` gated, backup made before deploy):
+- `users`: + `avatar`, `banner`, `accent_color`, `bio`, `pronouns`, `custom_status_text`, `custom_status_emoji`, `custom_status_expires`, `presence` (avatar column existed).
+- `channels`: `guild_id` nullable (DMs), + `parent_id`, `nsfw`, `owner_id`, `recipients` (JSON for group DMs; canonical membership in `dm_members`), `thread_metadata`.
+- New tables: `friend_requests`, `friends`, `blocks`, `roles`, `member_roles`, `channel_overwrites`, `attachments`, `pins`, `read_states`, `audit_log`, `custom_emojis`, `stickers`, `guild_bans`, `dm_members`, `voice_states` (in-memory canonical, persisted optionally).
+- `messages`: + `reply_to`, `nonce`, `edited_at` (existed), `pinned` (canonical via `pins`).
+- `guild_members`: + `timeout_until`.
+- `reactions` table existed; shape extended.
+
+## Phase 2 (not yet implemented)
+Search, full threads (archiving, thread members, forum posts), forums post UI, scheduled events, automod, webhooks/bots, notification settings, deeper audit log filtering, TURN (env-gated, config endpoint ready), custom emoji usage in messages, GIF/sticker picker, voice per-channel permission gating beyond CONNECT.

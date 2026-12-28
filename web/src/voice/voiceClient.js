@@ -64,6 +64,18 @@ export const EMPTY_VOICE_SNAPSHOT = Object.freeze({
   iceServers: [],
   rttMs: null,
   startedAt: null,
+  inputMode: 'activity',
+  sensitivity: 50,
+  pttKey: 'Space',
+  pttHeld: false,
+  localMuted: {},
+  localVolumes: {},
+  videoBackground: { mode: 'none', image: '' },
+  camQuality: '720',
+  screenQuality: { width: 1280, height: 720, frameRate: 30, label: '720p30' },
+  stage: null,
+  activity: null,
+  previewStream: null,
 });
 
 function friendlyMediaError(err, fallback) {
@@ -93,6 +105,105 @@ function normalizeStatesPayload(payload) {
 function isDisplayMediaCancel(err) {
   const name = err && err.name;
   return name === 'NotAllowedError' || name === 'AbortError';
+}
+
+/** Draw a video/image source into the canvas with "cover" cropping. */
+function drawCover(ctx, source, sw, sh, dx, dy, dw, dh, radius = 0) {
+  if (!sw || !sh) return;
+  const scale = Math.max(dw / sw, dh / sh);
+  const cw = sw * scale;
+  const ch = sh * scale;
+  const x = dx + (dw - cw) / 2;
+  const y = dy + (dh - ch) / 2;
+  ctx.save();
+  if (radius > 0) {
+    ctx.beginPath();
+    const r = Math.min(radius, dw / 2, dh / 2);
+    ctx.moveTo(dx + r, dy);
+    ctx.arcTo(dx + dw, dy, dx + dw, dy + dh, r);
+    ctx.arcTo(dx + dw, dy + dh, dx, dy + dh, r);
+    ctx.arcTo(dx, dy + dh, dx, dy, r);
+    ctx.arcTo(dx, dy, dx + dw, dy, r);
+    ctx.closePath();
+    ctx.clip();
+  }
+  ctx.drawImage(source, x, y, cw, ch);
+  ctx.restore();
+}
+
+/**
+ * Canvas-processed video track: blur / custom background image / no effect.
+ * Returns { stream, stop }. The caller owns the raw stream lifecycle.
+ */
+function createProcessedVideo(rawStream, { mode = 'none', imageUrl = '', width = 1280, height = 720, fps = 30 } = {}) {
+  if (typeof document === 'undefined') return null;
+  const rawTrack = rawStream && rawStream.getVideoTracks ? rawStream.getVideoTracks()[0] : null;
+  if (!rawTrack || mode === 'none') return null;
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.srcObject = rawStream;
+    const playP = video.play();
+    if (playP && playP.catch) playP.catch(() => {});
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    let img = null;
+    if (mode === 'image' && imageUrl) {
+      img = new Image();
+      try { img.crossOrigin = 'anonymous'; } catch { /* ignore */ }
+      img.src = imageUrl;
+    }
+    let stopped = false;
+    const draw = () => {
+      if (stopped) return;
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (video.videoWidth && video.videoHeight) {
+        if (mode === 'image' && img && img.complete && img.naturalWidth) {
+          drawCover(ctx, img, img.naturalWidth, img.naturalHeight, 0, 0, w, h);
+          // Foreground video in a rounded frame so the background stays visible.
+          const fw = Math.round(w * 0.68);
+          const fh = Math.round(h * 0.68);
+          drawCover(ctx, video, video.videoWidth, video.videoHeight, Math.round((w - fw) / 2), Math.round((h - fh) / 2), fw, fh, Math.round(Math.min(fw, fh) * 0.05));
+        } else {
+          // Blur the whole frame (no segmentation available in-browser).
+          const blur = Math.max(8, Math.round(w / 80));
+          ctx.filter = `blur(${blur}px)`;
+          ctx.drawImage(video, -blur * 2, -blur * 2, w + blur * 4, h + blur * 4);
+          ctx.filter = 'none';
+        }
+      } else {
+        ctx.fillStyle = '#1a1a1e';
+        ctx.fillRect(0, 0, w, h);
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    let raf = requestAnimationFrame(draw);
+    const stream = canvas.captureStream(fps);
+    const track = stream.getVideoTracks()[0] || null;
+    if (track) {
+      try { track.contentHint = 'motion'; } catch { /* ignore */ }
+    }
+    return {
+      stream,
+      track,
+      stop() {
+        stopped = true;
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+        try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+        try { video.srcObject = null; } catch { /* ignore */ }
+      },
+    };
+  } catch {
+    return null;
+  }
 }
 
 export class VoiceClient {
@@ -146,6 +257,32 @@ export class VoiceClient {
     };
 
     this._iceRestartDelayMs = options.iceRestartDelayMs || 2500;
+
+    // input mode / push to talk / per-user local prefs
+    this._inputMode = options.inputMode === 'ptt' ? 'ptt' : 'activity';
+    this._sensitivity = typeof options.sensitivity === 'number' ? options.sensitivity : 50;
+    this._pttKey = options.pttKey || 'Space';
+    this._pttHeld = false;
+    this._pttReleaseDelayMs = typeof options.pttReleaseDelayMs === 'number' ? options.pttReleaseDelayMs : 120;
+    this._pttReleaseTimer = null;
+    this._vadOpen = false;
+    this._vadLastLoud = 0;
+    this._localMuted = {};
+    this._localVolumes = {};
+
+    // video processing
+    this._videoBackground = { mode: 'none', image: '' };
+    this._camQuality = options.videoQuality === '1080' ? '1080' : '720';
+    this._camRawStream = null;
+    this._camRawTrack = null;
+    this._camProc = null;
+    this._previewRawStream = null;
+    this._previewProc = null;
+
+    // stage / activity state
+    this._stage = null;
+    this._activity = null;
+    this._onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
 
     // membership
     this._guildId = null;
@@ -270,6 +407,11 @@ export class VoiceClient {
     }
   }
 
+  _event(name, detail) {
+    if (!this._onEvent) return;
+    try { this._onEvent(name, detail); } catch { /* listener errors are isolated */ }
+  }
+
   _broadcastState() {
     this._send('VOICE_STATE_UPDATE', {
       selfMute: this._selfMute,
@@ -311,6 +453,19 @@ export class VoiceClient {
   handleWsMessage(message) {
     if (!message || typeof message !== 'object') return false;
     const type = String(message.type || '').toUpperCase();
+    if (type === 'STAGE_STATE_UPDATE') {
+      this._stage = message.data || null;
+      this._scheduleEmit();
+      return true;
+    }
+    if (type === 'ACTIVITY_STATE_UPDATE') {
+      const p = message.data || {};
+      if (this._channelId && p.channelId && String(p.channelId) === String(this._channelId)) {
+        this._activity = p.activity || null;
+      }
+      this._scheduleEmit();
+      return true;
+    }
     if (!type.startsWith('VOICE_')) return false;
     const payload =
       message.data && typeof message.data === 'object' && !Array.isArray(message.data)
@@ -498,6 +653,13 @@ export class VoiceClient {
     this._joined = false;
     this._startedAt = null;
     this._avgRtt = null;
+    this._stage = null;
+    this._activity = null;
+    this._vadOpen = false;
+    this._vadLastLoud = 0;
+    this._pttHeld = false;
+    if (this._pttReleaseTimer) { clearTimeout(this._pttReleaseTimer); this._pttReleaseTimer = null; }
+    this._stopPreview();
 
     delete this._states[this.userId];
 
@@ -521,6 +683,7 @@ export class VoiceClient {
       selfDeaf: this._selfDeaf,
       video: this._video,
       streaming: this._streaming,
+      suppress: !!(this._stage && Array.isArray(this._stage.speakers) && !this._stage.speakers.includes(this.userId) && this._stage.audienceCount > 0),
     };
   }
 
@@ -529,6 +692,8 @@ export class VoiceClient {
   // -------------------------------------------------------------------------
 
   _handleStateList(payload) {
+    if (payload && payload.stage !== undefined) this._stage = payload.stage || null;
+    if (payload && payload.activity !== undefined) this._activity = payload.activity || null;
     const list = normalizeStatesPayload(payload);
     const next = {};
     for (const raw of list) {
@@ -556,6 +721,9 @@ export class VoiceClient {
       channelId: channelId == null || channelId === '' ? null : String(channelId),
       selfMute: !!(raw.selfMute != null ? raw.selfMute : raw.self_mute),
       selfDeaf: !!(raw.selfDeaf != null ? raw.selfDeaf : raw.self_deaf),
+      serverMute: !!raw.serverMute,
+      serverDeaf: !!raw.serverDeaf,
+      suppress: !!raw.suppress,
       video: !!raw.video,
       streaming: !!raw.streaming,
     };
@@ -1102,9 +1270,22 @@ export class VoiceClient {
 
   _setMic(stream, track) {
     const old = this._micTrack;
+    const oldRaw = this._micRawTrack;
     this._micStream = stream;
     this._micTrack = track || null;
-    if (this._micTrack) this._micTrack.enabled = !(this._selfMute || this._selfDeaf);
+    // The analyser listens to a clone so push-to-talk / VAD gating can disable the
+    // transmitted track without starving voice activity detection.
+    let raw = null;
+    if (this._micTrack && typeof this._micTrack.clone === 'function') {
+      try { raw = this._micTrack.clone(); } catch { raw = null; }
+    }
+    this._micRawTrack = raw;
+    this._vadOpen = false;
+    this._vadLastLoud = 0;
+    this._applyMicGate();
+    if (oldRaw && oldRaw !== this._micRawTrack) {
+      try { oldRaw.stop(); } catch { /* ignore */ }
+    }
     if (old && old !== this._micTrack) {
       try { old.stop(); } catch { /* ignore */ }
     }
@@ -1113,6 +1294,10 @@ export class VoiceClient {
   }
 
   _stopMic() {
+    if (this._micRawTrack) {
+      try { this._micRawTrack.stop(); } catch { /* ignore */ }
+      this._micRawTrack = null;
+    }
     if (this._micTrack) {
       try { this._micTrack.stop(); } catch { /* ignore */ }
     }
@@ -1126,7 +1311,8 @@ export class VoiceClient {
 
   _bindLocalAnalyser() {
     this._unbindLocalAnalyser();
-    if (!this._micTrack) return;
+    const analysisTrack = this._micRawTrack || this._micTrack;
+    if (!analysisTrack) return;
     const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
     if (!AC) return;
     try {
@@ -1134,7 +1320,7 @@ export class VoiceClient {
       if (this._audioCtx.state === 'suspended' && typeof this._audioCtx.resume === 'function') {
         this._audioCtx.resume().catch(() => {});
       }
-      const src = this._audioCtx.createMediaStreamSource(new MediaStream([this._micTrack]));
+      const src = this._audioCtx.createMediaStreamSource(new MediaStream([analysisTrack]));
       const analyser = this._audioCtx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.35;
@@ -1168,6 +1354,86 @@ export class VoiceClient {
     return Math.sqrt(sum / this._timeBuf.length);
   }
 
+  /** Threshold derived from the 0..100 sensitivity slider (higher = more sensitive). */
+  _vadThreshold() {
+    const s = Math.max(0, Math.min(100, Number(this._sensitivity) || 0)) / 100;
+    return 0.004 + (1 - s) * (1 - s) * 0.18;
+  }
+
+  _applyMicGate() {
+    if (!this._micTrack) return;
+    const blocked = this._selfMute || this._selfDeaf;
+    let open = false;
+    if (!blocked) {
+      open = this._inputMode === 'ptt' ? this._pttHeld || !!this._pttReleaseTimer : this._vadOpen;
+    }
+    this._micTrack.enabled = open;
+  }
+
+  setInputMode(mode) {
+    const next = mode === 'ptt' ? 'ptt' : 'activity';
+    if (next === this._inputMode) return;
+    this._inputMode = next;
+    this._vadOpen = false;
+    this._vadLastLoud = 0;
+    this._applyMicGate();
+    this._emit();
+  }
+
+  setSensitivity(value) {
+    const n = Math.max(0, Math.min(100, Number(value)));
+    if (!Number.isFinite(n)) return;
+    this._sensitivity = n;
+    this._emit();
+  }
+
+  setPttKey(key) {
+    if (!key) return;
+    this._pttKey = String(key);
+    this._emit();
+  }
+
+  setPttHeld(held) {
+    const next = !!held;
+    if (next === this._pttHeld) return;
+    this._pttHeld = next;
+    if (this._pttReleaseTimer) { clearTimeout(this._pttReleaseTimer); this._pttReleaseTimer = null; }
+    if (!next && this._pttReleaseDelayMs > 0) {
+      // Release delay keeps the tail of the last word from being clipped.
+      this._applyMicGate();
+      this._pttReleaseTimer = setTimeout(() => {
+        this._pttReleaseTimer = null;
+        if (!this._pttHeld) {
+          this._applyMicGate();
+          this._emit();
+        }
+      }, this._pttReleaseDelayMs);
+      this._emit();
+      return;
+    }
+    this._applyMicGate();
+    this._emit();
+  }
+
+  setLocalMute(userId, muted) {
+    const uid = String(userId || '');
+    if (!uid) return;
+    const next = { ...this._localMuted };
+    if (muted) next[uid] = true;
+    else delete next[uid];
+    this._localMuted = next;
+    this._emit();
+  }
+
+  setLocalVolume(userId, volume) {
+    const uid = String(userId || '');
+    if (!uid) return;
+    const v = Math.max(0, Math.min(200, Number(volume)));
+    if (!Number.isFinite(v)) return;
+    this._localVolumes = { ...this._localVolumes, [uid]: v };
+    this._emit();
+  }
+
   // -------------------------------------------------------------------------
   // mute / deafen
   // -------------------------------------------------------------------------
@@ -1176,7 +1442,7 @@ export class VoiceClient {
     const next = !!value;
     if (next === this._selfMute) return;
     this._selfMute = next;
-    if (this._micTrack) this._micTrack.enabled = !(this._selfMute || this._selfDeaf);
+    this._applyMicGate();
     this._updateSelfState();
     this._broadcastState();
     this._emit();
@@ -1186,7 +1452,7 @@ export class VoiceClient {
     const next = !!value;
     if (next === this._selfDeaf) return;
     this._selfDeaf = next;
-    if (this._micTrack) this._micTrack.enabled = !(this._selfMute || this._selfDeaf);
+    this._applyMicGate();
     this._updateSelfState();
     this._broadcastState();
     this._emit();
@@ -1207,9 +1473,10 @@ export class VoiceClient {
   // -------------------------------------------------------------------------
 
   _videoConstraints(deviceId) {
+    const hi = this._camQuality === '1080';
     const v = {
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
+      width: { ideal: hi ? 1920 : 1280 },
+      height: { ideal: hi ? 1080 : 720 },
       frameRate: { ideal: 30 },
     };
     if (deviceId) v.deviceId = { exact: deviceId };
@@ -1229,25 +1496,158 @@ export class VoiceClient {
       try { stream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
       throw new Error('No camera track was returned.');
     }
-    return { stream, track };
+    this._stopCam();
+    this._camRawStream = stream;
+    this._camRawTrack = track;
+    this._applyCamProcessing();
+    return { stream: this._camStream, track: this._camTrack };
+  }
+
+  _applyCamProcessing() {
+    if (this._camProc) {
+      try { this._camProc.stop(); } catch { /* ignore */ }
+      this._camProc = null;
+    }
+    if (!this._camRawStream || !this._camRawTrack) {
+      this._camStream = null;
+      this._camTrack = null;
+      return;
+    }
+    const bg = this._videoBackground || { mode: 'none' };
+    const hi = this._camQuality === '1080';
+    let proc = null;
+    if (bg.mode && bg.mode !== 'none') {
+      proc = createProcessedVideo(this._camRawStream, {
+        mode: bg.mode,
+        imageUrl: bg.image || '',
+        width: hi ? 1920 : 1280,
+        height: hi ? 1080 : 720,
+        fps: 30,
+      });
+    }
+    if (proc && proc.track) {
+      this._camProc = proc;
+      this._camStream = proc.stream;
+      this._camTrack = proc.track;
+    } else {
+      this._camStream = this._camRawStream;
+      this._camTrack = this._camRawTrack;
+    }
   }
 
   _setCam(stream, track) {
-    const old = this._camTrack;
     this._camStream = stream || null;
     this._camTrack = track || null;
-    if (old && old !== this._camTrack) {
-      try { old.stop(); } catch { /* ignore */ }
-    }
     this._syncLocalTracks(['video']);
   }
 
   _stopCam() {
-    if (this._camTrack) {
+    if (this._camProc) {
+      try { this._camProc.stop(); } catch { /* ignore */ }
+      this._camProc = null;
+    }
+    if (this._camRawStream) {
+      try { this._camRawStream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+    }
+    if (this._camRawTrack) {
+      try { this._camRawTrack.stop(); } catch { /* ignore */ }
+    }
+    if (this._camTrack && this._camTrack !== this._camRawTrack) {
       try { this._camTrack.stop(); } catch { /* ignore */ }
     }
+    this._camRawStream = null;
+    this._camRawTrack = null;
     this._camTrack = null;
     this._camStream = null;
+  }
+
+  setVideoBackground(mode, imageUrl = '') {
+    const m = mode === 'image' ? 'image' : mode === 'blur' ? 'blur' : 'none';
+    this._videoBackground = { mode: m, image: m === 'image' ? String(imageUrl || '') : '' };
+    if (this._camRawTrack) {
+      this._applyCamProcessing();
+      this._syncLocalTracks(['video']);
+    }
+    if (this._joined) this._broadcastState();
+    this._emit();
+  }
+
+  setVideoQuality(quality) {
+    const next = quality === '1080' ? '1080' : '720';
+    if (next === this._camQuality) return;
+    this._camQuality = next;
+    this._emit();
+    if (this._video && this._camRawTrack) {
+      // Re-acquire at the new resolution, keeping background processing.
+      this.setVideoInput(this._videoInputId || undefined).catch(() => {});
+    }
+  }
+
+  setScreenQuality({ width, height, frameRate } = {}) {
+    const w = Number(width) || 1280;
+    const h = Number(height) || 720;
+    const fps = Number(frameRate) || 30;
+    this._screenConstraints = { width: w, height: h, frameRate: fps };
+    this._emit();
+    if (this._screenStream) {
+      // Restart capture to apply the new quality immediately.
+      this.stopScreenShare();
+      this.startScreenShare().catch(() => {});
+    }
+  }
+
+  async startPreview() {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+    this._stopPreview();
+    try {
+      const hi = this._camQuality === '1080';
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: hi ? 1920 : 1280 }, height: { ideal: hi ? 1080 : 720 }, frameRate: { ideal: 30 } },
+        audio: false,
+      });
+      this._previewRawStream = stream;
+      const bg = this._videoBackground || { mode: 'none' };
+      if (bg.mode && bg.mode !== 'none') {
+        const proc = createProcessedVideo(stream, {
+          mode: bg.mode,
+          imageUrl: bg.image || '',
+          width: hi ? 1920 : 1280,
+          height: hi ? 1080 : 720,
+          fps: 30,
+        });
+        if (proc && proc.stream) {
+          this._previewProc = proc;
+          this._previewStream = proc.stream;
+        } else {
+          this._previewStream = stream;
+        }
+      } else {
+        this._previewStream = stream;
+      }
+      this._emit();
+      return true;
+    } catch (err) {
+      this._error = friendlyMediaError(err, 'Camera unavailable.');
+      this._emit();
+      return false;
+    }
+  }
+
+  _stopPreview() {
+    if (this._previewProc) {
+      try { this._previewProc.stop(); } catch { /* ignore */ }
+      this._previewProc = null;
+    }
+    if (this._previewRawStream) {
+      try { this._previewRawStream.getTracks().forEach((t) => t.stop()); } catch { /* ignore */ }
+      this._previewRawStream = null;
+    }
+    this._previewStream = null;
+  }
+
+  stopPreview() {
+    this._stopPreview();
+    this._emit();
   }
 
   async setVideo(enabled) {
@@ -1270,7 +1670,8 @@ export class VoiceClient {
       this._video = true;
     } else {
       this._video = false;
-      this._setCam(null, null);
+      this._stopCam();
+      this._syncLocalTracks(['video']);
     }
     this._updateSelfState();
     this._broadcastState();
@@ -1419,6 +1820,35 @@ export class VoiceClient {
   }
 
   // -------------------------------------------------------------------------
+  // activities (Watch Together)
+  // -------------------------------------------------------------------------
+
+  startActivity(url, { positionMs = 0, playing = true } = {}) {
+    if (!this._joined || !this._channelId) return false;
+    return this._send('ACTIVITY_START', {
+      channelId: this._channelId,
+      activity: 'watch_together',
+      url: String(url || ''),
+      positionMs: Math.max(0, Number(positionMs) || 0),
+      playing: playing !== false,
+    });
+  }
+
+  updateActivity(patch = {}) {
+    if (!this._joined || !this._channelId) return false;
+    const data = { channelId: this._channelId };
+    if (typeof patch.playing === 'boolean') data.playing = patch.playing;
+    if (patch.positionMs != null) data.positionMs = Math.max(0, Number(patch.positionMs) || 0);
+    if (patch.url) data.url = String(patch.url);
+    return this._send('ACTIVITY_UPDATE', data);
+  }
+
+  stopActivity() {
+    if (!this._joined || !this._channelId) return false;
+    return this._send('ACTIVITY_STOP', { channelId: this._channelId });
+  }
+
+  // -------------------------------------------------------------------------
   // devices
   // -------------------------------------------------------------------------
 
@@ -1542,7 +1972,7 @@ export class VoiceClient {
   _suppressed(uid) {
     if (this._selfDeaf) return true;
     const st = this._states[uid];
-    if (st && (st.selfMute || st.selfDeaf)) return true;
+    if (st && (st.selfMute || st.selfDeaf || st.serverMute || st.serverDeaf)) return true;
     return false;
   }
 
@@ -1552,21 +1982,39 @@ export class VoiceClient {
     const cfg = this._speakingConfig;
     const next = {};
 
-    // Local: Web Audio AnalyserNode RMS with threshold + 300 ms hangover.
+    // Local: Web Audio AnalyserNode RMS with VAD / push-to-talk gating.
     let localSpeaking = false;
-    const localSuppressed = this._selfMute || this._selfDeaf || !this._micTrack;
-    if (!localSuppressed) {
+    const localBlocked = this._selfMute || this._selfDeaf || !this._micTrack;
+    if (!localBlocked) {
       const rms = this._localRms();
-      if (rms >= cfg.threshold) {
+      if (this._inputMode === 'activity') {
+        const th = this._vadThreshold();
+        if (rms >= th) {
+          this._vadOpen = true;
+          this._vadLastLoud = now;
+        } else if (this._vadOpen && rms >= th * 0.6) {
+          this._vadLastLoud = now;
+        }
+        if (this._vadOpen && now - this._vadLastLoud > Math.max(cfg.hangoverMs, 200)) {
+          this._vadOpen = false;
+        }
+      } else {
+        this._vadOpen = false;
+      }
+      this._applyMicGate();
+      const open = !!(this._micTrack && this._micTrack.enabled);
+      if (open && rms >= Math.min(cfg.threshold, this._vadThreshold())) {
         this._localAbove = true;
         this._localLastLoud = now;
       } else if (this._localAbove && rms >= cfg.releaseThreshold) {
         this._localLastLoud = now;
       }
-      localSpeaking = this._localAbove && now - this._localLastLoud <= cfg.hangoverMs;
+      localSpeaking = open && this._localAbove && now - this._localLastLoud <= cfg.hangoverMs;
       if (!localSpeaking) this._localAbove = false;
     } else {
       this._localAbove = false;
+      this._vadOpen = false;
+      this._applyMicGate();
     }
     next[this.userId] = localSpeaking;
 
@@ -1744,6 +2192,26 @@ export class VoiceClient {
       iceServers: this._iceServers ? this._iceServers.map((s) => ({ ...s })) : [],
       rttMs: this._avgRtt,
       startedAt: this._startedAt,
+      inputMode: this._inputMode,
+      sensitivity: this._sensitivity,
+      pttKey: this._pttKey,
+      pttHeld: this._pttHeld || !!this._pttReleaseTimer,
+      localMuted: { ...this._localMuted },
+      localVolumes: { ...this._localVolumes },
+      videoBackground: { ...this._videoBackground },
+      camQuality: this._camQuality,
+      screenQuality: {
+        ...this._screenConstraints,
+        label:
+          this._screenConstraints.width >= 3840
+            ? '4K'
+            : this._screenConstraints.width >= 1920
+              ? `1080p${this._screenConstraints.frameRate >= 50 ? '60' : '30'}`
+              : `720p${this._screenConstraints.frameRate >= 50 ? '60' : '30'}`,
+      },
+      stage: this._stage ? { ...this._stage } : null,
+      activity: this._activity ? { ...this._activity } : null,
+      previewStream: this._previewStream || null,
     };
   }
 }

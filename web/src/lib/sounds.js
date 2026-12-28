@@ -79,6 +79,11 @@ const TONES = {
     [440, 0, 0.18],
     [659.25, 0.2, 0.18],
   ],
+  mute: [[330, 0, 0.06]],
+  camera: [
+    [880, 0, 0.05],
+    [1174.66, 0.06, 0.07],
+  ],
   ui: [[1000, 0, 0.025]],
 };
 
@@ -89,6 +94,8 @@ const CATEGORY = {
   join: 'events',
   leave: 'events',
   ring: 'events',
+  mute: 'events',
+  camera: 'events',
   ui: 'ui',
 };
 

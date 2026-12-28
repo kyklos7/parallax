@@ -469,3 +469,58 @@ export const pushSubscribe = (subscription) =>
 export const pushUnsubscribe = (endpoint) =>
   api('/api/push/subscribe', { method: 'DELETE', body: { endpoint } });
 export const pushTest = () => api('/api/push/test', { method: 'POST', body: {} });
+
+// ---------------------------------------------------------------------------
+// Voice moderation, stages, activities, announcements, bookmarks, scheduling
+// ---------------------------------------------------------------------------
+export const fetchMutual = (userId) => api(`/api/users/${userId}/mutual`);
+export const patchVoiceState = (guildId, userId, payload) =>
+  api(`/api/guilds/${guildId}/voice-states/${userId}`, { method: 'PATCH', body: payload });
+export const disconnectVoiceUser = (guildId, userId) =>
+  api(`/api/guilds/${guildId}/voice-states/${userId}`, { method: 'DELETE' });
+export const fetchStage = (channelId) => api(`/api/channels/${channelId}/stage`);
+export const requestStageSpeak = (channelId) =>
+  api(`/api/channels/${channelId}/stage/request`, { method: 'POST', body: {} });
+export const cancelStageSpeak = (channelId) =>
+  api(`/api/channels/${channelId}/stage/request`, { method: 'DELETE' });
+export const approveStageRequest = (channelId, userId, approve = true) =>
+  api(`/api/channels/${channelId}/stage/requests/${userId}`, { method: 'PATCH', body: { approve } });
+export const promoteStageSpeaker = (channelId, userId) =>
+  api(`/api/channels/${channelId}/stage/speakers/${userId}`, { method: 'POST', body: {} });
+export const demoteStageSpeaker = (channelId, userId) =>
+  api(`/api/channels/${channelId}/stage/speakers/${userId}`, { method: 'DELETE' });
+export const fetchActivity = (channelId) => api(`/api/channels/${channelId}/activity`);
+
+export const fetchFollowers = (channelId) => api(`/api/channels/${channelId}/followers`);
+export const followAnnouncement = (guildId, channelId, targetChannelId) =>
+  api(`/api/guilds/${guildId}/follow/${channelId}`, { method: 'POST', body: { targetChannelId } });
+export const unfollowAnnouncement = (guildId, channelId, targetChannelId) =>
+  api(`/api/guilds/${guildId}/follow/${channelId}`, { method: 'DELETE', body: { targetChannelId } });
+export const deleteFollower = (channelId, followerId) =>
+  api(`/api/channels/${channelId}/followers/${followerId}`, { method: 'DELETE' });
+export const crosspostMessage = (channelId, messageId) =>
+  api(`/api/channels/${channelId}/messages/${messageId}/crosspost`, { method: 'POST', body: {} });
+
+export const bookmarkMessageWithReminder = (id, reminderAt) =>
+  api(`/api/messages/${id}/bookmark`, { method: 'PUT', body: reminderAt ? { reminderAt } : {} });
+export const fetchReminders = () => api('/api/users/@me/reminders');
+export const completeReminder = (messageId) =>
+  api(`/api/users/@me/reminders/${messageId}/done`, { method: 'POST', body: {} });
+export const deleteReminder = (messageId) =>
+  api(`/api/users/@me/reminders/${messageId}`, { method: 'DELETE' });
+
+export const fetchScheduledMessages = (status = 'PENDING') =>
+  api(`/api/users/@me/scheduled-messages?status=${encodeURIComponent(status)}`);
+export const createScheduledMessage = (channelId, payload) =>
+  api(`/api/channels/${channelId}/scheduled-messages`, { method: 'POST', body: payload });
+export const cancelScheduledMessage = (id) =>
+  api(`/api/scheduled-messages/${id}`, { method: 'DELETE' });
+
+export const sendFriendRequestWithNote = (username, note) =>
+  api('/api/friends/requests', { method: 'POST', body: { username, ...(note ? { note } : {}) } });
+
+export const fetchForumTags = (channelId) => api(`/api/channels/${channelId}/tags`);
+export const createForumTag = (channelId, payload) =>
+  api(`/api/channels/${channelId}/tags`, { method: 'POST', body: payload });
+export const deleteForumTag = (channelId, tagId) =>
+  api(`/api/channels/${channelId}/tags/${tagId}`, { method: 'DELETE' });

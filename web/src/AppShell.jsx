@@ -50,7 +50,20 @@ import {
   useIsMobile,
   useVisualViewport,
 } from './mobile/MobileChrome.jsx';
-import { createVoiceClient, useVoice, VoiceCallView, VoiceConnectedPanel, VoiceStrip } from './voice/index.js';
+import {
+  createVoiceClient,
+  useVoice,
+  VoiceCallView,
+  VoiceConnectedPanel,
+  VoiceStrip,
+  VoiceStatusLine,
+  StageView,
+  WatchTogetherPanel,
+  VoiceTextPanel,
+  IncomingCallModal,
+  voiceMemberMenuItems,
+  useCallSounds,
+} from './voice/index.js';
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
@@ -70,11 +83,14 @@ import ForwardModal from './components/ForwardModal.jsx';
 import PollModal from './components/PollModal.jsx';
 import PollCard from './components/PollCard.jsx';
 import SoundboardModal from './components/SoundboardModal.jsx';
+import ForumView from './components/ForumView.jsx';
+import SavedPanel, { ReminderModal, ScheduleModal } from './components/SavedPanel.jsx';
+import AnnouncementPanel from './components/AnnouncementPanel.jsx';
 import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
 import ServerRail from './components/ServerRail.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import { uploadFileWithProgress } from './lib/upload.js';
-import { playSound, unlockAudio } from './lib/sounds.js';
+import { playSound, playAudioUrl, unlockAudio } from './lib/sounds.js';
 import { showDesktopNotification } from './lib/notifications.js';
 import { setFaviconBadge } from './lib/favicon.js';
 import {
@@ -118,15 +134,34 @@ import {
   fetchGuildStickers,
   fetchGuilds,
   fetchInbox,
+  fetchInvite,
   fetchMessages,
   fetchPins,
   fetchReadStates,
+  fetchMutual,
   getToken,
   joinInvite,
   leaveGuild,
   mediaUrl,
   patchMember,
   pinMessage,
+  patchVoiceState,
+  disconnectVoiceUser,
+  requestStageSpeak,
+  cancelStageSpeak,
+  approveStageRequest,
+  promoteStageSpeaker,
+  demoteStageSpeaker,
+  bookmarkMessageWithReminder,
+  fetchBookmarks,
+  fetchReminders,
+  fetchScheduledMessages,
+  createScheduledMessage,
+  cancelScheduledMessage,
+  crosspostMessage,
+  followAnnouncement,
+  unfollowAnnouncement,
+  fetchFollowers,
   reorderChannels,
   sendMessageFull,
   retractPollVote,
@@ -307,6 +342,8 @@ function ChannelSidebar({
   canManageChannels,
   readStates,
   unreadLocal,
+  pinnedChannels = [],
+  onOpenSaved,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [drag, setDrag] = useState(null);
@@ -563,10 +600,34 @@ function ChannelSidebar({
           >
             Add a Server
           </button>
+          {onOpenSaved ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenSaved();
+              }}
+            >
+              Saved Messages
+            </button>
+          ) : null}
         </div>
       ) : null}
 
       <div className="channels-scroll">
+        {pinnedChannels.length ? (
+          <>
+            <div className="category pinned-category">
+              <span className="category-name">
+                <PinIcon size={12} /> Pinned
+              </span>
+            </div>
+            {pinnedChannels
+              .map((id) => channels.find((c) => c.id === id && c.type !== 4 && c.type !== 11 && c.type !== 12))
+              .filter(Boolean)
+              .map((c) => renderChannel(c))}
+          </>
+        ) : null}
         {categories.map((cat) => {
           const isCollapsed = !!collapsed[cat.id];
           const children = nonCats.filter((c) => c.parentId === cat.id).sort(byPos);
@@ -698,6 +759,50 @@ function detectEmbeds(content, hasAttachments) {
   return embeds;
 }
 
+function FileAttachmentCard({ url, name, size, contentType }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(null);
+  const [error, setError] = useState('');
+  const isText = /\.(md|markdown|txt)$/i.test(name) || /^text\//i.test(contentType || '');
+  async function toggle() {
+    if (!open && text == null) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('preview failed');
+        setText(await res.text());
+      } catch {
+        setError('Could not preview this file.');
+      }
+    }
+    setOpen((v) => !v);
+  }
+  return (
+    <div className="msg-file-wrap">
+      <div className="msg-file">
+        <a className="msg-file-link" href={url} target="_blank" rel="noreferrer noopener">
+          <span className="msg-file-icon" aria-hidden="true">📎</span>
+          <span className="msg-file-meta">
+            <span className="msg-file-name">{name}</span>
+            {size ? <span className="msg-file-size">{formatBytes(size)}</span> : null}
+          </span>
+        </a>
+        {isText ? (
+          <button type="button" className="msg-file-preview-btn" onClick={toggle}>
+            {open ? 'Hide preview' : 'Preview'}
+          </button>
+        ) : null}
+      </div>
+      {open ? (
+        error ? (
+          <div className="msg-file-preview error">{error}</div>
+        ) : (
+          <pre className="msg-file-preview">{String(text || '').slice(0, 4000)}</pre>
+        )
+      ) : null}
+    </div>
+  );
+}
+
 function MessageAttachments({ message, onOpenImage }) {
   const attachments = (message.attachments || []).map((a) =>
     typeof a === 'string' ? { url: a, filename: String(a).split('/').pop(), contentType: '' } : a
@@ -726,15 +831,7 @@ function MessageAttachments({ message, onOpenImage }) {
               return <audio key={i} className="msg-audio" src={url} controls preload="metadata" />;
             }
             return (
-              <a key={i} className="msg-file" href={url} target="_blank" rel="noreferrer noopener">
-                <span className="msg-file-icon" aria-hidden="true">
-                  📎
-                </span>
-                <span className="msg-file-meta">
-                  <span className="msg-file-name">{name}</span>
-                  {a.size ? <span className="msg-file-size">{formatBytes(a.size)}</span> : null}
-                </span>
-              </a>
+              <FileAttachmentCard key={i} url={url} name={name} size={a.size} contentType={ct} />
             );
           })}
         </div>
@@ -773,6 +870,86 @@ function MessageAttachments({ message, onOpenImage }) {
   );
 }
 
+function LinkPreviewCards({ content, ctx }) {
+  const text = String(content || '');
+  const codes = [...new Set([...text.matchAll(/\/invite\/([A-Za-z0-9_-]{2,})/g)].map((m) => m[1]))].slice(0, 2);
+  const channelLinks = [];
+  const seen = new Set();
+  for (const m of text.matchAll(/\/channels\/(\d+)\/(\d+)/g)) {
+    const key = `${m[1]}/${m[2]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    channelLinks.push({ guildId: m[1], channelId: m[2], key });
+  }
+  const [invites, setInvites] = useState({});
+  const codesKey = codes.join(',');
+  useEffect(() => {
+    if (!codes.length) return undefined;
+    let alive = true;
+    for (const code of codes) {
+      fetchInvite(code)
+        .then((inv) => {
+          if (alive && inv) setInvites((prev) => (prev[code] ? prev : { ...prev, [code]: inv }));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [codesKey]);
+  const vcLinks = channelLinks
+    .map((l) => ({ ...l, channel: ctx && ctx.channelsById ? ctx.channelsById[l.channelId] : null }))
+    .filter((l) => l.channel && (l.channel.type === 2 || l.channel.type === 13))
+    .slice(0, 2);
+  if (!codes.length && !vcLinks.length) return null;
+  return (
+    <div className="link-previews">
+      {codes.map((code) => {
+        const inv = invites[code];
+        return (
+          <a
+            key={code}
+            className="link-preview-card invite-card"
+            href={`/invite/${code}`}
+            data-testid="invite-preview-card"
+          >
+            <span className="link-preview-icon">
+              <ParallaxMark size={28} />
+            </span>
+            <span className="link-preview-body">
+              <span className="link-preview-kicker">Server invite</span>
+              <span className="link-preview-title">{inv?.guild?.name || `Invite ${code}`}</span>
+              <span className="link-preview-sub">
+                {inv ? `${inv.channel ? `#${inv.channel.name} · ` : ''}Click to view and join` : 'Loading invite…'}
+              </span>
+            </span>
+          </a>
+        );
+      })}
+      {vcLinks.map((l) => (
+        <a
+          key={l.key}
+          className="link-preview-card vc-card"
+          href={`/channels/${l.guildId}/${l.channelId}`}
+          data-testid="vc-preview-card"
+        >
+          <span className="link-preview-icon">
+            <VolumeIcon size={24} />
+          </span>
+          <span className="link-preview-body">
+            <span className="link-preview-kicker">
+              {l.channel.type === 13 ? 'Stage channel' : 'Voice channel'}
+            </span>
+            <span className="link-preview-title">{l.channel.name}</span>
+            <span className="link-preview-sub">Open channel to join — no auto-join</span>
+          </span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
 function MessageRow({
   message,
   newGroup,
@@ -807,6 +984,7 @@ function MessageRow({
   const name = author.displayName || author.username;
   const hasContent = message.content != null && message.content !== '';
   const rowRef = useRef(null);
+  const lastTapRef = useRef(0);
   const lp = useLongPress(({ clientX, clientY }) => {
     onOpenMenu &&
       onOpenMenu(message, {
@@ -900,6 +1078,22 @@ function MessageRow({
       data-message-id={message.id}
       data-pinned={message.pinned ? '1' : '0'}
       {...lp}
+      onContextMenu={(e) => {
+        if (!onOpenMenu) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onOpenMenu(message, e);
+      }}
+      onTouchEnd={(e) => {
+        if (e.touches && e.touches.length) return;
+        const now = Date.now();
+        if (now - lastTapRef.current < 320) {
+          lastTapRef.current = 0;
+          if (onToggleReaction && !editing) onToggleReaction(message, '👍');
+        } else {
+          lastTapRef.current = now;
+        }
+      }}
     >
       {showDay ? (
         <div className="day-divider" role="separator">
@@ -945,11 +1139,17 @@ function MessageRow({
             </button>
           ) : null}
           {message.forwardedFrom && !editing ? (
-            <div className="msg-forwarded">
-              Forwarded from{' '}
-              {message.forwardedFrom.author
-                ? message.forwardedFrom.author.displayName || message.forwardedFrom.author.username
-                : 'another channel'}
+            <div className={`msg-forwarded ${message.forwardedFrom.crossposted ? 'crossposted' : ''}`}>
+              {message.forwardedFrom.crossposted ? (
+                <span className="crossposted-badge">Crossposted</span>
+              ) : (
+                <>
+                  Forwarded from{' '}
+                  {message.forwardedFrom.author
+                    ? message.forwardedFrom.author.displayName || message.forwardedFrom.author.username
+                    : 'another channel'}
+                </>
+              )}
             </div>
           ) : null}
           {editing ? (
@@ -1002,6 +1202,7 @@ function MessageRow({
                 ) : null}
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
+              <LinkPreviewCards content={message.content} ctx={ctx} />
               {message.sticker ? (
                 <div className="msg-sticker-wrap">
                   <img
@@ -1127,6 +1328,13 @@ function Chat({
   onPollCreated,
   onToast,
   onRunCommand,
+  onBookmark,
+  onRemind,
+  onScheduleDraft,
+  onOpenAnnouncement,
+  onCrosspost,
+  canCrosspost,
+  canBypassSlowmode,
 }) {
   const [draft, setDraft] = useState('');
   const [commands, setCommands] = useState({ builtins: [], application: [] });
@@ -1149,6 +1357,10 @@ function Chat({
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [timeSuggest, setTimeSuggest] = useState(false);
+  const [slowUntil, setSlowUntil] = useState(0);
+  const [slowLeft, setSlowLeft] = useState(0);
+  const [spoilerRevealed, setSpoilerRevealed] = useState(() => storageGet(`spoiler:${channel.id}`) === '1');
   const [revealed, setRevealed] = useState(() => new Set());
   const [attachments, setAttachments] = useState([]);
   const [dragOver, setDragOver] = useState(false);
@@ -1165,7 +1377,12 @@ function Chat({
   const dmOther = isDm ? dmOthers(channel, user)[0] : null;
   const dmName = isDm ? dmChannelName(channel, user) : channel.name;
   const dmStatus = dmOther ? dmOther.presence || 'offline' : null;
-  const composerPlaceholder = isDm ? `Message @${dmName}` : `Message #${channel.name}`;
+  const composerPlaceholder =
+    channel.type === 16
+      ? `Upload media to #${channel.name}`
+      : isDm
+        ? `Message @${dmName}`
+        : `Message #${channel.name}`;
   const slashMatch = /^\/([a-z0-9_-]*)$/i.exec(draft);
   const cmdToken = slashMatch ? slashMatch[1].toLowerCase() : null;
   const cmdList = slashMatch
@@ -1235,8 +1452,27 @@ function Chat({
     setPollOpen(false);
     setRevealed(new Set());
     setShowJump(false);
+    setSlowUntil(0);
+    setSlowLeft(0);
+    setSpoilerRevealed(storageGet(`spoiler:${channel.id}`) === '1');
+    setTimeSuggest(false);
     lastTypingRef.current = 0;
   }, [channel.id]);
+
+  useEffect(() => {
+    if (!slowUntil) {
+      setSlowLeft(0);
+      return undefined;
+    }
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((slowUntil - Date.now()) / 1000));
+      setSlowLeft(left);
+      if (!left) setSlowUntil(0);
+    };
+    tick();
+    const t = setInterval(tick, 500);
+    return () => clearInterval(t);
+  }, [slowUntil]);
 
   // Attachment helpers ------------------------------------------------------
   const revokePreview = (it) => {
@@ -1295,7 +1531,7 @@ function Chat({
       }
       accepted.push(file);
     }
-    if (tooBig) onToast && onToast(`${tooBig} file${tooBig === 1 ? ' is' : 's are'} over 25 MB — that's the upload limit.`);
+    if (tooBig) onToast && onToast(`${tooBig} file${tooBig === 1 ? ' is' : 's are'} over 20 MB — that's the upload limit.`);
     const room = MAX_ATTACHMENTS - attachmentsRef.current.length;
     if (accepted.length > room) {
       onToast && onToast(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
@@ -1455,6 +1691,7 @@ function Chat({
     setDraft(value);
     autoResize();
     detectEmojiQuery(value, e.target.selectionStart ?? value.length);
+    setTimeSuggest(/(?:^|\s)@time\s*$/i.test(value));
     const now = Date.now();
     if (value.trim() && now - lastTypingRef.current > 2500) {
       lastTypingRef.current = now;
@@ -1513,7 +1750,15 @@ function Chat({
       onToast && onToast('Hold on — your uploads are still finishing.');
       return;
     }
+    if (slowLeft > 0 && !canBypassSlowmode) {
+      onToast && onToast(`Slowmode: wait ${slowLeft}s`);
+      return;
+    }
     if (!text && !readyAttachments.length) return;
+    if (channel.type === 16 && !readyAttachments.length) {
+      onToast && onToast('Media channels require at least one attachment.');
+      return;
+    }
     const opts = {};
     if (readyAttachments.length) opts.attachmentIds = readyAttachments.map((a) => a.id);
     let runExternal = null;
@@ -1573,9 +1818,18 @@ function Chat({
     try {
       await onSend(text, replyTo, opts);
       clearAttachments();
-    } catch {
+      if (!isDm && Number(channel.slowmode) > 0 && !canBypassSlowmode) {
+        setSlowUntil(Date.now() + Number(channel.slowmode) * 1000);
+      }
+    } catch (err) {
       setDraft(text);
       if (replyTo) setReplyTarget(replyTarget);
+      const m = /Slowmode:\s*wait\s*(\d+)/i.exec((err && err.message) || '');
+      if (m) {
+        const wait = Number(m[1]) || 1;
+        setSlowUntil(Date.now() + wait * 1000);
+        onToast && onToast(`Slowmode: wait ${wait}s`);
+      }
     }
   }
 
@@ -1712,6 +1966,19 @@ function Chat({
         icon: <PinIcon size={16} />,
         onClick: () => onTogglePin && onTogglePin(m),
       },
+      {
+        label: 'Bookmark',
+        icon: <PinIcon size={16} />,
+        onClick: () => onBookmark && onBookmark(m),
+      },
+      {
+        label: 'Bookmark with Reminder…',
+        icon: <BellIcon size={16} />,
+        onClick: () => onRemind && onRemind(m),
+      },
+      ...(channel.type === 5 && canCrosspost && m.type !== 1 && !m.forwardedFrom
+        ? [{ label: 'Publish', icon: <GiftIcon size={16} />, onClick: () => onCrosspost && onCrosspost(m) }]
+        : []),
       { divider: true },
       { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
       {
@@ -1878,6 +2145,17 @@ function Chat({
             </>
           ) : (
             <>
+              {channel.type === 5 ? (
+                <button
+                  className="icon-btn"
+                  aria-label="Announcement followers"
+                  title="Announcements"
+                  data-testid="announcement-open"
+                  onClick={() => onOpenAnnouncement && onOpenAnnouncement()}
+                >
+                  <GiftIcon size={21} />
+                </button>
+              ) : null}
               <button className="icon-btn" aria-label="Search" title="Search" onClick={() => onOpenSearch && onOpenSearch()}>
                 <SearchIcon size={21} />
               </button>
@@ -1900,6 +2178,28 @@ function Chat({
           )}
         </div>
       </header>
+      {(channel.nsfw || /spoiler/i.test(String(channel.name || ''))) && !spoilerRevealed ? (
+        <div className="spoiler-gate" data-testid="spoiler-gate">
+          <div className="spoiler-gate-card">
+            <h3>{channel.nsfw ? 'Age-restricted channel' : 'Spoiler channel'}</h3>
+            <p>
+              {channel.nsfw
+                ? 'This channel may contain age-restricted content. Reveal it only if you want to see it.'
+                : 'Messages in this channel are hidden until you choose to reveal them.'}
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                storageSet(`spoiler:${channel.id}`, '1');
+                setSpoilerRevealed(true);
+              }}
+            >
+              Reveal Channel
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div
         className={`messages ${display === 'compact' ? 'compact' : ''}`}
@@ -1970,6 +2270,11 @@ function Chat({
 
       <div className={`composer-wrap ${dragOver ? 'is-dragging' : ''}`} {...dropProps}>
         <TypingIndicator users={typingUsers} />
+        {slowLeft > 0 && !canBypassSlowmode ? (
+          <div className="slowmode-note" data-testid="slowmode-note" role="status">
+            Slowmode: wait {slowLeft}s
+          </div>
+        ) : null}
         {emojiOpen ? (
           <div className="composer-pop">
             <EmojiPicker
@@ -2003,6 +2308,37 @@ function Chat({
                 setReactionFor(null);
               }}
             />
+          </div>
+        ) : null}
+        {timeSuggest ? (
+          <div className="command-menu time-menu" role="listbox" aria-label="Insert timestamp" data-testid="time-helper">
+            {[
+              ['Now', 't', 0],
+              ['In 1 hour', 't', 3600],
+              ['Today (long)', 'f', 0],
+              ['Relative now', 'R', 0],
+              ['In 1 day', 'f', 86400],
+            ].map(([label, style, offset]) => {
+              const sec = Math.floor(Date.now() / 1000) + offset;
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  role="option"
+                  className="command-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    const m = /(@time)(\s*)$/i.exec(draft);
+                    const tokenLen = m ? m[0].length : 0;
+                    insertAtCursor(`<t:${sec}:${style}> `, tokenLen);
+                    setTimeSuggest(false);
+                  }}
+                >
+                  <span className="command-name">{label}</span>
+                  <span className="command-desc">{`<t:${sec}:${style}>`}</span>
+                </button>
+              );
+            })}
           </div>
         ) : null}
         {cmdList.length ? (
@@ -2129,6 +2465,22 @@ function Chat({
                 }}
               >
                 Create Poll
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="composer-send-later"
+                onClick={() => {
+                  setComposerMenu(false);
+                  const text = draft.trim();
+                  if (!text) {
+                    onToast && onToast('Type a message first, then choose when to send it.');
+                    return;
+                  }
+                  onScheduleDraft && onScheduleDraft(text);
+                }}
+              >
+                Send Later…
               </button>
               {!isDm ? (
                 <button
@@ -2628,6 +2980,69 @@ function UserModal({ user, onClose, onLogout }) {
 // app shell
 // ---------------------------------------------------------------------------
 
+function BulkLeaveModal({ dms, user, onClose, onLeft, onToast }) {
+  const groups = (dms || []).filter((d) => d.type === 3 && String(d.ownerId) !== String(user.id));
+  const [selected, setSelected] = useState(() => new Set(groups.map((g) => g.id)));
+  const [busy, setBusy] = useState(false);
+
+  function toggle(id) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function submit() {
+    if (busy || !selected.size) return;
+    setBusy(true);
+    let left = 0;
+    for (const id of [...selected]) {
+      try {
+        await deleteChannel(id);
+        onLeft?.(id);
+        left += 1;
+      } catch (err) {
+        onToast?.(err.message || 'Could not leave that group');
+      }
+    }
+    setBusy(false);
+    if (left) onToast?.(`Left ${left} group DM${left === 1 ? '' : 's'}`, 'success');
+    onClose?.();
+  }
+
+  return (
+    <Modal
+      title="Leave group DMs"
+      subtitle="Pick the group conversations you no longer need. 1:1 DMs are not touched."
+      onClose={onClose}
+    >
+      <div className="bulk-leave-list" data-testid="bulk-leave-modal">
+        {groups.length === 0 ? (
+          <p className="settings-muted">You are not in any group DMs you can leave.</p>
+        ) : (
+          groups.map((g) => (
+            <label key={g.id} className="bulk-leave-row">
+              <input type="checkbox" checked={selected.has(g.id)} onChange={() => toggle(g.id)} />
+              <span>{dmChannelName(g, user)}</span>
+              <span className="bulk-leave-sub">{g.recipients ? `${g.recipients.length} members` : 'Group DM'}</span>
+            </label>
+          ))
+        )}
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-danger" disabled={busy || !selected.size} onClick={submit}>
+            {busy ? 'Leaving…' : `Leave ${selected.size || ''}`}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUnauthorized, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
   const [guilds, setGuilds] = useState([]);
   const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
@@ -2658,6 +3073,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [memberAdmin, setMemberAdmin] = useState(null);
   const [channelSettings, setChannelSettings] = useState(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
+  const [voiceTextOpen, setVoiceTextOpen] = useState(false);
+  const [voiceActivityOpen, setVoiceActivityOpen] = useState(false);
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [voiceMove, setVoiceMove] = useState(null);
+  const [savedPanel, setSavedPanel] = useState(null);
+  const [reminderFor, setReminderFor] = useState(null);
+  const [scheduleDraft, setScheduleDraft] = useState(null);
+  const [announcementOpen, setAnnouncementOpen] = useState(false);
+  const [savedRefresh, setSavedRefresh] = useState(0);
+  const [pinnedDms, setPinnedDms] = useState(() => (Array.isArray(user.pinnedDms) ? user.pinnedDms : []));
+  const [pinnedChannels, setPinnedChannels] = useState(() => (Array.isArray(user.pinnedChannels) ? user.pinnedChannels : []));
+  const [bulkLeaveOpen, setBulkLeaveOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -2696,6 +3123,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const guildDetailRef = useRef(guildDetail);
   const guildRef = useRef(guildId);
   const channelRef = useRef(channelId);
+  const guildLoadRef = useRef(null);
+  const guildFailedRef = useRef(new Set());
 
   guildsRef.current = guilds;
   guildDetailRef.current = guildDetail;
@@ -2783,6 +3212,94 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     },
     []
   );
+
+  // Call sound effects (join/leave/mute/camera-on) follow the voice snapshot.
+  useCallSounds(voiceSnap);
+
+  useEffect(() => {
+    if (Array.isArray(user.pinnedDms)) setPinnedDms(user.pinnedDms);
+    if (Array.isArray(user.pinnedChannels)) setPinnedChannels(user.pinnedChannels);
+  }, [user.pinnedDms, user.pinnedChannels]);
+
+  // Push-to-talk: hold the configured key while connected.
+  useEffect(() => {
+    if (!voiceSnap.joined || voiceSnap.inputMode !== 'ptt') return undefined;
+    const wantsKey = (e) => {
+      const key = e.key === ' ' ? 'Space' : e.key;
+      return key === (voiceSnap.pttKey || 'Space');
+    };
+    const isTyping = (target) => {
+      if (!target || !target.tagName) return false;
+      const tag = target.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
+    };
+    const down = (e) => {
+      if (!wantsKey(e) || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (!e.repeat) voiceRef.current?.setPttHeld?.(true);
+    };
+    const up = (e) => {
+      if (!wantsKey(e)) return;
+      voiceRef.current?.setPttHeld?.(false);
+    };
+    const blur = () => voiceRef.current?.setPttHeld?.(false);
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      voiceRef.current?.setPttHeld?.(false);
+    };
+  }, [voiceSnap.joined, voiceSnap.inputMode, voiceSnap.pttKey]);
+
+  // Incoming DM / group-DM calls: ring when someone joins a DM voice channel we are in.
+  const dismissedCallsRef = useRef(new Set());
+  useEffect(() => {
+    const states = voiceSnap.states || {};
+    const occupied = new Set();
+    for (const st of Object.values(states)) {
+      if (st && st.channelId && !st.guildId) occupied.add(String(st.channelId));
+    }
+    for (const id of [...dismissedCallsRef.current]) if (!occupied.has(id)) dismissedCallsRef.current.delete(id);
+  }, [voiceSnap.states]);
+
+  useEffect(() => {
+    if (!dmsLoaded) return;
+    const states = voiceSnap.states || {};
+    if (incomingCall) {
+      const still = Object.values(states).some(
+        (st) =>
+          st &&
+          String(st.channelId) === String(incomingCall.channel.id) &&
+          String(st.userId) === String(incomingCall.caller.id)
+      );
+      if (!still) {
+        setIncomingCall(null);
+        if (incomingCall.caller) {
+          showToast(`Missed call from ${incomingCall.caller.displayName || incomingCall.caller.username || 'someone'}`);
+        }
+      }
+      return;
+    }
+    if (voiceSnap.joined) return;
+    for (const st of Object.values(states)) {
+      if (!st || !st.channelId || st.guildId || String(st.userId) === String(user.id)) continue;
+      if (voiceSnap.desiredChannelId && String(voiceSnap.desiredChannelId) === String(st.channelId)) continue;
+      const ch = dms.find((d) => String(d.id) === String(st.channelId) && (d.type === 1 || d.type === 3));
+      if (!ch) continue;
+      if (dismissedCallsRef.current.has(String(ch.id))) continue;
+      const caller =
+        (ch.recipients || []).find((u) => String(u.id) === String(st.userId)) || {
+          id: st.userId,
+          username: 'User',
+          displayName: 'User',
+        };
+      setIncomingCall({ channel: ch, caller });
+      break;
+    }
+  }, [voiceSnap.states, voiceSnap.joined, voiceSnap.desiredChannelId, dms, dmsLoaded, incomingCall, user.id, showToast]);
 
   // Mobile tabs mirror the /friends route.
   useEffect(() => {
@@ -2962,7 +3479,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
     let cancelled = false;
     if (guildDetailRef.current && guildDetailRef.current.id !== guildId) setGuildDetail(null);
-    fetchGuild(guildId)
+    const loadPromise = fetchGuild(guildId)
       .then((full) => {
         if (cancelled) return;
         setGuildDetail(full);
@@ -2971,12 +3488,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       .catch((err) => {
         if (cancelled) return;
         if (err.status === 403 || err.status === 404) {
+          guildFailedRef.current.add(guildId);
           showToast('That server is not available');
           navigate('/', { replace: true });
         } else {
           showToast(err.message || 'Could not load the server');
         }
       });
+    guildLoadRef.current = loadPromise;
     return () => {
       cancelled = true;
     };
@@ -3057,8 +3576,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
       })
       .catch((err) => {
-        if (cancelled) return;
-        showToast(err.message || 'Could not load messages');
+        if (cancelled) return null;
+        const gidNow = guildRef.current;
+        const decide = () => {
+          if (cancelled) return;
+          if (gidNow && guildFailedRef.current.has(gidNow)) return;
+          showToast(err.message || 'Could not load messages');
+        };
+        if (gidNow && guildLoadRef.current) return guildLoadRef.current.then(decide, decide);
+        decide();
+        return null;
       })
       .finally(() => {
         if (!cancelled) setMessagesLoading(false);
@@ -3137,6 +3664,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setLastEvent(msg);
     switch (type) {
       case 'READY': {
+        if (Array.isArray(data?.pinnedDms)) setPinnedDms(data.pinnedDms);
+        if (Array.isArray(data?.pinnedChannels)) setPinnedChannels(data.pinnedChannels);
         if (Array.isArray(data?.voiceStates)) {
           try {
             voiceRef.current?.handleWsMessage?.({ type: 'VOICE_STATE_LIST', data: { states: data.voiceStates } });
@@ -3532,6 +4061,52 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
         break;
       }
+      case 'VOICE_SOUNDBOARD_SEND': {
+        if (!data) break;
+        try {
+          const snap = voiceRef.current?.getSnapshot?.();
+          const sound = data.sound || {};
+          if (
+            snap &&
+            snap.joined &&
+            String(snap.channelId) === String(data.channelId) &&
+            !snap.selfDeaf &&
+            sound.url
+          ) {
+            playAudioUrl(mediaUrl(sound.url), { volume: (Number(sound.volume) || 100) / 100 });
+          }
+        } catch {
+          /* soundboard playback is best-effort */
+        }
+        break;
+      }
+      case 'SCHEDULED_MESSAGE_CREATE':
+      case 'SCHEDULED_MESSAGE_CANCEL': {
+        setSavedRefresh((n) => n + 1);
+        break;
+      }
+      case 'SCHEDULED_MESSAGE_FAILED': {
+        setSavedRefresh((n) => n + 1);
+        showToast(data?.error ? `Scheduled message failed: ${data.error}` : 'A scheduled message could not be sent');
+        break;
+      }
+      case 'SCHEDULED_MESSAGE_SENT': {
+        setSavedRefresh((n) => n + 1);
+        if (data?.message && String(data.message.channelId) === String(channelRef.current)) {
+          setMessages((prev) => (prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]));
+        }
+        break;
+      }
+      case 'REMINDER_FIRE': {
+        setSavedRefresh((n) => n + 1);
+        try {
+          playSound('mention');
+        } catch {
+          /* ignore */
+        }
+        showToast(`Reminder: ${String(data?.message?.content || 'a bookmarked message').slice(0, 80)}`);
+        break;
+      }
       default:
         break;
     }
@@ -3796,6 +4371,24 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           setGuildSettingsOpen(false);
         },
       });
+      items.push({ divider: true });
+    }
+    if (c.type !== 4 && c.type !== 11 && c.type !== 12) {
+      const pinned = pinnedChannels.includes(String(c.id));
+      items.push({
+        label: pinned ? 'Unpin Channel' : 'Pin Channel',
+        icon: <PinIcon size={16} />,
+        onClick: () => togglePinnedChannel(c.id),
+      });
+      if (pinned) {
+        const idx = pinnedChannels.findIndex((x) => String(x) === String(c.id));
+        if (idx > 0) {
+          items.push({ label: 'Move Up in Pinned', onClick: () => movePinned('channel', c.id, -1) });
+        }
+        if (idx >= 0 && idx < pinnedChannels.length - 1) {
+          items.push({ label: 'Move Down in Pinned', onClick: () => movePinned('channel', c.id, 1) });
+        }
+      }
       items.push({ divider: true });
     }
     items.push(
@@ -4065,6 +4658,96 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
+  async function togglePinnedChannel(id) {
+    const has = pinnedChannels.includes(String(id));
+    const next = has ? pinnedChannels.filter((x) => String(x) !== String(id)) : [...pinnedChannels, String(id)];
+    setPinnedChannels(next);
+    try {
+      const updated = await updateProfile({ pinnedChannels: next });
+      onUserUpdate?.(updated || { ...user, pinnedChannels: next });
+    } catch (err) {
+      setPinnedChannels(pinnedChannels);
+      showToast(err.message || 'Could not update pinned channels');
+    }
+  }
+
+  async function togglePinnedDm(id) {
+    const has = pinnedDms.includes(String(id));
+    const next = has ? pinnedDms.filter((x) => String(x) !== String(id)) : [...pinnedDms, String(id)];
+    setPinnedDms(next);
+    try {
+      const updated = await updateProfile({ pinnedDms: next });
+      onUserUpdate?.(updated || { ...user, pinnedDms: next });
+    } catch (err) {
+      setPinnedDms(pinnedDms);
+      showToast(err.message || 'Could not update pinned conversations');
+    }
+  }
+
+  async function movePinned(kind, id, dir) {
+    const list = kind === 'dm' ? pinnedDms : pinnedChannels;
+    const idx = list.findIndex((x) => String(x) === String(id));
+    if (idx < 0) return;
+    const to = idx + dir;
+    if (to < 0 || to >= list.length) return;
+    const next = [...list];
+    const [item] = next.splice(idx, 1);
+    next.splice(to, 0, item);
+    if (kind === 'dm') {
+      setPinnedDms(next);
+      try {
+        const updated = await updateProfile({ pinnedDms: next });
+        onUserUpdate?.(updated || { ...user, pinnedDms: next });
+      } catch (err) {
+        setPinnedDms(list);
+        showToast(err.message || 'Could not reorder pinned conversations');
+      }
+    } else {
+      setPinnedChannels(next);
+      try {
+        const updated = await updateProfile({ pinnedChannels: next });
+        onUserUpdate?.(updated || { ...user, pinnedChannels: next });
+      } catch (err) {
+        setPinnedChannels(list);
+        showToast(err.message || 'Could not reorder pinned channels');
+      }
+    }
+  }
+
+  async function handleBookmark(message, reminderAt) {
+    try {
+      await bookmarkMessageWithReminder(message.id, reminderAt || null);
+      setSavedRefresh((n) => n + 1);
+      showToast(reminderAt ? 'Bookmark and reminder saved' : 'Message bookmarked', 'success');
+      return true;
+    } catch (err) {
+      showToast(err.message || 'Could not bookmark that message');
+      throw err;
+    }
+  }
+
+  async function submitSchedule(ts) {
+    const cid = channelRef.current;
+    if (!cid || !scheduleDraft) return;
+    const created = await createScheduledMessage(cid, { content: scheduleDraft, scheduledAt: ts });
+    setSavedRefresh((n) => n + 1);
+    setScheduleDraft(null);
+    setSavedPanel({ tab: 'scheduled' });
+    if (created) showToast('Message scheduled', 'success');
+  }
+
+  async function handleCrosspost(message) {
+    const cid = channelRef.current;
+    if (!cid) return;
+    try {
+      const res = await crosspostMessage(cid, message.id);
+      const count = (res && res.crosspostedTo && res.crosspostedTo.length) || 0;
+      showToast(count ? `Published to ${count} channel${count === 1 ? '' : 's'}` : 'Published', 'success');
+    } catch (err) {
+      showToast(err.message || 'Could not publish that message');
+    }
+  }
+
   const handleEdit = useCallback(
     async (id, content) => {
       try {
@@ -4253,6 +4936,154 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
+  async function acceptIncomingCall() {
+    const call = incomingCall;
+    if (!call) return;
+    setIncomingCall(null);
+    try {
+      await voiceRef.current?.join?.(null, call.channel.id);
+      navigate(`/channels/@me/${call.channel.id}`);
+    } catch (err) {
+      showToast(err?.message || 'Could not join the call');
+    }
+  }
+
+  function declineIncomingCall(reason) {
+    const call = incomingCall;
+    if (!call) return;
+    dismissedCallsRef.current.add(String(call.channel.id));
+    setIncomingCall(null);
+    if (reason === 'missed' && call.caller) {
+      showToast(`Missed call from ${call.caller.displayName || call.caller.username || 'someone'}`);
+    }
+  }
+
+  // Stage channel actions (raise hand, approve/deny, invite/demote speakers).
+  async function handleStageRequest() {
+    if (!activeChannel) return;
+    try {
+      await requestStageSpeak(activeChannel.id);
+    } catch (err) {
+      showToast(err.message || 'Could not raise your hand');
+    }
+  }
+
+  async function handleStageCancelRequest() {
+    if (!activeChannel) return;
+    try {
+      await cancelStageSpeak(activeChannel.id);
+    } catch (err) {
+      showToast(err.message || 'Could not lower your hand');
+    }
+  }
+
+  async function handleStageApprove(uid) {
+    if (!activeChannel) return;
+    try {
+      await approveStageRequest(activeChannel.id, uid, true);
+    } catch (err) {
+      showToast(err.message || 'Could not approve that request');
+    }
+  }
+
+  async function handleStageDeny(uid) {
+    if (!activeChannel) return;
+    try {
+      await approveStageRequest(activeChannel.id, uid, false);
+    } catch (err) {
+      showToast(err.message || 'Could not deny that request');
+    }
+  }
+
+  async function handleStagePromote(channelId, uid) {
+    const cid = channelId || activeChannel?.id;
+    if (!cid) return;
+    try {
+      await promoteStageSpeaker(cid, uid);
+    } catch (err) {
+      showToast(err.message || 'Could not invite that member to speak');
+    }
+  }
+
+  async function handleStageDemote(channelId, uid) {
+    const cid = channelId || activeChannel?.id;
+    if (!cid) return;
+    try {
+      await demoteStageSpeaker(cid, uid);
+    } catch (err) {
+      showToast(err.message || 'Could not move that speaker to the audience');
+    }
+  }
+
+  async function handleSaveVoiceStatus(next) {
+    if (!activeChannel) return;
+    const updated = await updateChannel(activeChannel.id, { status: next });
+    applyChannelUpdate(updated);
+  }
+
+  async function submitVoiceMove(targetChannelId) {
+    const m = voiceMove;
+    if (!m || !guildId) return;
+    try {
+      await patchVoiceState(guildId, m.userId, { channelId: targetChannelId });
+      setVoiceMove(null);
+    } catch (err) {
+      showToast(err.message || 'Could not move that member');
+    }
+  }
+
+  function openVoiceMemberMenu(member, e) {
+    const snap = voiceRef.current?.getSnapshot?.() || voiceSnap;
+    const uid = String(member.userId);
+    const target = (guildDetail?.members || []).find((x) => x.user && String(x.user.id) === uid);
+    const u = target?.user || (uid === String(user.id) ? user : null) || usersById?.[uid] || { id: uid, username: `User ${uid.slice(-4)}` };
+    const isStage = activeChannel?.type === 13;
+    const canMute = !!activeGuild && hasPerm(myPerms, 22);
+    const canDeafen = !!activeGuild && hasPerm(myPerms, 23);
+    const canMove = !!activeGuild && hasPerm(myPerms, 24);
+    const stageMod = isStage && (canMute || canMove);
+    const items = voiceMemberMenuItems({
+      member,
+      snapshot: snap,
+      currentUser: user,
+      canMute,
+      canDeafen,
+      canMove,
+      canDisconnect: canMove,
+      canStageModerate: stageMod,
+      onVolume: (id, v) => voiceRef.current?.setLocalVolume?.(id, v),
+      onLocalMute: (id, muted) => voiceRef.current?.setLocalMute?.(id, muted),
+      onServerMute: async (id, next) => {
+        try {
+          await patchVoiceState(guildId, id, { mute: next });
+        } catch (err) {
+          showToast(err.message || 'Could not update server mute');
+        }
+      },
+      onServerDeafen: async (id, next) => {
+        try {
+          await patchVoiceState(guildId, id, { deaf: next });
+        } catch (err) {
+          showToast(err.message || 'Could not update server deafen');
+        }
+      },
+      onMove: (id) => {
+        const targetMember = (snap.states && snap.states[id]) || member;
+        setVoiceMove({ userId: id, name: u.displayName || u.username, fromChannelId: targetMember.channelId });
+      },
+      onDisconnect: async (id) => {
+        try {
+          await disconnectVoiceUser(guildId, id);
+        } catch (err) {
+          showToast(err.message || 'Could not disconnect that member');
+        }
+      },
+      onPromote: (id) => handleStagePromote(isStage ? activeChannel.id : member.channelId, id),
+      onDemote: (id) => handleStageDemote(isStage ? activeChannel.id : member.channelId, id),
+    });
+    setContextMenu({ x: e.clientX, y: e.clientY, header: u.displayName || u.username, items });
+  }
+
   function markChannelRead(cid) {
     ackChannel(cid)
       .then((state) => {
@@ -4272,6 +5103,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     e.stopPropagation();
     const other = dmOthers(channel, user)[0];
     const items = [];
+    const isPinned = pinnedDms.includes(String(channel.id));
+    items.push({
+      label: isPinned ? 'Unpin Conversation' : 'Pin Conversation',
+      icon: <PinIcon size={16} />,
+      onClick: () => togglePinnedDm(channel.id),
+    });
+    if (isPinned) {
+      const idx = pinnedDms.findIndex((x) => String(x) === String(channel.id));
+      if (idx > 0) items.push({ label: 'Move Up in Pinned', onClick: () => movePinned('dm', channel.id, -1) });
+      if (idx >= 0 && idx < pinnedDms.length - 1) {
+        items.push({ label: 'Move Down in Pinned', onClick: () => movePinned('dm', channel.id, 1) });
+      }
+    }
+    items.push({ divider: true });
     if (channel.type === 3) {
       items.push({
         label: 'Group DM Settings',
@@ -4881,6 +5726,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 voiceSnap={voiceSnap}
                 onUserMenu={() => setSettingsOpen(true)}
                 onUserStatusMenu={openUserStatusMenu}
+                pinnedDms={pinnedDms}
+                onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
+                onBulkLeave={() => setBulkLeaveOpen(true)}
               />
             ) : activeGuild ? (
               <ChannelSidebar
@@ -4917,6 +5765,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onOpenAdd={() => setModal('add')}
                 readStates={readStates}
                 unreadLocal={unreadLocal}
+                pinnedChannels={pinnedChannels}
+                onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
               />
             ) : null}
           </div>
@@ -5007,6 +5857,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onOpenInbox={() => setInboxOpen(true)}
               onOpenSearch={() => setSearchOpen(true)}
+              onBookmark={(m) => handleBookmark(m, null)}
+              onRemind={(m) => setReminderFor(m)}
+              onScheduleDraft={(text) => setScheduleDraft(text)}
               onForward={(m) => setForwardTarget(m)}
               onPollVote={handlePollVote}
               onPollRetract={handlePollRetract}
@@ -5023,35 +5876,142 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ) : activeGuild ? (
           <>
             <main className="chat">
-              {activeChannel && activeChannel.type !== 0 ? (
-                voiceSnap.joined && voiceSnap.channelId === activeChannel.id ? (
-                  <VoiceCallView
-                    client={voice}
-                    currentUser={user}
-                    users={usersById}
-                    channel={activeChannel}
-                    voiceStates={voiceSnap.states}
-                    className="voice-call-pane"
-                    onDisconnect={() => {
-                      try {
-                        voice.leave?.();
-                      } catch {
-                        /* ignore */
-                      }
-                    }}
-                  />
-                ) : (
-                  <div className="voice-lobby">
-                    <div className="voice-lobby-icon">
-                      <VolumeIcon size={40} />
+              {activeChannel && (activeChannel.type === 2 || activeChannel.type === 13) ? (
+                (() => {
+                  const voiceHeaderExtra = (
+                    <>
+                      <button
+                        type="button"
+                        className={`voice-icon-btn ${voiceTextOpen ? 'voice-icon-btn-active' : ''}`}
+                        title="Text chat"
+                        aria-label="Toggle text chat"
+                        aria-pressed={voiceTextOpen}
+                        data-testid="voice-toggle-text"
+                        onClick={() => setVoiceTextOpen((v) => !v)}
+                      >
+                        <HashIcon size={18} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`voice-icon-btn ${voiceActivityOpen || voiceSnap.activity ? 'voice-icon-btn-active' : ''}`}
+                        title="Watch Together"
+                        aria-label="Toggle Watch Together"
+                        aria-pressed={voiceActivityOpen}
+                        data-testid="voice-toggle-activity"
+                        onClick={() => setVoiceActivityOpen((v) => !v)}
+                      >
+                        <VideoIcon size={18} />
+                      </button>
+                    </>
+                  );
+                  const isStage = activeChannel.type === 13;
+                  const joinedHere = voiceSnap.joined && voiceSnap.channelId === activeChannel.id;
+                  const stopVoice = () => {
+                    try {
+                      voice.leave?.();
+                    } catch {
+                      /* ignore */
+                    }
+                  };
+                  return (
+                    <div className={`voice-pane-wrap ${voiceTextOpen || voiceActivityOpen ? 'with-side' : ''}`}>
+                      <div className="voice-pane-main">
+                        <VoiceStatusLine
+                          channel={activeChannel}
+                          canEdit={canManageChannels || joinedHere}
+                          onSave={handleSaveVoiceStatus}
+                          onToast={showToast}
+                        />
+                        {isStage ? (
+                          <StageView
+                            client={voice}
+                            currentUser={user}
+                            users={usersById}
+                            voiceStates={voiceSnap.states}
+                            channel={activeChannel}
+                            guildId={activeGuild?.id}
+                            stage={voiceSnap.stage}
+                            canRequest={hasPerm(myPerms, 32)}
+                            canModerate={hasPerm(myPerms, 22) || hasPerm(myPerms, 24)}
+                            onRequest={handleStageRequest}
+                            onCancelRequest={handleStageCancelRequest}
+                            onApprove={handleStageApprove}
+                            onDeny={handleStageDeny}
+                            onPromote={(uid) => handleStagePromote(activeChannel.id, uid)}
+                            onDemote={(uid) => handleStageDemote(activeChannel.id, uid)}
+                            onDisconnect={stopVoice}
+                            onMemberMenu={openVoiceMemberMenu}
+                            headerExtra={voiceHeaderExtra}
+                          />
+                        ) : joinedHere ? (
+                          <VoiceCallView
+                            client={voice}
+                            currentUser={user}
+                            users={usersById}
+                            channel={activeChannel}
+                            voiceStates={voiceSnap.states}
+                            className="voice-call-pane"
+                            onDisconnect={stopVoice}
+                            onMemberMenu={openVoiceMemberMenu}
+                            headerExtra={voiceHeaderExtra}
+                          />
+                        ) : (
+                          <div className="voice-lobby">
+                            <div className="voice-lobby-icon">
+                              <VolumeIcon size={40} />
+                            </div>
+                            <h3>{activeChannel.name}</h3>
+                            <p>{activeChannel.topic || 'Hang out together with voice, video and screen share.'}</p>
+                            <div className="voice-lobby-actions">
+                              <button className="btn btn-primary" onClick={() => handleVoiceChannelClick(activeChannel)}>
+                                Join Voice
+                              </button>
+                              <button className="btn btn-ghost" onClick={() => setVoiceTextOpen((v) => !v)}>
+                                Text Chat
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      {voiceTextOpen || voiceActivityOpen ? (
+                        <div className="voice-side-panels">
+                          {voiceTextOpen ? (
+                            <VoiceTextPanel
+                              channel={activeChannel}
+                              messages={messages}
+                              user={user}
+                              onSend={(text) => handleSend(text, null, {})}
+                              onToast={showToast}
+                              onClose={() => setVoiceTextOpen(false)}
+                            />
+                          ) : null}
+                          {voiceActivityOpen ? (
+                            <WatchTogetherPanel
+                              activity={voiceSnap.activity}
+                              channelId={activeChannel.id}
+                              client={voice}
+                              userId={user.id}
+                              canStart={voiceSnap.joined && (activeGuild?.id ? hasPerm(myPerms, 39) : true)}
+                              canModerate={hasPerm(myPerms, 4) || hasPerm(myPerms, 24)}
+                              onToast={showToast}
+                              onClose={() => setVoiceActivityOpen(false)}
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
-                    <h3>{activeChannel.name}</h3>
-                    <p>{activeChannel.topic || 'Hang out together with voice, video and screen share.'}</p>
-                    <button className="btn btn-primary" onClick={() => handleVoiceChannelClick(activeChannel)}>
-                      Join Voice
-                    </button>
-                  </div>
-                )
+                  );
+                })()
+              ) : activeChannel && activeChannel.type === 15 ? (
+                <ForumView
+                  channel={activeChannel}
+                  guild={activeGuild}
+                  user={user}
+                  onToast={showToast}
+                  onOpenPost={(thread) =>
+                    setThreadPanel({ channel: activeChannel, thread, guildId: activeGuild?.id || guildId })
+                  }
+                />
               ) : activeChannel ? (
                 <Chat
                   guild={activeGuild}
@@ -5080,6 +6040,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onOpenPins={openPins}
                   onOpenInbox={() => setInboxOpen(true)}
                   onOpenSearch={() => setSearchOpen(true)}
+                  onBookmark={(m) => handleBookmark(m, null)}
+                  onRemind={(m) => setReminderFor(m)}
+                  onScheduleDraft={(text) => setScheduleDraft(text)}
+                  onOpenAnnouncement={() => setAnnouncementOpen(true)}
+                  onCrosspost={handleCrosspost}
+                  canCrosspost={hasPerm(myPerms, 13)}
+                  canBypassSlowmode={hasPerm(myPerms, 13) || hasPerm(myPerms, 4)}
                   onOpenThreads={openThreadList}
                   onOpenEvents={() => setEventsOpen(true)}
                   onCreateThread={handleCreateThread}
@@ -5442,6 +6409,59 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           isBlocked={blockedIds.has(profilePopout.member.user.id)}
         />
       ) : null}
+      {savedPanel ? (
+        <div
+          className="modal-overlay"
+          onMouseDown={(e) => e.target === e.currentTarget && setSavedPanel(null)}
+        >
+          <SavedPanel
+            initialTab={savedPanel.tab || 'bookmarks'}
+            guilds={guilds}
+            dms={dms}
+            refreshKey={savedRefresh}
+            onClose={() => setSavedPanel(null)}
+            onJump={(to) => {
+              setSavedPanel(null);
+              navigate(to);
+            }}
+            onToast={showToast}
+          />
+        </div>
+      ) : null}
+      {reminderFor ? (
+        <ReminderModal
+          message={reminderFor}
+          onClose={() => setReminderFor(null)}
+          onSave={(ts) => handleBookmark(reminderFor, ts)}
+          onToast={showToast}
+        />
+      ) : null}
+      {scheduleDraft ? (
+        <ScheduleModal
+          content={scheduleDraft}
+          onClose={() => setScheduleDraft(null)}
+          onSave={submitSchedule}
+          onToast={showToast}
+        />
+      ) : null}
+      {announcementOpen && activeChannel ? (
+        <AnnouncementPanel
+          guildId={guildId}
+          channel={activeChannel}
+          guilds={guilds}
+          onClose={() => setAnnouncementOpen(false)}
+          onToast={showToast}
+        />
+      ) : null}
+      {bulkLeaveOpen ? (
+        <BulkLeaveModal
+          dms={dms}
+          user={user}
+          onClose={() => setBulkLeaveOpen(false)}
+          onLeft={(id) => setDms((prev) => prev.filter((d) => d.id !== id))}
+          onToast={showToast}
+        />
+      ) : null}
       {contextMenu ? (
         <ContextMenu
           x={contextMenu.x}
@@ -5450,6 +6470,55 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           header={contextMenu.header}
           onClose={() => setContextMenu(null)}
         />
+      ) : null}
+      {incomingCall ? (
+        <IncomingCallModal
+          caller={incomingCall.caller}
+          channel={incomingCall.channel}
+          onAccept={acceptIncomingCall}
+          onDecline={declineIncomingCall}
+        />
+      ) : null}
+      {voiceMove ? (
+        <Modal
+          title={`Move ${voiceMove.name || 'member'}`}
+          subtitle="Move them to another voice or stage channel in this server."
+          onClose={() => setVoiceMove(null)}
+        >
+          <div className="voice-move-list">
+            {(channels || [])
+              .filter((c) => (c.type === 2 || c.type === 13) && c.id !== voiceMove.fromChannelId)
+              .map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="voice-move-row"
+                  onClick={() => submitVoiceMove(c.id)}
+                >
+                  <VolumeIcon size={18} />
+                  <span>{c.name}</span>
+                  {c.type === 13 ? <span className="voice-move-tag">Stage</span> : null}
+                </button>
+              ))}
+            {(channels || []).filter((c) => (c.type === 2 || c.type === 13) && c.id !== voiceMove.fromChannelId).length === 0 ? (
+              <p className="settings-muted">There are no other voice channels in this server.</p>
+            ) : null}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-danger"
+                onClick={() => {
+                  submitVoiceMove(null);
+                }}
+              >
+                Disconnect
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setVoiceMove(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </Modal>
       ) : null}
       {toast ? (
         <div className={`toast ${toast.kind || 'error'}`} role="alert">

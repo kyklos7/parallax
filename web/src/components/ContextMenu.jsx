@@ -45,6 +45,25 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
       {header ? <div className="context-menu-header">{header}</div> : null}
       {visible.map((item, i) => {
         if (item.divider) return <div className="context-menu-divider" key={`d${i}`} />;
+        if (item.kind === 'volume') {
+          return (
+            <div className="context-menu-volume" key={`v${i}`} onMouseDown={(e) => e.stopPropagation()}>
+              <div className="context-menu-volume-head">
+                <span>{item.label}</span>
+                <span className="context-menu-volume-value">{Math.round(item.value ?? 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="200"
+                step="5"
+                value={item.value ?? 100}
+                aria-label={item.label}
+                onChange={(e) => item.onChange && item.onChange(Number(e.target.value))}
+              />
+            </div>
+          );
+        }
         return (
           <button
             key={item.label || i}

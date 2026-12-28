@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import Avatar from '../Avatar.jsx';
-import { MembersIcon, PlusIcon } from '../icons.jsx';
+import { MembersIcon, PinIcon, PlusIcon } from '../icons.jsx';
 import UserPanel from './UserPanel.jsx';
 import { useLongPress } from '../lib/touch.js';
 import { dmAvatarUser, dmChannelName, dmUnreadCount, isGroupDm, presenceLabel } from '../lib/dms.js';
@@ -60,11 +60,19 @@ export default function DmSidebar({
   voiceSnap,
   onUserMenu,
   onUserStatusMenu,
+  pinnedDms = [],
+  onOpenSaved,
+  onBulkLeave,
 }) {
   const pendingCount = useMemo(() => {
     if (!friendsData) return 0;
     return (friendsData.incoming || []).length + (friendsData.outgoing || []).length;
   }, [friendsData]);
+
+  const pinnedRows = pinnedDms.map((id) => dms.find((d) => String(d.id) === String(id))).filter(Boolean);
+  const pinnedSet = new Set(pinnedRows.map((d) => d.id));
+  const unpinned = dms.filter((d) => !pinnedSet.has(d.id));
+  const hasGroups = dms.some((d) => d.type === 3);
 
   return (
     <aside className="sidebar dm-sidebar" aria-label="Direct messages">
@@ -91,6 +99,29 @@ export default function DmSidebar({
         {pendingCount ? <span className="dm-pending-badge">{pendingCount}</span> : null}
       </button>
 
+      {onOpenSaved ? (
+        <button type="button" className="dm-nav-row" onClick={onOpenSaved} data-testid="dm-saved-link">
+          <PinIcon size={18} />
+          <span>Saved Messages</span>
+        </button>
+      ) : null}
+
+      {pinnedRows.length ? <div className="dm-list-head">Pinned</div> : null}
+      {pinnedRows.length ? (
+        <div className="dm-pinned-list" data-testid="pinned-dms">
+          {pinnedRows.map((channel) => (
+            <DmRow
+              key={`pin-${channel.id}`}
+              channel={channel}
+              user={user}
+              active={channel.id === activeDmId}
+              unread={dmUnreadCount(channel.id, readStates, unreadLocal)}
+              onSelect={onSelectDm}
+              onContextMenu={onDmContextMenu}
+            />
+          ))}
+        </div>
+      ) : null}
       <div className="dm-list-head">Direct Messages</div>
       <div className="dm-scroll">
         {dms.length === 0 ? (
@@ -98,7 +129,7 @@ export default function DmSidebar({
             <p>No conversations yet. Start one from Friends.</p>
           </div>
         ) : (
-          dms.map((channel) => (
+          unpinned.map((channel) => (
             <DmRow
               key={channel.id}
               channel={channel}
@@ -111,6 +142,11 @@ export default function DmSidebar({
           ))
         )}
       </div>
+      {hasGroups && onBulkLeave ? (
+        <button type="button" className="dm-cleanup-btn" onClick={onBulkLeave}>
+          Clean up group DMs
+        </button>
+      ) : null}
 
       <UserPanel
         user={user}

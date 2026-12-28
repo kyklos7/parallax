@@ -24,3 +24,13 @@ export {
   formatDuration,
   colorForUser,
 } from './voice-ui.jsx';
+
+export {
+  VoiceStatusLine,
+  StageView,
+  WatchTogetherPanel,
+  VoiceTextPanel,
+  IncomingCallModal,
+  voiceMemberMenuItems,
+  useCallSounds,
+} from './voice-extras.jsx';

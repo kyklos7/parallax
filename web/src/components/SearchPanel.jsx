@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import { CloseIcon, SearchIcon } from '../icons.jsx';
-import { searchAll, searchChannel, searchGuild } from '../api.js';
+import { fetchGuildThreads, searchAll, searchChannel, searchGuild } from '../api.js';
 
 function toEpoch(value, endOfDay) {
   if (!value) return undefined;
@@ -48,9 +48,27 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
   const [after, setAfter] = useState('');
   const [before, setBefore] = useState('');
   const [state, setState] = useState({ loading: false, error: '', results: [], total: 0, query: '' });
+  const [threads, setThreads] = useState([]);
+  const lastParamsRef = useRef(null);
 
   const members = guild?.members || [];
   const channels = (guild?.channels || []).filter((c) => c.type !== 4);
+
+  useEffect(() => {
+    if (!guild?.id) {
+      setThreads([]);
+      return undefined;
+    }
+    let cancelled = false;
+    fetchGuildThreads(guild.id, { filter: 'active' })
+      .then((list) => {
+        if (!cancelled) setThreads(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [guild?.id]);
   const memberName = (id) => {
     const m = members.find((x) => x.user && x.user.id === id);
     if (m) return m.nickname || m.user.displayName || m.user.username;
@@ -60,6 +78,8 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
   const channelName = (id) => {
     const ch = channels.find((c) => c.id === id);
     if (ch) return `#${ch.name}`;
+    const th = threads.find((t) => t.id === id);
+    if (th) return `#${th.name} (thread)`;
     const dm = dms.find((d) => d.id === id);
     if (dm) return dm.name || 'Direct Message';
     return `#${id}`;
@@ -82,6 +102,11 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
     const c = channels.find((x) => x.id === val || String(x.name).toLowerCase() === lower);
     return c ? c.id : undefined;
   }
+  function resolveThread(val) {
+    const lower = String(val).toLowerCase();
+    const t = threads.find((x) => x.id === val || String(x.name).toLowerCase() === lower);
+    return t ? t.id : undefined;
+  }
 
   async function run(e) {
     e?.preventDefault?.();
@@ -92,7 +117,9 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
     if (from) params.from = from;
     const mentions = mentionsId || parsed.mentions.map(resolveMember).filter(Boolean)[0];
     if (mentions) params.mentions = mentions;
-    const inChannel = inId || parsed.in.map(resolveChannel).filter(Boolean)[0];
+    const inChannel =
+      inId ||
+      parsed.in.map((v) => resolveChannel(v) || resolveThread(v)).filter(Boolean)[0];
     if (inChannel && scope !== 'channel') params.in = inChannel;
     const hasVal = has || parsed.has[0];
     if (hasVal) params.has = hasVal;
@@ -112,6 +139,7 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
       return;
     }
     setState({ loading: true, error: '', results: [], total: 0, query: text });
+    lastParamsRef.current = params;
     try {
       let res;
       if (scope === 'guild' && guild) res = await searchGuild(guild.id, params);
@@ -126,6 +154,28 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
       });
     } catch (err) {
       setState({ loading: false, error: err.message || 'Search failed', results: [], total: 0, query: text });
+    }
+  }
+
+  async function nextPage() {
+    const base = lastParamsRef.current;
+    if (!base || state.loading) return;
+    const params = { ...base, offset: state.results.length };
+    setState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      let res;
+      if (scope === 'guild' && guild) res = await searchGuild(guild.id, params);
+      else if (scope === 'channel' && channel) res = await searchChannel(channel.id, params);
+      else res = await searchAll({ ...params, scope: 'all' });
+      const rows = Array.isArray(res?.results) ? res.results : [];
+      setState((prev) => ({
+        ...prev,
+        loading: false,
+        results: [...prev.results, ...rows],
+        total: res?.total || prev.total,
+      }));
+    } catch (err) {
+      setState((prev) => ({ ...prev, loading: false, error: err.message || 'Search failed' }));
     }
   }
 
@@ -179,6 +229,11 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
                 {channels.map((c) => (
                   <option key={c.id} value={c.id}>
                     in #{c.name}
+                  </option>
+                ))}
+                {threads.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    in #{t.name} (thread)
                   </option>
                 ))}
               </select>
@@ -263,6 +318,22 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
           </>
         )}
       </div>
+      {state.query !== '' && !state.loading ? (
+        <div className="search-paging">
+          <span className="search-results-range">
+            {state.results.length} of {state.total || state.results.length}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            data-testid="search-next-page"
+            disabled={state.results.length >= (state.total || state.results.length)}
+            onClick={nextPage}
+          >
+            Next Page
+          </button>
+        </div>
+      ) : null}
     </aside>
   );
 }

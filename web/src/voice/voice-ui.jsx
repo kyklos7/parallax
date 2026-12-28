@@ -234,6 +234,19 @@ export const SignalIcon = ({ size, ...p }) => (
   </Svg>
 );
 
+export const PipIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <rect x="12" y="11" width="8" height="6" rx="1" />
+  </Svg>
+);
+
+export const HandIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M7 11V6a2 2 0 0 1 4 0v4M11 10V4a2 2 0 0 1 4 0v6M15 10V6a2 2 0 0 1 4 0v8a7 7 0 0 1-7 7h-1a7 7 0 0 1-6-3l-2-3a2 2 0 0 1 3-2l1 1" />
+  </Svg>
+);
+
 // ---------------------------------------------------------------------------
 // avatars + media surfaces
 // ---------------------------------------------------------------------------
@@ -276,7 +289,7 @@ export function VideoSurface({ stream, muted = false, mirror = false, className 
   );
 }
 
-function RemoteAudio({ stream, muted, sinkId }) {
+function RemoteAudio({ stream, muted, sinkId, volume = 1 }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -291,10 +304,11 @@ function RemoteAudio({ stream, muted, sinkId }) {
     const el = ref.current;
     if (!el) return;
     el.muted = !!muted;
+    el.volume = Math.max(0, Math.min(1, Number(volume)));
     if (sinkId && typeof el.setSinkId === 'function') {
       el.setSinkId(sinkId).catch(() => {});
     }
-  }, [muted, sinkId]);
+  }, [muted, sinkId, volume]);
   return <audio ref={ref} autoPlay playsInline />;
 }
 
@@ -306,6 +320,8 @@ function RemoteAudio({ stream, muted, sinkId }) {
 export function VoiceAudioSinks({ snapshot }) {
   if (!snapshot) return null;
   const peers = snapshot.peers || {};
+  const localMuted = snapshot.localMuted || {};
+  const localVolumes = snapshot.localVolumes || {};
   return (
     <div className="voice-audio-sinks" aria-hidden="true">
       {Object.values(peers).map((peer) =>
@@ -313,8 +329,9 @@ export function VoiceAudioSinks({ snapshot }) {
           <RemoteAudio
             key={peer.userId}
             stream={peer.audioStream}
-            muted={snapshot.selfDeaf}
+            muted={snapshot.selfDeaf || !!localMuted[peer.userId]}
             sinkId={snapshot.audioOutputId}
+            volume={localVolumes[peer.userId] != null ? Math.max(0, Math.min(1, localVolumes[peer.userId] / 100)) : 1}
           />
         ) : null
       )}
@@ -327,13 +344,17 @@ export function VoiceAudioSinks({ snapshot }) {
 // ---------------------------------------------------------------------------
 
 function MuteBadge({ member }) {
-  if (!member.selfMute && !member.selfDeaf) return null;
-  const deaf = member.selfDeaf && !member.selfMute;
+  const serverMuted = !!member.serverMute;
+  const serverDeaf = !!member.serverDeaf;
+  const muted = member.selfMute || serverMuted;
+  const deaf = (member.selfDeaf || serverDeaf) && !muted;
+  if (!muted && !deaf) return null;
   return (
     <span
       className="voice-mute-badge"
       data-voice-mute-badge={member.userId}
-      title={deaf ? 'Deafened' : 'Muted'}
+      data-server-mute={serverMuted || serverDeaf ? '1' : '0'}
+      title={deaf ? (serverDeaf ? 'Server deafened' : 'Deafened') : serverMuted ? 'Server muted' : 'Muted'}
       aria-label={deaf ? 'Deafened' : 'Muted'}
     >
       {deaf ? <HeadphonesOffIcon size={13} /> : <MicOffIcon size={13} />}
@@ -350,7 +371,7 @@ function LiveBadge({ small = false }) {
   );
 }
 
-function VoiceTile({
+export function VoiceTile({
   member,
   user,
   peer,
@@ -359,6 +380,7 @@ function VoiceTile({
   speaking,
   variant = 'grid',
   onClick,
+  onContextMenu,
   showName = true,
 }) {
   const selfCam = snapshot.video && snapshot.localVideoStream ? snapshot.localVideoStream : null;
@@ -383,6 +405,7 @@ function VoiceTile({
       data-voice-tile={member.userId}
       data-speaking={speaking ? 'true' : 'false'}
       onClick={onClick}
+      onContextMenu={onContextMenu}
       title={onClick ? `Focus ${name}` : undefined}
     >
       {media ? (
@@ -507,6 +530,21 @@ function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCoun
   const name = personName(user, member.userId);
   const remoteNoAudio = !isSelf && !!peer && !!member.streaming && !peer.screenShareAudio;
   const note = isSelf ? snapshot.screenShareNote : remoteNoAudio ? 'No system audio shared.' : '';
+  const togglePip = () => {
+    const el = stageRef.current;
+    const video = el && el.querySelector('video');
+    if (!video) return;
+    try {
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture && document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
+        const p = video.requestPictureInPicture();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch {
+      /* PiP unavailable */
+    }
+  };
   const toggleFullscreen = () => {
     const el = stageRef.current;
     if (!el) return;
@@ -534,6 +572,9 @@ function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCoun
           </span>
           <button type="button" className="voice-icon-btn" onClick={onGrid} title="Grid view" aria-label="Grid view">
             <GridIcon size={18} />
+          </button>
+          <button type="button" className="voice-icon-btn" onClick={togglePip} title="Pop out (Picture-in-Picture)" aria-label="Pop out">
+            <PipIcon size={18} />
           </button>
           <button
             type="button"
@@ -583,6 +624,21 @@ function gridColumns(count) {
   return 4;
 }
 
+function CallTimer({ startedAt }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!startedAt) return undefined;
+    const t = setInterval(() => tick((n) => (n + 1) % 100000), 1000);
+    return () => clearInterval(t);
+  }, [startedAt]);
+  if (!startedAt) return null;
+  return (
+    <span className="voice-call-timer" data-testid="voice-call-timer">
+      {formatDuration(Date.now() - startedAt)}
+    </span>
+  );
+}
+
 export function VoiceCallView({
   client,
   currentUser,
@@ -596,6 +652,8 @@ export function VoiceCallView({
   showControls = true,
   title,
   initialMode = 'auto',
+  onMemberMenu,
+  headerExtra,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -633,6 +691,8 @@ export function VoiceCallView({
 
   const [mode, setMode] = useState(initialMode);
   const [focusId, setFocusId] = useState(null);
+  const [hideMembers, setHideMembers] = useState(false);
+  const rootRef = useRef(null);
 
   useEffect(() => {
     if (focusId && !members.some((m) => m.userId === focusId)) setFocusId(null);
@@ -669,9 +729,24 @@ export function VoiceCallView({
   };
 
   const headerTitle = title || (channel && channel.name) || '';
+  const popOut = () => {
+    const el = rootRef.current;
+    const video = el && el.querySelector('.voice-call-stage video');
+    if (!video) return;
+    try {
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture && document.exitPictureInPicture();
+      } else if (document.pictureInPictureEnabled && video.requestPictureInPicture) {
+        const p = video.requestPictureInPicture();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch {
+      /* PiP unavailable */
+    }
+  };
 
   return (
-    <div className={`voice-root voice-call ${className}`} data-voice-call data-members={members.length}>
+    <div className={`voice-root voice-call ${className}`} data-voice-call data-members={members.length} ref={rootRef}>
       <VoiceAudioSinks snapshot={snapshot} />
 
       <div className="voice-call-head">
@@ -682,6 +757,7 @@ export function VoiceCallView({
               <span className="voice-call-count">
                 {members.length} in call{snapshot.rttMs != null ? ` · ${snapshot.rttMs} ms` : ''}
               </span>
+              <CallTimer startedAt={snapshot.startedAt} />
             </>
           ) : null}
           {snapshot.connectionStatus === 'reconnecting' ? (
@@ -689,6 +765,7 @@ export function VoiceCallView({
           ) : null}
         </div>
         <div className="voice-view-controls">
+          {headerExtra}
           <button
             type="button"
             className={`voice-icon-btn ${mode === 'grid' || (showStage && mode !== 'focus') ? 'voice-icon-btn-active' : ''}`}
@@ -712,6 +789,20 @@ export function VoiceCallView({
           >
             <FocusIcon size={18} />
           </button>
+          <button
+            type="button"
+            className={`voice-icon-btn ${hideMembers ? 'voice-icon-btn-active' : ''}`}
+            data-testid="voice-toggle-members"
+            title={hideMembers ? 'Show members' : 'Hide members'}
+            aria-label={hideMembers ? 'Show members' : 'Hide members'}
+            aria-pressed={hideMembers}
+            onClick={() => setHideMembers((v) => !v)}
+          >
+            <EyeIcon size={18} />
+          </button>
+          <button type="button" className="voice-icon-btn" onClick={popOut} title="Pop out (Picture-in-Picture)" aria-label="Pop out">
+            <PipIcon size={18} />
+          </button>
         </div>
       </div>
 
@@ -727,7 +818,7 @@ export function VoiceCallView({
             watcherCount={Math.max(0, members.length - 1)}
             onGrid={() => setMode('grid')}
           />
-        ) : showFocus ? (
+        ) : showFocus && !hideMembers ? (
           <div className="voice-focus-stage">
             <VoiceTile
               member={focusMember}
@@ -744,10 +835,14 @@ export function VoiceCallView({
             className={`voice-grid ${members.length === 0 ? 'voice-grid-empty' : ''}`}
             style={members.length ? { gridTemplateColumns: `repeat(${gridColumns(members.length)}, minmax(0, 1fr))` } : undefined}
           >
-            {members.length === 0 ? (
+            {members.length === 0 || hideMembers ? (
               <div className="voice-empty">
-                <div className="voice-empty-title">No one is in this call yet</div>
-                <div className="voice-empty-sub">Join to start talking, turn on your camera, or share your screen.</div>
+                <div className="voice-empty-title">{hideMembers ? 'Members hidden' : 'No one is in this call yet'}</div>
+                <div className="voice-empty-sub">
+                  {hideMembers
+                    ? 'Use the eye button to show participant tiles again.'
+                    : 'Join to start talking, turn on your camera, or share your screen.'}
+                </div>
               </div>
             ) : (
               members.map((m) => (
@@ -761,6 +856,11 @@ export function VoiceCallView({
                   speaking={isSpeaking(m)}
                   variant="grid"
                   onClick={() => selectTile(m)}
+                  onContextMenu={(e) => {
+                    if (!onMemberMenu) return;
+                    e.preventDefault();
+                    onMemberMenu(m, e);
+                  }}
                 />
               ))
             )}
@@ -768,7 +868,7 @@ export function VoiceCallView({
         )}
       </div>
 
-      {showStage && members.length > 1 ? (
+      {showStage && members.length > 1 && !hideMembers ? (
         <div className="voice-filmstrip voice-filmstrip-stage">
           {members
             .filter((m) => m.userId !== screenSharer.userId)
@@ -788,7 +888,7 @@ export function VoiceCallView({
         </div>
       ) : null}
 
-      {showFocus && members.length > 1 ? (
+      {showFocus && members.length > 1 && !hideMembers ? (
         <div className="voice-filmstrip">
           {members.map((m) => (
             <VoiceTile
@@ -984,6 +1084,7 @@ export function VoiceConnectedPanel({ client, channel, onDisconnect, className =
 
 export function VoiceDeviceSettings({ client, className = '' }) {
   const {
+    snapshot,
     devices,
     audioInputId,
     audioOutputId,
@@ -996,6 +1097,33 @@ export function VoiceDeviceSettings({ client, className = '' }) {
     setVideoInput,
     setProcessing,
   } = useVoiceDevices(client);
+  const [capturing, setCapturing] = useState(false);
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    if (!capturing) return undefined;
+    const onKey = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const key = e.key === ' ' ? 'Space' : e.key;
+      if (key === 'Escape') {
+        setCapturing(false);
+        return;
+      }
+      client?.setPttKey?.(key);
+      setCapturing(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [capturing, client]);
+
+  const bg = snapshot.videoBackground || { mode: 'none', image: '' };
+  const screenPreset =
+    (snapshot.screenQuality && snapshot.screenQuality.width >= 3840)
+      ? '4k'
+      : snapshot.screenQuality && snapshot.screenQuality.width >= 1920 && snapshot.screenQuality.frameRate >= 50
+        ? '1080p60'
+        : '720p30';
 
   const renderSelect = (value, list, onChange, emptyLabel) => (
     <select className="voice-select" value={value || ''} onChange={(e) => onChange(e.target.value)}>
@@ -1046,6 +1174,140 @@ export function VoiceDeviceSettings({ client, className = '' }) {
           Refresh devices
         </button>
       </div>
+
+      <div className="voice-settings-grid">
+        <label className="voice-field">
+          <span>Input mode</span>
+          <select
+            className="voice-select"
+            data-testid="voice-input-mode"
+            value={snapshot.inputMode || 'activity'}
+            onChange={(e) => client?.setInputMode?.(e.target.value)}
+          >
+            <option value="activity">Voice Activity</option>
+            <option value="ptt">Push to Talk</option>
+          </select>
+        </label>
+        <label className="voice-field voice-field-range">
+          <span>Voice sensitivity — {snapshot.sensitivity ?? 50}</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={snapshot.sensitivity ?? 50}
+            data-testid="voice-sensitivity"
+            onChange={(e) => client?.setSensitivity?.(Number(e.target.value))}
+          />
+        </label>
+        <div className="voice-field">
+          <span>Push-to-talk keybind</span>
+          <button
+            type="button"
+            className={`voice-secondary-btn ${capturing ? 'recording' : ''}`}
+            data-testid="voice-ptt-keybind"
+            onClick={() => setCapturing((v) => !v)}
+          >
+            {capturing ? 'Press a key…' : snapshot.pttKey || 'Space'}
+          </button>
+        </div>
+      </div>
+
+      <div className="voice-settings-subhead">Camera and video</div>
+      <div className="voice-camera-row">
+        <div className="voice-camera-preview">
+          {snapshot.previewStream ? (
+            <VideoSurface stream={snapshot.previewStream} muted mirror className="voice-camera-preview-video" />
+          ) : snapshot.joined && snapshot.localVideoStream ? (
+            <VideoSurface stream={snapshot.localVideoStream} muted mirror className="voice-camera-preview-video" />
+          ) : (
+            <div className="voice-camera-placeholder">Camera preview is off</div>
+          )}
+        </div>
+        <div className="voice-camera-controls">
+          <div className="voice-device-toggles">
+            {snapshot.previewStream ? (
+              <button type="button" className="voice-secondary-btn" data-testid="voice-camera-preview-stop" onClick={() => client?.stopPreview?.()}>
+                Stop preview
+              </button>
+            ) : (
+              <button type="button" className="voice-secondary-btn" data-testid="voice-camera-preview" onClick={() => client?.startPreview?.()}>
+                Test camera
+              </button>
+            )}
+          </div>
+          <label className="voice-field">
+            <span>Camera quality</span>
+            <select
+              className="voice-select"
+              data-testid="voice-camera-quality"
+              value={snapshot.camQuality || '720'}
+              onChange={(e) => client?.setVideoQuality?.(e.target.value)}
+            >
+              <option value="720">720p</option>
+              <option value="1080">1080p</option>
+            </select>
+          </label>
+          <label className="voice-field">
+            <span>Video background</span>
+            <select
+              className="voice-select"
+              data-testid="voice-video-background"
+              value={bg.mode || 'none'}
+              onChange={(e) => {
+                const mode = e.target.value;
+                if (mode === 'image' && !bg.image) {
+                  if (fileRef.current) fileRef.current.click();
+                  return;
+                }
+                client?.setVideoBackground?.(mode, bg.image || '');
+              }}
+            >
+              <option value="none">None</option>
+              <option value="blur">Blur</option>
+              <option value="image">Custom image</option>
+            </select>
+          </label>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files && e.target.files[0];
+              if (file) {
+                const url = URL.createObjectURL(file);
+                client?.setVideoBackground?.('image', url);
+              }
+              e.target.value = '';
+            }}
+          />
+          {bg.mode === 'image' && bg.image ? (
+            <button type="button" className="voice-secondary-btn" onClick={() => fileRef.current && fileRef.current.click()}>
+              Change image
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="voice-settings-subhead">Screen share</div>
+      <label className="voice-field">
+        <span>Stream quality</span>
+        <select
+          className="voice-select"
+          data-testid="voice-screen-quality"
+          value={screenPreset}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (v === '4k') client?.setScreenQuality?.({ width: 3840, height: 2160, frameRate: 30 });
+            else if (v === '1080p60') client?.setScreenQuality?.({ width: 1920, height: 1080, frameRate: 60 });
+            else client?.setScreenQuality?.({ width: 1280, height: 720, frameRate: 30 });
+          }}
+        >
+          <option value="720p30">720p · 30 fps</option>
+          <option value="1080p60">1080p · 60 fps</option>
+          <option value="4k">4K · 30 fps</option>
+        </select>
+      </label>
     </div>
   );
 }

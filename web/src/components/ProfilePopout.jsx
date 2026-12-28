@@ -3,6 +3,7 @@ import Avatar, { colorFor } from '../Avatar.jsx';
 import { CopyIcon, PhoneIcon, ReplyIcon } from '../icons.jsx';
 import {
   fetchGuildMemberProfile,
+  fetchMutual,
   fetchUserBadges,
   fetchUserConnections,
   mediaUrl,
@@ -57,6 +58,7 @@ export default function ProfilePopout({
   const [connections, setConnections] = useState([]);
   const [badges, setBadges] = useState([]);
   const [mutualGuilds, setMutualGuilds] = useState(null);
+  const [mutualFriends, setMutualFriends] = useState(null);
   const [serverProfile, setServerProfile] = useState(null);
   const user = member && member.user ? member.user : null;
   const userId = user && user.id;
@@ -94,16 +96,26 @@ export default function ProfilePopout({
     let alive = true;
     setConnections([]);
     setBadges([]);
+    setMutualFriends(null);
     fetchUserConnections(userId)
       .then((list) => alive && setConnections(Array.isArray(list) ? list : []))
       .catch(() => {});
     fetchUserBadges(userId)
       .then((list) => alive && setBadges(Array.isArray(list) ? list : []))
       .catch(() => {});
+    if (myUserId && userId !== myUserId) {
+      fetchMutual(userId)
+        .then((d) => {
+          if (alive) setMutualFriends(Array.isArray(d?.friends) ? d.friends : Array.isArray(d) ? d : []);
+        })
+        .catch(() => {
+          if (alive) setMutualFriends([]);
+        });
+    }
     return () => {
       alive = false;
     };
-  }, [userId]);
+  }, [userId, myUserId]);
 
   // Per-server profile (avatar/banner/bio overrides for this server).
   useEffect(() => {
@@ -230,6 +242,11 @@ export default function ProfilePopout({
             <div className="profile-section-title">About me</div>
             <p className="profile-bio">{bio}</p>
           </div>
+        ) : user.bioHidden ? (
+          <div className="profile-section">
+            <div className="profile-section-title">About me</div>
+            <p className="profile-bio profile-bio-hidden">This person keeps their bio private.</p>
+          </div>
         ) : null}
         {connections.length ? (
           <div className="profile-section">
@@ -277,11 +294,11 @@ export default function ProfilePopout({
             )}
           </div>
         ) : null}
-        {!isSelf && mutualGuilds && mutualGuilds.length && friendsInShared.length ? (
+        {!isSelf && ((mutualFriends && mutualFriends.length) || friendsInShared.length) ? (
           <div className="profile-section">
             <div className="profile-section-title">Mutual friends</div>
             <div className="profile-mutual-friends">
-              {friendsInShared.map((f) => (
+              {(mutualFriends && mutualFriends.length ? mutualFriends : friendsInShared).map((f) => (
                 <span key={f.id || f.user?.id} className="profile-mutual-friend">
                   <Avatar user={f.user || f} size={20} />
                   <span>{(f.user || f).displayName || (f.user || f).username}</span>

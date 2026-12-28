@@ -17,7 +17,7 @@ import {
   blockUser,
   declineFriendRequest,
   removeFriend,
-  sendFriendRequest,
+  sendFriendRequestWithNote,
   unblockUser,
 } from '../api.js';
 
@@ -114,6 +114,11 @@ function RequestRow({ request, direction, onAccept, onDecline }) {
         <div className="friend-row-handle">
           @{user.username} · {direction === 'incoming' ? 'wants to be friends' : 'request sent'}
         </div>
+        {request.note ? (
+          <div className="friend-request-note" data-testid="friend-request-note">
+            “{request.note}”
+          </div>
+        ) : null}
       </div>
       <div className="friend-row-actions">
         {direction === 'incoming' ? (
@@ -179,6 +184,7 @@ export default function FriendsView({
   const [tab, setTab] = useState(initialTab);
   const [query, setQuery] = useState('');
   const [addName, setAddName] = useState('');
+  const [addNote, setAddNote] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [addMessage, setAddMessage] = useState(null);
 
@@ -230,8 +236,9 @@ export default function FriendsView({
     setAddBusy(true);
     setAddMessage(null);
     try {
-      const res = await sendFriendRequest(username);
+      const res = await sendFriendRequestWithNote(username, addNote.trim() || undefined);
       setAddName('');
+      setAddNote('');
       if (res && res.status === 'accepted') {
         setAddMessage({ kind: 'success', text: `You're now friends with ${res.to?.displayName || res.to?.username || username}.` });
       } else {
@@ -338,6 +345,17 @@ export default function FriendsView({
               onChange={(e) => setAddName(e.target.value)}
               placeholder="Enter a username"
               maxLength={32}
+              autoComplete="off"
+            />
+          </div>
+          <div className="friends-add-field friends-add-note-field">
+            <label htmlFor="add-friend-note">NOTE (OPTIONAL)</label>
+            <input
+              id="add-friend-note"
+              value={addNote}
+              onChange={(e) => setAddNote(e.target.value)}
+              placeholder="Say who you are (optional)"
+              maxLength={140}
               autoComplete="off"
             />
           </div>

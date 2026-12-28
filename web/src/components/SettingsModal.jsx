@@ -79,6 +79,7 @@ function AccountSection({
   const [displayName, setDisplayName] = useState(user.displayName || '');
   const [pronouns, setPronouns] = useState(user.pronouns || '');
   const [bio, setBio] = useState(user.bio || '');
+  const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
   const [statusText, setStatusText] = useState(user.customStatus?.text || '');
   const [statusEmoji, setStatusEmoji] = useState(user.customStatus?.emoji || '');
   const [statusExpiry, setStatusExpiry] = useState(0);
@@ -92,6 +93,7 @@ function AccountSection({
     setDisplayName(user.displayName || '');
     setPronouns(user.pronouns || '');
     setBio(user.bio || '');
+    setProfileVisibility(user.profileVisibility || 'everyone');
     setStatusText(user.customStatus?.text || '');
     setStatusEmoji(user.customStatus?.emoji || '');
     setStatusExpiry(0);
@@ -143,6 +145,7 @@ function AccountSection({
         displayName: displayName.trim(),
         pronouns: pronouns.trim(),
         bio,
+        profileVisibility,
         accentColor: accent,
         customStatus: custom,
       });
@@ -287,9 +290,23 @@ function AccountSection({
           rows={3}
           value={bio}
           onChange={(e) => setBio(e.target.value)}
-          maxLength={190}
+          maxLength={300}
           placeholder="Tell people a little about yourself"
         />
+        <div className="settings-row-hint">{bio.length}/300</div>
+      </div>
+      <div className="field">
+        <label htmlFor="settings-profile-visibility">PROFILE VISIBILITY</label>
+        <select
+          id="settings-profile-visibility"
+          value={profileVisibility}
+          onChange={(e) => setProfileVisibility(e.target.value)}
+        >
+          <option value="everyone">Everyone</option>
+          <option value="small_servers">People who share a server with me</option>
+          <option value="friends">Friends only</option>
+        </select>
+        <div className="settings-row-hint">Controls who can see your bio and connections.</div>
       </div>
       <div className="settings-subhead">Custom status</div>
       <div className="settings-grid-2">

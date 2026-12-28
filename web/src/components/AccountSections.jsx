@@ -669,6 +669,7 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
 
 export function PrivacySection({ user, toast, onRefreshDms }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
+  const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
   const [blocks, setBlocks] = useState([]);
   const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
   const [busy, setBusy] = useState(false);
@@ -691,6 +692,16 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     try {
       await updateProfile({ allowDms: value });
       toast?.('Direct message privacy updated', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not update that setting');
+    }
+  }
+
+  async function saveProfileVisibility(value) {
+    setProfileVisibility(value);
+    try {
+      await updateProfile({ profileVisibility: value });
+      toast?.('Profile visibility updated', 'success');
     } catch (err) {
       toast?.(err.message || 'Could not update that setting');
     }
@@ -741,6 +752,19 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
           <option value="server_members">Users in my servers</option>
         </select>
         <div className="settings-row-hint">New conversations from people who do not fit this rule arrive as message requests.</div>
+      </div>
+
+      <div className="field">
+        <label htmlFor="privacy-profile-visibility">WHO CAN SEE MY BIO AND CONNECTIONS</label>
+        <select
+          id="privacy-profile-visibility"
+          value={profileVisibility}
+          onChange={(e) => saveProfileVisibility(e.target.value)}
+        >
+          <option value="everyone">Everyone</option>
+          <option value="small_servers">People who share a server with me</option>
+          <option value="friends">Friends only</option>
+        </select>
       </div>
 
       <div className="settings-subhead">Message Requests</div>

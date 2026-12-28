@@ -31,8 +31,10 @@ export function uploadFileWithProgress(file, { channelId, onProgress, signal } =
         resolve(data);
       } else {
         const message =
-          (data && (data.error || data.message)) ||
-          (xhr.status ? `Upload failed (${xhr.status})` : "Can't reach Parallax. Check your connection and try again.");
+          xhr.status === 413
+            ? 'That file is over the 20 MB upload limit.'
+            : (data && (data.error || data.message)) ||
+              (xhr.status ? `Upload failed (${xhr.status})` : "Can't reach Parallax. Check your connection and try again.");
         const err = new Error(message);
         err.status = xhr.status;
         reject(err);

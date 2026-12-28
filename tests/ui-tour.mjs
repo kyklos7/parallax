@@ -151,6 +151,47 @@ async function closeOverlay(page, selectors = []) {
     }
   }
 }
+async function failShot(file, description, err) {
+  manifest.push({
+    file,
+    description,
+    status: 'failed',
+    error: String(err?.message || err).slice(0, 220),
+  });
+  console.log(`SHOT FAIL ${file} — ${String(err?.message || err).slice(0, 180)}`);
+}
+async function requireSel(page, selector, timeout = 4000) {
+  try {
+    await page.waitForSelector(selector, { timeout });
+  } catch {
+    throw new Error(`selector not found within ${timeout}ms: ${selector}`);
+  }
+}
+async function clickNav(page, label, selector = '.settings-nav-item', timeout = 4000) {
+  const loc = page.locator(selector, { hasText: label }).first();
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await loc.count().catch(() => 0)) {
+      try {
+        await loc.click({ timeout: 4000 });
+        return;
+      } catch (err) {
+        throw new Error(`could not click ${selector} "${label}": ${String(err?.message || err).slice(0, 120)}`);
+      }
+    }
+    await sleep(100);
+  }
+  throw new Error(`no ${selector} labelled "${label}" within ${timeout}ms`);
+}
+async function gotoServerView(page, world, guild, channel) {
+  await page.goto(`${world.web}/channels/${guild.id}/${channel}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await page.waitForSelector('.chat-header-name', { timeout: 20000 });
+  await page.waitForSelector('.sidebar-header', { timeout: 10000 });
+  await settle(page, 300);
+}
 
 async function main() {
   const endpoints = await resolveEndpoints();
@@ -715,6 +756,276 @@ async function main() {
       });
       console.log(`SHOT FAIL 24-emoji-picker-fresh.png — ${String(err?.message || err).slice(0, 180)}`);
       await closeOverlay(page, ['button[aria-label="Emoji"]']);
+    }
+
+    // ---------------------------------------------------------------------
+    // Extended Discord-parity audit coverage (shots 25+).
+    // Each shot is isolated in try/catch and records a manifest 'failed' entry.
+    // ---------------------------------------------------------------------
+    await gotoServerView(page, world, guild, general);
+
+    // 25-33 server settings tabs.
+    const srvTabs = [
+      ['Server Profile', '25-gs-server-profile.png', 'Server settings — Server Profile'],
+      ['Roles', '26-gs-roles.png', 'Server settings — Roles'],
+      ['Emoji', '27-gs-emoji.png', 'Server settings — Emoji'],
+      ['Members', '28-gs-members.png', 'Server settings — Members'],
+      ['Invites', '29-gs-invites.png', 'Server settings — Invites'],
+      ['Safety Setup', '30-gs-safety.png', 'Server settings — Safety Setup'],
+      ['Server Tags', '31-gs-servertag.png', 'Server settings — Server Tags'],
+      ['Boosts', '32-gs-boosts.png', 'Server settings — Boosts'],
+      ['Integrations', '33-gs-integrations.png', 'Server settings — Integrations', true],
+    ];
+    let srvSettingsOpen = false;
+    try {
+      await page.click('button[aria-label="Server menu"]', { timeout: 4000 });
+      await page.locator('.guild-menu-item', { hasText: 'Server Settings' }).first().click({ timeout: 4000 });
+      await requireSel(page, '.settings-card[role="dialog"][aria-label="Server settings"]', 4000);
+      srvSettingsOpen = true;
+    } catch (err) {
+      for (const [, file, desc] of srvTabs) await failShot(file, desc, err);
+      await closeOverlay(page, []);
+    }
+    if (srvSettingsOpen) {
+      for (const [label, file, desc, optional] of srvTabs) {
+        try {
+          await clickNav(page, label);
+          await settle(page, 400);
+          await shot(page, file, desc);
+        } catch (err) {
+          if (optional && /no \.settings-nav-item/.test(String(err?.message || err))) {
+            console.log(`SKIP ${file} — optional tab "${label}" not present`);
+          } else {
+            await failShot(file, desc, err);
+          }
+        }
+      }
+      await page.click('button[aria-label="Close server settings"]', { timeout: 4000 }).catch(() => {});
+      await page
+        .waitForSelector('.settings-card[role="dialog"][aria-label="Server settings"]', {
+          state: 'detached',
+          timeout: 4000,
+        })
+        .catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(200);
+    }
+
+    // 34-39 user settings subpages.
+    const userTabs = [
+      ['Accessibility', '34-us-accessibility.png', 'User settings — Accessibility'],
+      ['Keybinds', '35-us-keybinds.png', 'User settings — Keybinds'],
+      ['Language', '36-us-language.png', 'User settings — Language', true],
+      ['Advanced', '37-us-advanced.png', 'User settings — Advanced'],
+      ['Devices', '38-us-devices.png', 'User settings — Devices', true],
+      ['Profiles', '39-us-profiles.png', 'User settings — Profiles'],
+    ];
+    let userSettingsOpen = false;
+    try {
+      await page.click('button[aria-label="User settings"]', { timeout: 4000 });
+      await requireSel(page, '.settings-card[role="dialog"]', 4000);
+      userSettingsOpen = true;
+    } catch (err) {
+      for (const [, file, desc] of userTabs) await failShot(file, desc, err);
+      await closeOverlay(page, ['button[aria-label="Close settings"]']);
+    }
+    if (userSettingsOpen) {
+      for (const [label, file, desc, optional] of userTabs) {
+        try {
+          await clickNav(page, label);
+          await settle(page, 400);
+          await shot(page, file, desc);
+        } catch (err) {
+          if (optional && /no \.settings-nav-item/.test(String(err?.message || err))) {
+            console.log(`SKIP ${file} — optional tab "${label}" not present`);
+          } else {
+            await failShot(file, desc, err);
+          }
+        }
+      }
+      await page.click('button[aria-label="Close settings"]', { timeout: 4000 }).catch(() => {});
+      await page.waitForSelector('.settings-card[role="dialog"]', { state: 'detached', timeout: 4000 }).catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(250);
+    }
+
+    // 40 server header menu.
+    try {
+      await page.click('.sidebar-header', { timeout: 4000 });
+      await requireSel(page, '.guild-menu', 4000);
+      await sleep(250);
+      await shot(page, '40-server-header-menu.png', 'Server name dropdown menu in the channel sidebar header');
+      await page.mouse.click(900, 80).catch(() => {});
+      await sleep(200);
+      await closeOverlay(page, []);
+    } catch (err) {
+      await failShot('40-server-header-menu.png', 'Server name dropdown menu in the channel sidebar header', err);
+      await closeOverlay(page, []);
+    }
+
+    // 41 channel context menu (#general).
+    try {
+      const row = page.locator('.channel-row', { hasText: 'general' }).first();
+      await row.click({ button: 'right', timeout: 4000 });
+      await requireSel(page, '.context-menu', 4000);
+      await sleep(250);
+      await shot(page, '41-channel-context-menu.png', 'Channel context menu on #general');
+      await page.keyboard.press('Escape');
+      await sleep(200);
+      await closeOverlay(page, []);
+    } catch (err) {
+      await failShot('41-channel-context-menu.png', 'Channel context menu on #general', err);
+      await closeOverlay(page, []);
+    }
+
+    // 42 voice channel context menu.
+    try {
+      const row = page.locator('.channel-row', { hasText: 'voice-lounge' }).first();
+      await row.click({ button: 'right', timeout: 4000 });
+      await requireSel(page, '.context-menu', 4000);
+      await sleep(250);
+      await shot(page, '42-voice-channel-context-menu.png', 'Voice channel context menu on voice-lounge');
+      await page.keyboard.press('Escape');
+      await sleep(200);
+      await closeOverlay(page, []);
+    } catch (err) {
+      await failShot('42-voice-channel-context-menu.png', 'Voice channel context menu on voice-lounge', err);
+      await closeOverlay(page, []);
+    }
+
+    // 43 message context menu.
+    try {
+      const row = page.locator('.msg', { hasText: 'Markdown check' }).first();
+      await row.scrollIntoViewIfNeeded().catch(() => {});
+      await row.click({ button: 'right', timeout: 4000 });
+      await requireSel(page, '.context-menu', 4000);
+      await sleep(250);
+      await shot(page, '43-message-context-menu.png', 'Message context menu on a seeded message');
+      await page.keyboard.press('Escape');
+      await sleep(200);
+      await closeOverlay(page, []);
+    } catch (err) {
+      await failShot('43-message-context-menu.png', 'Message context menu on a seeded message', err);
+      await closeOverlay(page, []);
+    }
+
+    // 44 reaction picker (quick reaction bar from the hover toolbar).
+    try {
+      const row = page.locator('.msg', { hasText: 'Markdown check' }).first();
+      await row.scrollIntoViewIfNeeded().catch(() => {});
+      await row.hover({ timeout: 4000 });
+      await sleep(250);
+      await row.locator('.msg-actions button[aria-label="Add Reaction"]').click({ timeout: 4000 });
+      await requireSel(page, '.reaction-quickbar', 4000);
+      await sleep(250);
+      await shot(page, '44-reaction-picker.png', 'Message reaction picker (quick reaction bar) open');
+      await page.mouse.click(900, 80).catch(() => {});
+      await sleep(250);
+      await closeOverlay(page, []);
+    } catch (err) {
+      await failShot('44-reaction-picker.png', 'Message reaction picker (quick reaction bar) open', err);
+      await page.mouse.click(900, 80).catch(() => {});
+      await sleep(200);
+    }
+
+    // 45 inbox.
+    try {
+      await page.click('button[aria-label="Inbox"]', { timeout: 4000 });
+      await requireSel(page, '[role="dialog"][aria-label="Notifications"]', 4000);
+      await sleep(400);
+      await shot(page, '45-inbox.png', 'Inbox / Notifications modal from the top bar');
+      await page.click('button[aria-label="Close notifications"]', { timeout: 4000 }).catch(() => {});
+      await page
+        .waitForSelector('[role="dialog"][aria-label="Notifications"]', { state: 'detached', timeout: 4000 })
+        .catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(200);
+    } catch (err) {
+      await failShot('45-inbox.png', 'Inbox / Notifications modal from the top bar', err);
+      await page.click('button[aria-label="Close notifications"]', { timeout: 2000 }).catch(() => {});
+      await closeOverlay(page, []);
+    }
+
+    // 46 channel notification settings flyout/modal.
+    try {
+      const row = page.locator('.channel-row', { hasText: 'general' }).first();
+      await row.click({ button: 'right', timeout: 4000 });
+      await requireSel(page, '.context-menu', 4000);
+      await page.locator('.context-menu-item', { hasText: 'Notification Settings' }).first().click({ timeout: 4000 });
+      await requireSel(page, '.notif-modal', 4000);
+      await sleep(400);
+      await shot(page, '46-channel-notify-flyout.png', 'Channel notification settings modal');
+      await page.locator('.notif-modal .modal-close').first().click({ timeout: 4000 }).catch(() => {});
+      await page.waitForSelector('.notif-modal', { state: 'detached', timeout: 4000 }).catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(200);
+    } catch (err) {
+      await failShot('46-channel-notify-flyout.png', 'Channel notification settings modal', err);
+      await page.locator('.notif-modal .modal-close').first().click({ timeout: 2000 }).catch(() => {});
+      await closeOverlay(page, []);
+    }
+
+    // 47 voice/user panel device menu (attempt; record failure if absent).
+    try {
+      const btn = page.locator('.user-panel button[aria-label="Mute"]').first();
+      if (!(await btn.count().catch(() => 0))) throw new Error('selector not found: .user-panel button[aria-label="Mute"]');
+      await btn.click({ timeout: 4000 });
+      await requireSel(page, '.device-menu, .voice-device-menu, .audio-device-menu, .context-menu', 4000);
+      await sleep(300);
+      await shot(page, '47-voice-user-panel-menu.png', 'User panel mic/headphones device menu');
+      await page.keyboard.press('Escape');
+      await sleep(200);
+      await closeOverlay(page, []);
+    } catch (err) {
+      await failShot('47-voice-user-panel-menu.png', 'User panel mic/headphones device menu', err);
+      await closeOverlay(page, []);
+    }
+
+    // 48 Edit Profile (user panel menu → Edit Profile; settings modal Profiles tab).
+    try {
+      await page.click('button[aria-label="User menu"]', { timeout: 4000 });
+      await requireSel(page, '.context-menu', 4000);
+      await page.locator('.context-menu-item', { hasText: 'Edit Profile' }).first().click({ timeout: 4000 });
+      await requireSel(page, '.settings-card[role="dialog"]', 4000);
+      await clickNav(page, 'Profiles');
+      await settle(page, 450);
+      await shot(page, '48-edit-profile-modal.png', 'Edit Profile — user settings Profiles tab');
+      await page.click('button[aria-label="Close settings"]', { timeout: 4000 }).catch(() => {});
+      await page.waitForSelector('.settings-card[role="dialog"]', { state: 'detached', timeout: 4000 }).catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(200);
+    } catch (err) {
+      await failShot('48-edit-profile-modal.png', 'Edit Profile — user settings Profiles tab', err);
+      await page.click('button[aria-label="Close settings"]', { timeout: 2000 }).catch(() => {});
+      await closeOverlay(page, []);
+    }
+
+    // 49 Discover page.
+    try {
+      await page.goto(`${world.web}/discover`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await requireSel(page, '[data-testid="discovery-page"]', 8000);
+      await settle(page, 800);
+      await shot(page, '49-discover.png', 'Discover / Explore public servers page');
+    } catch (err) {
+      await failShot('49-discover.png', 'Discover / Explore public servers page', err);
+    }
+
+    // 50 create server modal (rail + → Add a server → Create a server).
+    try {
+      await gotoServerView(page, world, guild, general);
+      await page.click('.rail-add', { timeout: 4000 });
+      await requireSel(page, '.modal[role="dialog"]', 4000);
+      await page.locator('.server-option', { hasText: 'Create a server' }).first().click({ timeout: 4000 });
+      await page.locator('.modal-title', { hasText: 'Create a server' }).first().waitFor({ timeout: 4000 });
+      await settle(page, 400);
+      await shot(page, '50-create-server-modal.png', 'Create a Server modal from the server rail + button');
+      await page.locator('.modal .modal-close').first().click({ timeout: 4000 }).catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(200);
+    } catch (err) {
+      await failShot('50-create-server-modal.png', 'Create a Server modal from the server rail + button', err);
+      await page.locator('.modal .modal-close').first().click({ timeout: 2000 }).catch(() => {});
+      await closeOverlay(page, []);
     }
 
     // Write manifest.

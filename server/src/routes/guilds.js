@@ -80,7 +80,10 @@ router.get('/api/guilds', authRequired, (req, res) => {
 router.post('/api/guilds', authRequired, (req, res) => {
   const body = req.body || {};
   const name = cleanText(body.name, { min: 2, max: 100, field: 'name' });
-  const icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim().slice(0, 512) : null;
+  let icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim() : null;
+  if (icon && !/^\/uploads\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$/i.test(icon)) {
+    throw httpError(400, 'icon must be an uploaded image URL');
+  }
   const id = snowflake();
   const now = Date.now();
   const create = db.transaction(() => {
@@ -163,7 +166,7 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     args.push(cat);
     changes.category = { before: guild.category || null, after: cat };
   }
-  for (const field of ['banner', 'splash']) {
+  for (const field of ['icon', 'banner', 'splash']) {
     if (Object.prototype.hasOwnProperty.call(body, field)) {
       let v = body[field] === null || body[field] === '' ? null : String(body[field]).trim();
       if (v && !/^\/uploads\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$/i.test(v)) {
@@ -788,6 +791,7 @@ router.post('/api/guilds/:id/leave', authRequired, leaveGuild);
 // ---------------------------------------------------------------------------
 
 router.post('/api/discovery/guilds/:id/join', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'discovery-join', 10, 60000)) return;
   const guild = getGuildRow(req.params.id);
   if (!guild || !guild.discovery) throw httpError(404, 'Unknown Guild');
   const banned = db

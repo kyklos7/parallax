@@ -434,6 +434,14 @@ router.post('/api/interactions/components', authRequired, (req, res) => {
     if (!msg) throw httpError(404, 'Unknown Message');
     if (channelId && msg.channel_id !== channelId) throw httpError(400, 'Message is not in this channel');
   }
+  // DMs/non-guild channels have no installation: only the app's own messages may drive components there.
+  if (!guildId) {
+    if (!channelId) throw httpError(400, 'channelId is required');
+    const msg = messageId ? getMessageRow(messageId) : null;
+    if (!msg || msg.author_id !== bot.user_id) {
+      throw httpError(403, 'Application is not installed for this channel');
+    }
+  }
   const values = Array.isArray(body.values) ? body.values.map((v) => String(v).slice(0, 100)).slice(0, 25) : [];
   const componentType = Number.isInteger(Number(body.componentType)) ? Number(body.componentType) : 2;
   const dataPayload = { custom_id: customId, component_type: componentType, values, message_id: messageId };

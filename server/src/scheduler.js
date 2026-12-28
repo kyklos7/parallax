@@ -1,7 +1,7 @@
 import { db, getChannelRow, getMessageRow, isMember, isDmMember } from './db.js';
 import { snowflake } from './util.js';
 import { messagePublic } from './serialize.js';
-import { broadcastMessageEvent, sendToUser } from './hub.js';
+import { broadcastMessageEvent, sendToUser, sweepTemporaryMembers } from './hub.js';
 import { canChannel, PERMS } from './perms.js';
 import { processMentions } from './notify.js';
 import { runAutomod } from './automod.js';
@@ -311,6 +311,11 @@ export function runSchedulerTick() {
     events = processEventNotifications();
   } catch (err) {
     console.error('[parallax] event notification failed:', err.message);
+  }
+  try {
+    sweepTemporaryMembers();
+  } catch (err) {
+    console.error('[parallax] temp member sweep failed:', err.message);
   }
   return { scheduled, reminders, events };
 }

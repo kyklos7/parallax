@@ -208,13 +208,30 @@ export function parseHtmlMeta(html, baseUrl) {
 
 function resolveUrl(href, baseUrl) {
   try {
-    const u = new URL(href, baseUrl);
+    const raw = String(href || '').trim();
+    if (/^data:/i.test(raw)) return null;
+    const u = new URL(raw, baseUrl);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     if (!isSafeHostname(u.hostname)) return null;
+    if (!parseTargetUrl(u.toString())) return null;
     return u.toString().slice(0, 512);
   } catch {
     return null;
   }
+}
+
+/** Validate an extracted media/favicon URL: http(s), safe hostname, and DNS addresses all public. */
+export async function sanitizeMediaUrl(raw) {
+  if (typeof raw !== 'string' || !raw) return null;
+  if (/^data:/i.test(raw)) return null;
+  const parsed = parseTargetUrl(raw);
+  if (!parsed) return null;
+  try {
+    await validateHostAddresses(parsed.hostname);
+  } catch {
+    return null;
+  }
+  return parsed.toString().slice(0, 512);
 }
 
 function fetchOnce(urlObj, timeoutMs) {
@@ -306,6 +323,8 @@ async function unfurl(requestedUrl) {
       }
       if (!res.html) return empty;
       const meta = parseHtmlMeta(res.html, current.toString());
+      meta.image = await sanitizeMediaUrl(meta.image);
+      meta.favicon = await sanitizeMediaUrl(meta.favicon);
       return { url: requestedUrl, ...meta };
     } catch {
       return empty;

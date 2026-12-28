@@ -424,6 +424,23 @@ export function kickSessions(userId, { sessionIds = null, exceptSessionId = null
   }
 }
 
+function removeTemporaryMembership(guildId, userId) {
+  db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guildId, userId);
+  writeAudit(guildId, userId, 'MEMBER_LEAVE', userId, 'member', { temporary: true });
+  broadcastGuild(guildId, { type: 'GUILD_MEMBER_REMOVE', data: { guildId, userId } });
+  sendToUser(userId, { type: 'GUILD_DELETE', data: { guildId } });
+  const sc = resolveSystemChannel(guildId);
+  if (sc) {
+    const sm = insertSystemMessage({
+      channel: sc,
+      actorId: userId,
+      kind: 'member_leave',
+      payload: { userId, username: usernameOf(userId), kicked: false, temporary: true },
+    });
+    if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+  }
+}
+
 /** Temporary-invite members with only @everyone are removed when they go offline. */
 function cleanupTemporaryMembers(userId) {
   const rows = db.prepare('SELECT guild_id FROM guild_members WHERE user_id = ? AND temporary = 1').all(userId);
@@ -432,21 +449,26 @@ function cleanupTemporaryMembers(userId) {
       .prepare('SELECT 1 AS ok FROM member_roles WHERE guild_id = ? AND user_id = ? LIMIT 1')
       .get(r.guild_id, userId);
     if (hasRole) continue;
-    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(r.guild_id, userId);
-    writeAudit(r.guild_id, userId, 'MEMBER_LEAVE', userId, 'member', { temporary: true });
-    broadcastGuild(r.guild_id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: r.guild_id, userId } });
-    sendToUser(userId, { type: 'GUILD_DELETE', data: { guildId: r.guild_id } });
-    const sc = resolveSystemChannel(r.guild_id);
-    if (sc) {
-      const sm = insertSystemMessage({
-        channel: sc,
-        actorId: userId,
-        kind: 'member_leave',
-        payload: { userId, username: usernameOf(userId), kicked: false, temporary: true },
-      });
-      if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
-    }
+    removeTemporaryMembership(r.guild_id, userId);
   }
+}
+
+/** Periodic sweep: temp members with no roles, no live WS, joined > maxAgeMs ago are removed. */
+export function sweepTemporaryMembers(maxAgeMs = 10 * 60 * 1000) {
+  const cutoff = Date.now() - maxAgeMs;
+  const rows = db.prepare('SELECT guild_id, user_id FROM guild_members WHERE temporary = 1 AND joined_at <= ?').all(cutoff);
+  let removed = 0;
+  for (const r of rows) {
+    const online = [...clients].some((c) => c.userId === r.user_id && c.ws.readyState === WebSocket.OPEN);
+    if (online) continue;
+    const hasRole = db
+      .prepare('SELECT 1 AS ok FROM member_roles WHERE guild_id = ? AND user_id = ? LIMIT 1')
+      .get(r.guild_id, r.user_id);
+    if (hasRole) continue;
+    removeTemporaryMembership(r.guild_id, r.user_id);
+    removed++;
+  }
+  return removed;
 }
 
 export function initHub(server) {

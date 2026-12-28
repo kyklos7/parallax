@@ -151,6 +151,9 @@ export function respondInteraction(interactionRow, body = {}) {
     const messageId = rawData.message_id || rawData.messageId;
     const msg = messageId ? db.prepare('SELECT * FROM messages WHERE id = ?').get(String(messageId)) : null;
     if (!msg || msg.channel_id !== interactionRow.channel_id) throw httpError(404, 'Unknown Message');
+    // UPDATE_MESSAGE may only rewrite the responding application's own bot message.
+    const owner = botUserFor(interactionRow);
+    if (msg.author_id !== owner.user.id) throw httpError(403, "Cannot edit another user's message");
     const sets = [];
     const args = [];
     const respData = { type: 7, data: { messageId: msg.id } };

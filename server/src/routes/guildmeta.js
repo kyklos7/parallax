@@ -234,10 +234,21 @@ function safeTags(raw) {
   }
 }
 
+function anonCanView(guildId, channel) {
+  const everyone = db.prepare('SELECT permissions FROM roles WHERE id = ? AND guild_id = ?').get(guildId, guildId);
+  let perms = BigInt(everyone ? everyone.permissions || '0' : '0');
+  const ow = db
+    .prepare("SELECT allow, deny FROM channel_overwrites WHERE channel_id = ? AND type = 'role' AND target_id = ?")
+    .get(channel.id, guildId);
+  if (ow) perms = (perms & ~BigInt(ow.deny || '0')) | BigInt(ow.allow || '0');
+  return (perms & (1n << 10n)) !== 0n; // VIEW_CHANNEL
+}
+
 function previewChannels(guildId) {
   return db
     .prepare('SELECT * FROM channels WHERE guild_id = ? AND type IN (0, 2, 5, 13, 15, 16) ORDER BY position ASC')
     .all(guildId)
+    .filter((c) => anonCanView(guildId, c))
     .map((c) => ({ id: c.id, name: c.name, type: c.type, position: c.position }));
 }
 

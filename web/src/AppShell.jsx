@@ -447,7 +447,10 @@ function GuildMenuList({ items, onClose, depth = 0 }) {
               <span className="guild-menu-icon guild-menu-icon-spacer" aria-hidden="true" />
             )}
             <span className="guild-menu-label">
-              <span className="guild-menu-text">{item.label}</span>
+              <span className="guild-menu-text">
+                {item.label}
+                {item.external ? <span className="guild-menu-ext" aria-hidden="true"> ↗</span> : null}
+              </span>
               {item.hint ? <span className="guild-menu-subtext">{item.hint}</span> : null}
             </span>
             {item.checked && !item.checkbox ? (
@@ -657,7 +660,7 @@ function ChannelSidebar({
             {
               label: 'App Directory',
               icon: <SearchIcon size={15} />,
-              hint: '↗',
+              external: true,
               onClick: () => (onOpenSettingsSection || onOpenSettings)('appdirectory'),
             },
           ],

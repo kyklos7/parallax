@@ -85,6 +85,29 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
 
   const renderSubItem = (item, key) => {
     if (item.divider) return <div className="context-menu-divider" key={key} />;
+    if (item.kind === 'radio') {
+      return (
+        <button
+          key={key}
+          type="button"
+          role="menuitemradio"
+          aria-checked={!!item.checked}
+          className={`context-menu-item context-menu-radio-item ${item.checked ? 'is-checked' : ''}`}
+          disabled={item.disabled}
+          onClick={() => {
+            if (item.disabled) return;
+            item.onClick?.();
+            if (!item.keepOpen) onClose?.();
+          }}
+        >
+          <span className="context-menu-label">
+            <span className="context-menu-radio-label">{item.label}</span>
+            {item.subtext ? <span className="context-menu-radio-sub">{item.subtext}</span> : null}
+          </span>
+          <span className={`context-menu-radio-dot ${item.checked ? 'on' : ''}`} aria-hidden="true" />
+        </button>
+      );
+    }
     if (item.kind === 'quickreact') {
       return (
         <div className="context-menu-quickreact" key={key} role="group" aria-label="Quick reactions">
@@ -180,10 +203,11 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
               onMouseLeave={() => setOpenSub((v) => (v === i ? null : v))}
             >
               <button
+                type="button"
                 role="menuitem"
                 aria-haspopup="menu"
                 aria-expanded={open}
-                className="context-menu-item"
+                className={`context-menu-item ${item.hint && !item.checked ? 'has-subtext' : ''}`}
                 disabled={item.disabled || !item.children.length}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -191,7 +215,10 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
                 }}
               >
                 {item.icon ? <span className="context-menu-icon">{item.icon}</span> : null}
-                <span className="context-menu-label">{item.label}</span>
+                <span className="context-menu-label">
+                  <span>{item.label}</span>
+                  {item.hint ? <span className="context-menu-subtext">{item.hint}</span> : null}
+                </span>
                 <span className="context-menu-hint">›</span>
               </button>
               {open && item.children.length ? (
@@ -204,18 +231,29 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
         }
         return (
           <button
+            type="button"
             key={item.label || i}
-            role="menuitem"
-            className={`context-menu-item ${item.danger ? 'danger' : ''}`}
+            role={item.checkbox ? 'menuitemcheckbox' : 'menuitem'}
+            aria-checked={item.checkbox ? !!item.checked : undefined}
+            className={`context-menu-item ${item.danger ? 'danger' : ''} ${item.checkbox ? 'context-menu-check-item' : ''}`}
             disabled={item.disabled}
             onClick={() => {
               if (item.disabled) return;
+              if (item.keepOpen) {
+                item.onClick?.();
+                return;
+              }
               onClose?.();
               item.onClick?.();
             }}
           >
             {item.icon ? <span className="context-menu-icon">{item.icon}</span> : null}
             <span className="context-menu-label">{item.label}</span>
+            {item.checkbox ? (
+              <span className={`context-menu-checkbox ${item.checked ? 'on' : ''}`} aria-hidden="true">
+                {item.checked ? '✓' : ''}
+              </span>
+            ) : null}
             {item.hint ? <span className="context-menu-hint">{item.hint}</span> : null}
           </button>
         );

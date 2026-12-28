@@ -4753,6 +4753,13 @@ const CREATE_CHANNEL_TYPES = [
   { type: 15, label: 'Forum', hint: 'Create a space for organized discussions' },
 ];
 const VIEW_CHANNEL_BIT = 1n << 10n;
+const CHANNEL_MUTE_OPTIONS = [
+  { label: 'For 15 Minutes', seconds: 900 },
+  { label: 'For 1 Hour', seconds: 3600 },
+  { label: 'For 3 Hours', seconds: 10800 },
+  { label: 'For 8 Hours', seconds: 28800 },
+  { label: 'For 24 Hours', seconds: 86400 },
+];
 
 function LockGlyph({ size = 16 }) {
   return (
@@ -5453,6 +5460,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   });
   const [mutedChannelIds, setMutedChannelIds] = useState([]);
+  const [channelNotif, setChannelNotif] = useState({});
   const [bulkLeaveOpen, setBulkLeaveOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
@@ -5486,7 +5494,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     fetchNotificationSettings()
       .then((res) => {
         if (cancelled || !res) return;
-        setMutedChannelIds((res.channels || []).filter((x) => x.level === 'none').map((x) => String(x.id)));
+        const list = res.channels || [];
+        setMutedChannelIds(list.filter((x) => x.level === 'none').map((x) => String(x.id)));
+        const map = {};
+        for (const s of list) map[String(s.channelId ?? s.id)] = { level: s.level || 'all', mutedUntil: s.mutedUntil || null };
+        setChannelNotif(map);
       })
       .catch(() => {});
     return () => {
@@ -7045,6 +7057,71 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }
 
   function openChannelContextMenu(c, e) {
+    const channelNotifLevel = (id) => (channelNotif[String(id)] && channelNotif[String(id)].level) || 'all';
+    const NOTIF_LEVEL_LABEL = { all: 'All Messages', mentions: 'Only @mentions', none: 'Nothing' };
+    const setChannelLevel = async (id, level) => {
+      setChannelNotif((prev) => ({ ...prev, [String(id)]: { ...(prev[String(id)] || {}), level } }));
+      setMutedChannelIds((prev) => (level === 'none' ? [...new Set([...prev, String(id)])] : prev.filter((x) => x !== String(id))));
+      try {
+        await patchNotificationSettings({ scope: 'channel', id, level });
+        showToast(level === 'none' ? `Muted #${c.name}` : `Notifications set to ${NOTIF_LEVEL_LABEL[level] || level}`, 'success');
+      } catch (err) {
+        showToast(err.message || 'Could not update notification settings');
+      }
+      setNotifNonce((n) => n + 1);
+    };
+    const channelNotifChildren = (ch) => {
+      const current = channelNotifLevel(ch.id);
+      return [
+        {
+          kind: 'radio',
+          label: 'Use Category Default',
+          subtext: NOTIF_LEVEL_LABEL[current] || 'All Messages',
+          checked: false,
+          onClick: async () => {
+            setChannelNotif((prev) => {
+              const next = { ...prev };
+              delete next[String(ch.id)];
+              return next;
+            });
+            setMutedChannelIds((prev) => prev.filter((x) => x !== String(ch.id)));
+            try {
+              await patchNotificationSettings({ scope: 'channel', id: ch.id, level: 'all', mutedUntil: null });
+              showToast(`#${ch.name} now uses the category default`, 'success');
+            } catch (err) {
+              showToast(err.message || 'Could not reset notification settings');
+            }
+            setNotifNonce((n) => n + 1);
+          },
+          keepOpen: false,
+        },
+        { kind: 'radio', label: 'All Messages', checked: current === 'all', onClick: () => setChannelLevel(ch.id, 'all'), keepOpen: false },
+        { kind: 'radio', label: 'Only @mentions', checked: current === 'mentions', onClick: () => setChannelLevel(ch.id, 'mentions'), keepOpen: false },
+        { kind: 'radio', label: 'Nothing', checked: current === 'none', onClick: () => setChannelLevel(ch.id, 'none'), keepOpen: false },
+      ];
+    };
+    const channelMuteChildren = (ch) => [
+      ...CHANNEL_MUTE_OPTIONS.map((o) => ({
+        label: o.label,
+        onClick: async () => {
+          try {
+            await patchNotificationSettings({ scope: 'channel', id: ch.id, mutedUntil: Date.now() + o.seconds * 1000 });
+            setChannelNotif((prev) => ({
+              ...prev,
+              [String(ch.id)]: { ...(prev[String(ch.id)] || { level: 'all' }), mutedUntil: Date.now() + o.seconds * 1000 },
+            }));
+            setNotifNonce((n) => n + 1);
+            showToast(`Muted #${ch.name} ${o.label.toLowerCase()}`, 'success');
+          } catch (err) {
+            showToast(err.message || 'Could not mute that channel');
+          }
+        },
+      })),
+      {
+        label: 'Until I turn it back on',
+        onClick: () => setChannelLevel(ch.id, 'none'),
+      },
+    ];
     e.preventDefault();
     e.stopPropagation();
     const cats = (channels || []).filter((x) => x.type === 4);
@@ -7140,38 +7217,52 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       return;
     }
 
-    // Discord's channel context menu, text and voice alike: Mark As Read,
-    // Copy Link, Add to Favourites, Invite to Channel/Voice, Pin, Mute,
-    // Notification Settings, Move to…, Edit, Duplicate, Create Voice Channel,
-    // Delete, Copy Channel ID.
+    // Discord's channel context menu (text, voice and forum):
+    // Mark As Read · Add to Favorites · Invite to Channel/Voice, Invite to
+    // Listen Along · Pin, Copy Link · Mute ▸ · Notification Settings ▸ ·
+    // Move to… ▸ · Edit, Duplicate, Create <type> Channel, Delete ·
+    // Copy Channel ID.
+    const isVoice = c.type === 2;
+    const isFavourite = favouriteChannels.includes(String(c.id));
+    const pinned = pinnedChannels.includes(String(c.id));
+    const chLevel = channelNotifLevel(String(c.id));
     const items = [
+      { label: 'Mark As Read', onClick: () => markChannelRead(c.id) },
+      { divider: true },
       {
-        label: 'Mark As Read',
-        icon: <CheckIcon size={16} />,
-        onClick: () => markChannelRead(c.id),
-      },
-      {
-        label: 'Copy Link',
-        icon: <LinkIcon size={16} />,
-        onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
-      },
-      {
-        label: favouriteChannels.includes(String(c.id)) ? 'Remove from Favourites' : 'Add to Favourites',
+        label: isFavourite ? 'Remove from Favorites' : 'Add to Favorites',
         icon: <StarIcon size={16} />,
         onClick: () => toggleFavouriteChannel(c),
       },
+      { divider: true },
     ];
 
-    if (c.type === 2) {
+    if (isVoice) {
       items.push(
+        { label: 'Invite to Voice', onClick: () => openInvite(c.id) },
+        { label: 'Invite to Listen Along', hint: 'Spotify', onClick: () => openInvite(c.id) }
+      );
+    } else {
+      items.push({ label: 'Invite to Channel', onClick: () => openInvite(c.id) });
+    }
+    items.push(
+      { label: pinned ? 'Unpin Channel' : 'Pin Channel to Top', onClick: () => togglePinnedChannel(c.id) },
+      { label: 'Copy Link', onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`) }
+    );
+    if (isVoice) {
+      items.push(
+        { label: 'Open Chat', onClick: () => navigate(`/channels/${guildId}/${c.id}`) },
         {
-          label: 'Invite to Voice',
-          icon: <LinkIcon size={16} />,
-          onClick: () => openInvite(c.id),
-        },
-        {
+          label: 'Hide Names',
+          checkbox: true,
+          checked: !!hideVoiceNames,
+          keepOpen: true,
+          onClick: () => toggleHideVoiceNames(),
+        }
+      );
+      if (c.status) {
+        items.push({
           label: 'Set Channel Status',
-          icon: <EditIcon size={16} />,
           onClick: async () => {
             const next = window.prompt('Set a status for this voice channel', c.status || '');
             if (next === null) return;
@@ -7183,74 +7274,30 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               showToast(err.message || 'Could not set that channel status');
             }
           },
-        },
-        {
-          label: 'Hide Names',
-          icon: hideVoiceNames ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />,
-          hint: hideVoiceNames ? '✓' : undefined,
-          onClick: () => toggleHideVoiceNames(),
-        }
-      );
+        });
+      }
+      items.push({ divider: true });
     } else {
-      items.push({
-        label: 'Invite to Channel',
-        icon: <LinkIcon size={16} />,
-        onClick: () => openInvite(c.id),
-      });
-    }
-
-    const pinned = pinnedChannels.includes(String(c.id));
-    items.push({
-      label: pinned ? 'Unpin Channel from Top' : 'Pin Channel to Top',
-      icon: <PinIcon size={16} />,
-      onClick: () => togglePinnedChannel(c.id),
-    });
-    if (pinned) {
-      const idx = pinnedChannels.findIndex((x) => String(x) === String(c.id));
-      if (idx > 0) {
-        items.push({ label: 'Move Up in Pinned', onClick: () => movePinned('channel', c.id, -1) });
-      }
-      if (idx >= 0 && idx < pinnedChannels.length - 1) {
-        items.push({ label: 'Move Down in Pinned', onClick: () => movePinned('channel', c.id, 1) });
-      }
+      items.push({ divider: true });
     }
     items.push({
-      label: mutedChannelIds.includes(String(c.id)) ? 'Unmute Channel' : 'Mute Channel',
-      icon: <BellIcon size={16} />,
-      onClick: () => toggleMuteChannel(c),
+      label: 'Mute Channel',
+      hint: chLevel === 'none' ? 'Muted' : null,
+      children: channelMuteChildren(c),
     });
-
-    items.push(
-      { divider: true },
-      {
-        label: 'Notification Settings',
-        icon: <BellIcon size={16} />,
-        onClick: (e) =>
-          setNotifModal({
-            scope: 'channel',
-            target: c,
-            anchor: {
-              x: Math.max(8, e?.clientX || window.innerWidth - 380),
-              y: Math.min(window.innerHeight - 460, e?.clientY || 120),
-            },
-          }),
-      }
-    );
-
+    items.push({
+      label: 'Notification Settings',
+      hint: NOTIF_LEVEL_LABEL[chLevel] || 'All Messages',
+      children: channelNotifChildren(c),
+    });
     if (moveChildren.length) {
-      items.push({ label: 'Move to…', icon: <ChevronIcon size={14} />, children: moveChildren });
+      items.push({ divider: true }, { label: 'Move to...', children: moveChildren });
     }
-
-    if (c.type === 2) {
-      items.push({ label: 'Join Voice', icon: <VolumeIcon size={16} />, onClick: () => handleVoiceChannelClick(c) });
-    }
-
     if (canManageChannels) {
       items.push(
         { divider: true },
         {
           label: 'Edit Channel',
-          icon: <GearIcon size={16} />,
           onClick: () => {
             setChannelSettings({ channel: c, guildId });
             setGuildSettingsOpen(false);
@@ -7258,7 +7305,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         },
         {
           label: 'Duplicate Channel',
-          icon: <CopyIcon size={16} />,
           onClick: async () => {
             try {
               const clone = await createGuildChannel(guildId, {
@@ -7277,17 +7323,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           },
         },
         {
-          label: 'Create Voice Channel',
-          icon: <VolumeIcon size={16} />,
+          label: isVoice ? 'Create Voice Channel' : c.type === 15 ? 'Create Forum Channel' : 'Create Text Channel',
           onClick: () => {
-            setChannelType(2);
+            setChannelType(isVoice ? 2 : 0);
             setChannelParent(c.parentId || null);
             setModal('channel');
           },
         },
         {
-          label: c.type === 2 ? 'Delete Channel' : 'Delete Channel',
-          icon: <TrashIcon size={16} />,
+          label: 'Delete Channel',
           danger: true,
           onClick: async () => {
             if (!window.confirm(`Delete #${c.name}? This cannot be undone.`)) return;
@@ -7306,14 +7350,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
       );
     }
-
+    if (isVoice) {
+      items.push(
+        { divider: true },
+        { label: 'Invite to Listen Along', hint: 'Spotify', onClick: () => openInvite(c.id) }
+      );
+    }
     items.push(
       { divider: true },
-      {
-        label: 'Copy Channel ID',
-        icon: <CopyIcon size={16} />,
-        onClick: () => copyToClipboard(c.id),
-      }
+      { label: 'Copy Channel ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(c.id) }
     );
     setContextMenu({ x: e.clientX, y: e.clientY, items });
   }

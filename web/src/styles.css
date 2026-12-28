@@ -2807,6 +2807,70 @@ a:hover {
   background: var(--border-strong);
 }
 
+/* Context menu radio items (Notification Settings ▸) */
+.context-menu-radio-item {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 8px;
+}
+.context-menu-radio-item:hover:not(:disabled) {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+.context-menu-radio-item .context-menu-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.context-menu-radio-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.context-menu-radio-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.context-menu-radio-dot {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+}
+.context-menu-radio-dot.on {
+  border-color: var(--blurple);
+  background: var(--blurple);
+  box-shadow: inset 0 0 0 3px var(--menu);
+}
+.context-menu-subtext {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--muted);
+}
+.context-menu-item.has-subtext .context-menu-hint {
+  align-self: center;
+}
+.context-menu-checkbox {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  border: 1px solid var(--muted);
+  font-size: 12px;
+  color: #fff;
+}
+.context-menu-checkbox.on {
+  background: var(--blurple);
+  border-color: var(--blurple);
+}
+
 .confirm-modal {
   max-width: 400px;
 }

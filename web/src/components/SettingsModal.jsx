@@ -30,7 +30,7 @@ import AppearanceSection from './AppearanceSettings.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
-import { VoiceDeviceSettings, VideoBackgroundSettings } from '../voice/index.js';
+import VoiceVideoSettings, { VOICE_TABS } from './VoiceVideoSettings.jsx';
 import { mediaUrl } from '../api.js';
 import { nameCosmeticClass } from '../lib/cosmetics.js';
 import {
@@ -505,6 +505,7 @@ export default function SettingsModal({
 }) {
   const onLogoutLegacyToast = onToast;
   const [section, setSection] = useState(initialSection);
+  const [voiceTab, setVoiceTab] = useState('voice');
   const [profileDraft, setProfileDraft] = useState(null);
   const [sectionSearch, setSectionSearch] = useState('');
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -622,27 +623,14 @@ export default function SettingsModal({
     );
   } else if (section === 'voice') {
     content = (
-      <>
-        <div className="settings-section">
-          {voice ? (
-            <div className="voice-settings-host">
-              <VoiceDeviceSettings client={voice} />
-            </div>
-          ) : (
-            <p className="settings-muted">Voice settings are available when you are signed in.</p>
-          )}
-        </div>
-        <div className="settings-subhead">Video Background</div>
-        <div className="settings-section">
-          {voice ? (
-            <div className="voice-settings-host">
-              <VideoBackgroundSettings client={voice} />
-            </div>
-          ) : (
-            <p className="settings-muted">Video background settings are available when you are signed in.</p>
-          )}
-        </div>
-      </>
+      <VoiceVideoSettings
+        client={voice}
+        tab={voiceTab}
+        onTab={setVoiceTab}
+        guilds={guilds}
+        onOpenNotifications={() => setSection('notifications')}
+        toast={onLogoutLegacyToast}
+      />
     );
   } else if (section === 'keybinds') {
     content = (
@@ -927,14 +915,31 @@ export default function SettingsModal({
                 <div key={groupName} className="settings-nav-section">
                   <div className="settings-nav-group">{groupName}</div>
                   {items.map((s) => (
+                    <React.Fragment key={s.id}>
                     <button
-                      key={s.id}
                       className={`settings-nav-item ${section === s.id ? 'active' : ''}`}
                       onClick={() => setSection(s.id)}
                     >
                       <span className="settings-nav-icon">{s.icon}</span>
                       <span>{s.label}</span>
                     </button>
+                    {s.id === 'voice' && section === 'voice' ? (
+                      <div className="settings-subnav" role="tablist" aria-label="Voice & Video sections">
+                        {VOICE_TABS.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={voiceTab === t.id}
+                            className={`settings-subnav-item ${voiceTab === t.id ? 'active' : ''}`}
+                            onClick={() => setVoiceTab(t.id)}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    </React.Fragment>
                   ))}
                 </div>
               );

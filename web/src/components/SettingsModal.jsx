@@ -32,6 +32,7 @@ import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
 import { VoiceDeviceSettings, VideoBackgroundSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
+import { nameCosmeticClass } from '../lib/cosmetics.js';
 import {
   AppsSection,
   ConnectionsSection,
@@ -105,6 +106,60 @@ function ToggleRow({ label, hint, checked, onChange, disabled = false }) {
   );
 }
 
+function ProfilePreviewCard({ user, draft }) {
+  const d = draft || {};
+  const displayName = d.displayName ?? user.displayName ?? user.username ?? 'Your Name';
+  const pronouns = d.pronouns ?? user.pronouns ?? '';
+  const bio = d.bio ?? user.bio ?? '';
+  const accent = d.accent || user.accentColor || '#5865F2';
+  const statusText = d.statusText ?? user.customStatus?.text ?? '';
+  const statusEmoji = d.statusEmoji ?? user.customStatus?.emoji ?? '';
+  return (
+    <aside className="edit-profile-preview-card" data-testid="edit-profile-preview-card" aria-label="Profile preview">
+      <div
+        className="epp-banner"
+        style={
+          user.banner
+            ? { backgroundImage: `url(${mediaUrl(user.banner)})` }
+            : { background: `linear-gradient(135deg, ${accent}, #5865f2)` }
+        }
+      />
+      <div className="epp-body">
+        <div className="epp-avatar-row">
+          <Avatar user={{ ...user, displayName }} size={80} status="online" />
+        </div>
+        <div className={`epp-name ${nameCosmeticClass(user)}`}>{displayName}</div>
+        <div className="epp-username">
+          @{user.username}
+          {pronouns ? <span className="epp-pronouns"> · {pronouns}</span> : null}
+        </div>
+        {statusText || statusEmoji ? (
+          <div className="epp-status">
+            {statusEmoji ? <span>{statusEmoji}</span> : null}
+            {statusText ? <span>{statusText}</span> : null}
+          </div>
+        ) : null}
+        <div className="epp-section">
+          <div className="epp-section-title">About Me</div>
+          <div className="epp-bio">
+            {bio.trim() ? (
+              <Markdown content={bio} ctx={{ usersById: {}, channelsById: {}, rolesById: {}, customEmoji: {} }} />
+            ) : (
+              <span className="settings-muted">Tell people a little about yourself.</span>
+            )}
+          </div>
+        </div>
+        <div className="epp-section">
+          <div className="epp-section-title">Member Since</div>
+          <div className="epp-meta">
+            {user.createdAt ? new Date(user.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—'}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
 function AccountSection({
   user,
   onUpdateProfile,
@@ -113,6 +168,7 @@ function AccountSection({
   onAvatarRemove,
   onBannerUpload,
   onBannerRemove,
+  onDraft,
 }) {
   const [displayName, setDisplayName] = useState(user.displayName || '');
   const [pronouns, setPronouns] = useState(user.pronouns || '');
@@ -138,6 +194,18 @@ function AccountSection({
     setStatusExpiry(0);
     setAccent(user.accentColor || '#5865F2');
   }, [user.id]);
+
+  useEffect(() => {
+    onDraft?.({
+      displayName,
+      pronouns,
+      bio,
+      profileVisibility,
+      statusText,
+      statusEmoji,
+      accent,
+    });
+  }, [displayName, pronouns, bio, profileVisibility, statusText, statusEmoji, accent]);
 
   async function runUpload(fn, file) {
     if (!file || uploadBusy) return;
@@ -433,9 +501,11 @@ export default function SettingsModal({
   onRefreshUser,
   guilds,
   onToast,
+  initialSection = 'account',
 }) {
   const onLogoutLegacyToast = onToast;
-  const [section, setSection] = useState('account');
+  const [section, setSection] = useState(initialSection);
+  const [profileDraft, setProfileDraft] = useState(null);
   const [sectionSearch, setSectionSearch] = useState('');
   const [reducedMotion, setReducedMotion] = useState(false);
   const [appearanceDraft, setAppearanceDraft] = useState(() => loadAppearancePrefs());
@@ -594,17 +664,130 @@ export default function SettingsModal({
       </div>
     );
   } else if (section === 'accessibility') {
+    const applyNow = (patch) => {
+      const next = { ...appearanceDraft, ...patch };
+      updateAppearance(next);
+      saveAppearancePrefs(next);
+      savedAppearanceRef.current = next;
+    };
+    const densityOptions = [
+      { id: 'compact', label: 'Compact' },
+      { id: 'default', label: 'Default' },
+      { id: 'spacious', label: 'Spacious' },
+    ];
+    const chatSize = Number(appearanceDraft.chatFontSize) || 16;
     content = (
       <div className="settings-section">
+        <div className="a11y-preview" aria-hidden="true" data-testid="a11y-preview">
+          <div className="a11y-preview-row">
+            <span className="a11y-preview-avatar" />
+            <div className="a11y-preview-body">
+              <div className="a11y-preview-name">
+                Your Name <span className="a11y-preview-time">Today at 12:42 AM</span>
+              </div>
+              <div className="a11y-preview-msg">
+                What happened to all the beans? <span className="a11y-preview-reactions">🎉 3 ❤️ 1</span>
+              </div>
+            </div>
+          </div>
+          <div className="a11y-preview-row">
+            <span className="a11y-preview-avatar" />
+            <div className="a11y-preview-body">
+              <div className="a11y-preview-name">
+                Your Name <span className="a11y-preview-time">Today at 12:42 AM</span>
+              </div>
+              <div className="a11y-preview-msg">
+                here&apos;s a link <a href="#" onClick={(e) => e.preventDefault()}>https://parallax.kyklos.dev/accessibility</a>
+                <span className="a11y-preview-button">Example Button</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="settings-subhead">Text Readability</div>
+        <div className="field">
+          <label htmlFor="a11y-chat-size">
+            TEXT SIZE IN CHAT — {chatSize}px
+          </label>
+          <input
+            id="a11y-chat-size"
+            type="range"
+            min="12"
+            max="24"
+            step="1"
+            value={chatSize}
+            onChange={(e) => applyNow({ chatFontSize: Number(e.target.value) })}
+          />
+          <div className="a11y-ticks" aria-hidden="true">
+            <span>12px</span>
+            <span>14px</span>
+            <span>16px</span>
+            <span>20px</span>
+            <span>24px</span>
+          </div>
+          <div className="settings-row-hint">Adjust the size of the chat font.</div>
+        </div>
+        <ToggleRow
+          label="Always underline links"
+          hint="Make links stand out more."
+          checked={!!appearanceDraft.underlineLinks}
+          onChange={(v) => applyNow({ underlineLinks: v })}
+        />
+        <ToggleRow
+          label="Display Name Styles"
+          hint="Enable display name styles — including font, effect, and color — across Parallax."
+          checked={appearanceDraft.displayNameStyles !== false}
+          onChange={(v) => applyNow({ displayNameStyles: v })}
+        />
+
+        <div className="settings-subhead">Visual Density</div>
+        <div className="field">
+          <label>UI DENSITY</label>
+          <div className="a11y-density" role="radiogroup" aria-label="UI Density">
+            {densityOptions.map((d) => (
+              <label key={d.id} className="a11y-radio">
+                <input
+                  type="radio"
+                  name="a11y-density"
+                  value={d.id}
+                  checked={(appearanceDraft.density || 'default') === d.id}
+                  onChange={() => applyNow({ density: d.id })}
+                />
+                <span>{d.label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="settings-row-hint">Adjust the space between server, channel, and member lists.</div>
+        </div>
+        <div className="field">
+          <label>CHAT MESSAGE DISPLAY</label>
+          <div className="a11y-density" role="radiogroup" aria-label="Chat Message Display">
+            {[
+              { id: 'cozy', label: 'Cozy' },
+              { id: 'compact', label: 'Compact' },
+            ].map((d) => (
+              <label key={d.id} className="a11y-radio">
+                <input
+                  type="radio"
+                  name="a11y-message-display"
+                  value={d.id}
+                  checked={(messageDisplay || 'cozy') === d.id}
+                  onChange={() => onMessageDisplayChange?.(d.id)}
+                />
+                <span>{d.label}</span>
+              </label>
+            ))}
+          </div>
+          <div className="settings-row-hint">Change the appearance of chat messages.</div>
+        </div>
+
+        <div className="settings-subhead">Contrast &amp; Motion</div>
         <ToggleRow
           label="High contrast mode"
           hint="Stronger borders, brighter text and high-visibility focus rings."
           checked={!!appearanceDraft.highContrast}
           onChange={(v) => {
-            const next = { ...appearanceDraft, highContrast: v };
-            updateAppearance(next);
-            saveAppearancePrefs(next);
-            savedAppearanceRef.current = next;
+            applyNow({ highContrast: v });
             onLogoutLegacyToast?.(v ? 'High contrast enabled' : 'High contrast disabled', 'success');
           }}
         />
@@ -612,12 +795,7 @@ export default function SettingsModal({
           label="Reduce motion"
           hint="Turn off drifting artwork and non-essential animations."
           checked={!!appearanceDraft.reduceMotion}
-          onChange={(v) => {
-            const next = { ...appearanceDraft, reduceMotion: v };
-            updateAppearance(next);
-            saveAppearancePrefs(next);
-            savedAppearanceRef.current = next;
-          }}
+          onChange={(v) => applyNow({ reduceMotion: v })}
         />
         <p className="settings-muted">
           Font and contrast follow the theme you picked in Appearance. Keyboard and screen-reader labels are enabled across the app.
@@ -626,25 +804,35 @@ export default function SettingsModal({
     );
   } else if (section === 'profiles') {
     content = (
-      <>
-        <AccountSection
-          user={user}
-          onUpdateProfile={onUpdateProfile}
-          onCopyId={onCopyId}
-          onAvatarUpload={onAvatarUpload}
-          onAvatarRemove={onAvatarRemove}
-          onBannerUpload={onBannerUpload}
-          onBannerRemove={onBannerRemove}
-        />
-        <ProfilesSection
-          user={user}
-          guilds={guilds || []}
-          toast={onLogoutLegacyToast}
-          onRefreshUser={onRefreshUser}
-        />
-        <div className="settings-subhead">Badges</div>
-        <BadgesSection toast={onLogoutLegacyToast} />
-      </>
+      <div className="edit-profile-modal" data-testid="edit-profile-modal">
+        <div className="edit-profile-columns">
+          <div className="edit-profile-col edit-profile-col-fields" data-testid="edit-profile-fields">
+            <AccountSection
+              user={user}
+              onUpdateProfile={onUpdateProfile}
+              onCopyId={onCopyId}
+              onAvatarUpload={onAvatarUpload}
+              onAvatarRemove={onAvatarRemove}
+              onBannerUpload={onBannerUpload}
+              onBannerRemove={onBannerRemove}
+              onDraft={setProfileDraft}
+            />
+          </div>
+          <div className="edit-profile-col edit-profile-col-preview" data-testid="edit-profile-preview">
+            <ProfilePreviewCard user={user} draft={profileDraft} />
+          </div>
+          <div className="edit-profile-col edit-profile-col-widgets" data-testid="edit-profile-widgets">
+            <ProfilesSection
+              user={user}
+              guilds={guilds || []}
+              toast={onLogoutLegacyToast}
+              onRefreshUser={onRefreshUser}
+            />
+            <div className="settings-subhead">Badges</div>
+            <BadgesSection toast={onLogoutLegacyToast} />
+          </div>
+        </div>
+      </div>
     );
   } else if (section === 'notifications') {
     content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;

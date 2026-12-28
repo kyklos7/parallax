@@ -117,8 +117,12 @@ export const COLOR_KEYS = [
 
 export const DEFAULT_PREFS = {
   syncWithComputer: false,
+  applyToOtherProfiles: false,
   density: 'default',
   fontScale: 100,
+  chatFontSize: 16,
+  underlineLinks: false,
+  displayNameStyles: true,
   saturation: 100,
   contrast: 100,
   font: 'inter',
@@ -215,6 +219,12 @@ export function applyAppearancePrefs(prefs, theme) {
 
   // Density
   root.dataset.density = DENSITIES.some((d) => d.id === p.density) ? p.density : 'default';
+
+  // Chat text size + link underlines + display-name styles
+  const chatSize = Math.max(12, Math.min(24, Number(p.chatFontSize) || 16));
+  root.style.setProperty('--chat-font-size', `${chatSize}px`);
+  root.dataset.underlineLinks = p.underlineLinks ? 'true' : 'false';
+  root.dataset.displayNameStyles = p.displayNameStyles === false ? 'off' : 'on';
 
   // Font scale (page zoom keeps px-based tokens proportional)
   const scale = Math.max(80, Math.min(140, Number(p.fontScale) || 100));

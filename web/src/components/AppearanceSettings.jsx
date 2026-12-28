@@ -102,6 +102,36 @@ export default function AppearanceSection({
         })}
       </div>
 
+      <div className="settings-subhead">Theme Settings</div>
+      <label className="settings-toggle-row">
+        <span className="settings-toggle-copy">
+          <span className="settings-row-label">Sync across my devices</span>
+          <span className="settings-row-hint">Keep your theme settings in sync wherever you sign in.</span>
+        </span>
+        <input
+          type="checkbox"
+          checked={!!draft.syncWithComputer}
+          onChange={(e) => set({ syncWithComputer: e.target.checked })}
+        />
+        <span className="settings-switch">
+          <span />
+        </span>
+      </label>
+      <label className="settings-toggle-row">
+        <span className="settings-toggle-copy">
+          <span className="settings-row-label">Apply theme to other users&apos; profiles</span>
+          <span className="settings-row-hint">Use your theme colours when you view other people&apos;s profiles.</span>
+        </span>
+        <input
+          type="checkbox"
+          checked={!!draft.applyToOtherProfiles}
+          onChange={(e) => set({ applyToOtherProfiles: e.target.checked })}
+        />
+        <span className="settings-switch">
+          <span />
+        </span>
+      </label>
+
       <div className="settings-subhead">Message Display</div>
       <div className="display-grid">
         <button

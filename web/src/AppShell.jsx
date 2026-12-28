@@ -76,6 +76,7 @@ import {
   voiceMemberMenuItems,
   useCallSounds,
 } from './voice/index.js';
+import { ShieldIcon } from './voice/voice-ui.jsx';
 import { Markdown } from './lib/markdown.jsx';
 import { autocompleteEmojis } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
@@ -174,6 +175,8 @@ import {
   leaveGuild,
   mediaUrl,
   patchMember,
+  patchNotificationSettings,
+  fetchNotificationSettings,
   pinMessage,
   patchVoiceState,
   disconnectVoiceUser,
@@ -389,9 +392,34 @@ function ChannelSidebar({
   onThreadContextMenu,
   upcomingEvents = [],
   onOpenEvents,
+  onBoost,
+  onCreateEvent,
+  onCreateCategory,
+  onOpenNotifications,
+  onOpenPrivacy,
+  onEditServerProfile,
+  onCopyServerInfo,
+  hideMutedChannels = false,
+  onToggleHideMuted,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [threads, setThreads] = useState([]);
+  const [mutedIds, setMutedIds] = useState(() => new Set());
+  useEffect(() => {
+    if (!hideMutedChannels) return;
+    let cancelled = false;
+    fetchNotificationSettings()
+      .then((res) => {
+        if (cancelled || !res) return;
+        const ids = new Set((res.channels || []).filter((x) => x.level === 'none').map((x) => String(x.id)));
+        setMutedIds(ids);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [hideMutedChannels]);
+
   const [sidebarW, setSidebarW] = useState(() => {
     const v = Number(storageGet('sidebarWidth'));
     return v >= 180 && v <= 380 ? v : 268;
@@ -541,6 +569,7 @@ function ChannelSidebar({
   function renderChannel(c) {
     const active = c.id === activeChannelId;
     const isVoice = c.type === 2 || c.type === 13;
+    if (hideMutedChannels && !active && mutedIds.has(String(c.id))) return null;
     const dragProps = canManageChannels
       ? {
           draggable: true,
@@ -684,6 +713,17 @@ function ChannelSidebar({
       </button>
       {menuOpen ? (
         <div className="guild-menu" onClick={(e) => e.stopPropagation()}>
+          {onBoost ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onBoost();
+              }}
+            >
+              <GiftIcon size={15} /> Server Boost
+            </button>
+          ) : null}
           <button
             className="guild-menu-item"
             onClick={() => {
@@ -691,7 +731,7 @@ function ChannelSidebar({
               onInvite();
             }}
           >
-            Invite People
+            <LinkIcon size={15} /> Invite People
           </button>
           <button
             className="guild-menu-item"
@@ -700,8 +740,50 @@ function ChannelSidebar({
               onOpenSettings && onOpenSettings();
             }}
           >
-            Server Settings
+            <GearIcon size={15} /> Server Settings
           </button>
+          <button
+            className="guild-menu-item"
+            onClick={() => {
+              setMenuOpen(false);
+              onCreateChannel();
+            }}
+          >
+            <HashIcon size={15} /> Create Channel
+          </button>
+          {onCreateCategory ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onCreateCategory();
+              }}
+            >
+              <GearIcon size={15} /> Create Category
+            </button>
+          ) : null}
+          {onCreateEvent ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onCreateEvent();
+              }}
+            >
+              <GiftIcon size={15} /> Create Event
+            </button>
+          ) : null}
+          {onBrowseChannels ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onBrowseChannels();
+              }}
+            >
+              Browse Channels
+            </button>
+          ) : null}
           {onOpenGuide ? (
             <button
               className="guild-menu-item"
@@ -713,24 +795,65 @@ function ChannelSidebar({
               Server Guide
             </button>
           ) : null}
-          <button
-            className="guild-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onCreateChannel();
-            }}
-          >
-            Create Channel
-          </button>
-          {onBrowseChannels ? (
+          <div className="guild-menu-divider" />
+          {onOpenNotifications ? (
             <button
               className="guild-menu-item"
               onClick={() => {
                 setMenuOpen(false);
-                onBrowseChannels();
+                onOpenNotifications();
               }}
             >
-              Browse Channels
+              <BellIcon size={15} /> Notification Settings
+            </button>
+          ) : null}
+          {onOpenPrivacy ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenPrivacy();
+              }}
+            >
+              <ShieldIcon size={15} /> Privacy Settings
+            </button>
+          ) : null}
+          {onEditServerProfile ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onEditServerProfile();
+              }}
+            >
+              <EditIcon size={15} /> Edit Per-server Profile
+            </button>
+          ) : null}
+          {onToggleHideMuted ? (
+            <button
+              className="guild-menu-item guild-menu-check"
+              role="menuitemcheckbox"
+              aria-checked={!!hideMutedChannels}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleHideMuted();
+              }}
+            >
+              <span className="guild-menu-check-box" aria-hidden="true">
+                {hideMutedChannels ? '✓' : ''}
+              </span>
+              Hide Muted Channels
+            </button>
+          ) : null}
+          {onCopyServerInfo ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onCopyServerInfo();
+              }}
+            >
+              <CopyIcon size={15} /> Copy Server Info
             </button>
           ) : null}
         </div>
@@ -2869,6 +2992,24 @@ function Chat({
     items.push(
       { divider: true },
       {
+        label: 'Speak Message',
+        icon: <VolumeIcon size={16} />,
+        onClick: () => {
+          try {
+            if (typeof window === 'undefined' || !window.speechSynthesis) {
+              onToast && onToast('Speech is not available in this browser');
+              return;
+            }
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(String(m.content || '').replace(/<[^>]+>/g, ' '));
+            utter.rate = 1;
+            window.speechSynthesis.speak(utter);
+          } catch {
+            /* speech synthesis unavailable */
+          }
+        },
+      },
+      {
         label: 'Mark Unread',
         icon: <CheckIcon size={16} />,
         onClick: () => {
@@ -4024,6 +4165,7 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
   const [iconFile, setIconFile] = useState(null);
   const [iconPreview, setIconPreview] = useState('');
   const [template, setTemplate] = useState('friends');
+  const [serverFor, setServerFor] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -4148,6 +4290,45 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
           </div>
           <div className="settings-row-hint">
             Channels and voice rooms are created for you. <a href="/templates">Browse starter templates</a>
+          </div>
+        </div>
+        <div className="field create-server-more" data-testid="create-server-tell-us-more">
+          <label>TELL US MORE ABOUT YOUR SERVER</label>
+          <div className="create-server-more-hint">
+            In order to help you with your setup, is your new server for just a few friends or a larger community?
+          </div>
+          <div className="create-server-more-grid" role="radiogroup" aria-label="Tell us more about your server">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={serverFor === 'community'}
+              className={`server-template-option ${serverFor === 'community' ? 'active' : ''}`}
+              data-testid="create-server-for-community"
+              onClick={() => setServerFor(serverFor === 'community' ? null : 'community')}
+            >
+              <span className="server-template-emoji" aria-hidden="true">🌍</span>
+              <span className="server-template-copy">
+                <strong>For a club or community</strong>
+                <span>Onboarding, roles and discovery tools for larger groups.</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={serverFor === 'friends'}
+              className={`server-template-option ${serverFor === 'friends' ? 'active' : ''}`}
+              data-testid="create-server-for-friends"
+              onClick={() => setServerFor(serverFor === 'friends' ? null : 'friends')}
+            >
+              <span className="server-template-emoji" aria-hidden="true">💗</span>
+              <span className="server-template-copy">
+                <strong>For me and my friends</strong>
+                <span>A cozy spot with a few channels for you and your crew.</span>
+              </span>
+            </button>
+          </div>
+          <div className="settings-row-hint">
+            Not sure? You can <button type="button" className="link-btn" onClick={() => setServerFor(null)}>skip this question for now</button>.
           </div>
         </div>
         {error ? <div className="field-error">{error}</div> : null}
@@ -4612,6 +4793,29 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [channelParent, setChannelParent] = useState(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hideMutedChannels, setHideMutedChannels] = useState(() => {
+    try {
+      return localStorage.getItem('hide_muted_channels') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [settingsSection, setSettingsSection] = useState('account');
+  const openSettings = useCallback((sec = 'account') => {
+    setSettingsSection(sec);
+    setSettingsOpen(true);
+  }, []);
+  const toggleHideMuted = useCallback(() => {
+    setHideMutedChannels((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('hide_muted_channels', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
   const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
   const [rulesGate, setRulesGate] = useState(null);
@@ -6199,7 +6403,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         { label: 'Do Not Disturb', icon: <span className="status-menu-dot status-dnd" />, onClick: () => setPresence('dnd') },
         { label: 'Invisible', icon: <span className="status-menu-dot status-offline" />, onClick: () => setPresence('invisible') },
         { divider: true },
-        { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => setSettingsOpen(true) },
+        { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => openSettings('profiles') },
         { divider: true },
         { label: 'Log Out', icon: <DoorIcon size={16} />, danger: true, onClick: () => onLogout?.() },
       ],
@@ -6255,7 +6459,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         },
       });
       items.push({
-        label: 'Clone Channel',
+        label: 'Duplicate Channel',
         icon: <CopyIcon size={16} />,
         onClick: async () => {
           try {
@@ -6267,10 +6471,38 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             });
             const full = await reloadGuildDetail().catch(() => null);
             if (full) setGuildDetail(full);
-            showToast(`Cloned #${c.name}`, 'success');
+            showToast(`Duplicated #${c.name}`, 'success');
             if (clone && clone.id) navigate(`/channels/${guildId}/${clone.id}`);
           } catch (err) {
-            showToast(err.message || 'Could not clone that channel');
+            showToast(err.message || 'Could not duplicate that channel');
+          }
+        },
+      });
+      items.push({
+        label: 'Create Text Channel',
+        icon: <HashIcon size={16} />,
+        onClick: () => {
+          setChannelType(0);
+          setChannelParent(c.parentId || null);
+          setModal('channel');
+        },
+      });
+      items.push({
+        label: 'Delete Channel',
+        icon: <TrashIcon size={16} />,
+        danger: true,
+        onClick: async () => {
+          if (!window.confirm(`Delete #${c.name}? This cannot be undone.`)) return;
+          try {
+            await removeChannel(c.id);
+            if (String(channelId) === String(c.id)) {
+              const rest = (channels || []).find((x) => x.id !== c.id && x.type !== 4);
+              if (rest) navigate(`/channels/${guildId}/${rest.id}`);
+            }
+            await reloadGuildDetail().catch(() => {});
+            showToast(`Deleted #${c.name}`, 'success');
+          } catch (err) {
+            showToast(err.message || 'Could not delete that channel');
           }
         },
       });
@@ -6316,6 +6548,27 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       items.push({ divider: true });
     }
     if (c.type !== 4 && c.type !== 11 && c.type !== 12) {
+      items.push(
+        {
+          label: 'Mark As Read',
+          icon: <CheckIcon size={16} />,
+          onClick: () => markChannelRead(c.id),
+        },
+        {
+          label: 'Mute Channel',
+          icon: <BellIcon size={16} />,
+          onClick: async () => {
+            try {
+              await patchNotificationSettings({ scope: 'channel', id: c.id, level: 'none' });
+              showToast(`Muted #${c.name}`, 'success');
+              setNotifNonce((n) => n + 1);
+            } catch (err) {
+              showToast(err.message || 'Could not mute that channel');
+            }
+          },
+        }
+      );
+      items.push({ divider: true });
       const pinned = pinnedChannels.includes(String(c.id));
       items.push({
         label: pinned ? 'Unpin Channel' : 'Pin Channel',
@@ -6347,7 +6600,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {
         label: 'Notification Settings',
         icon: <BellIcon size={16} />,
-        onClick: () => setNotifModal({ scope: 'channel', target: c }),
+        onClick: (e) => setNotifModal({ scope: 'channel', target: c, anchor: { x: Math.max(8, (e?.clientX || window.innerWidth - 380)), y: Math.min(window.innerHeight - 460, e?.clientY || 120) } }),
       }
     );
     if (c.type === 2) {
@@ -6363,7 +6616,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       items.push(
         { divider: true },
         {
-          label: 'Invite People',
+          label: 'Invite to Channel',
           icon: <LinkIcon size={16} />,
           onClick: openInvite,
         }
@@ -6418,7 +6671,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         {
           label: 'Notification Settings',
           icon: <BellIcon size={16} />,
-          onClick: () => setNotifModal({ scope: 'guild', target: g }),
+          onClick: (e) => setNotifModal({ scope: 'guild', target: g, anchor: { x: Math.max(8, (e?.clientX || window.innerWidth - 380)), y: Math.min(window.innerHeight - 500, e?.clientY || 120) } }),
         },
         {
           label: 'Create Channel',
@@ -8036,7 +8289,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onDmContextMenu={openDmContextMenu}
                 voice={voice}
                 voiceSnap={voiceSnap}
-                onUserMenu={() => setSettingsOpen(true)}
+                onUserMenu={() => openSettings('account')}
                 onUserStatusMenu={openUserStatusMenu}
                 pinnedDms={pinnedDms}
                 onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
@@ -8076,7 +8329,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onEditChannel={(c) => setChannelSettings({ channel: c, guildId })}
                 upcomingEvents={upcomingEvents.filter((e) => e && e.guildId === guildId).sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0))}
                 onOpenEvents={() => setEventsOpen(true)}
-                onUserMenu={() => setSettingsOpen(true)}
+                onUserMenu={() => openSettings('account')}
                 onUserStatusMenu={openUserStatusMenu}
                 onOpenAdd={() => setModal('add')}
                 readStates={readStates}
@@ -8084,6 +8337,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 pinnedChannels={pinnedChannels}
                 onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
                 onBrowseChannels={() => setBrowseChannelsOpen(true)}
+                onBoost={() => boostGuild(activeGuild)}
+                onCreateEvent={() => setEventsOpen(true)}
+                onCreateCategory={() => {
+                  setChannelType(4);
+                  setChannelParent(null);
+                  setModal('channel');
+                }}
+                onOpenNotifications={() => {
+                  setMenuOpen(false);
+                  setNotifModal({ scope: 'guild', target: activeGuild, anchor: { x: Math.max(8, window.innerWidth - 380), y: 120 } });
+                }}
+                onOpenPrivacy={() => openSettings('privacy')}
+                onEditServerProfile={() => openSettings('profiles')}
+                onCopyServerInfo={() => copyToClipboard(`${activeGuild.name} · ${activeGuild.id}`)}
+                hideMutedChannels={hideMutedChannels}
+                onToggleHideMuted={toggleHideMuted}
                 onOpenThread={(t) => {
                   const parent = (channels || []).find((c) => c.id === t.parentId) || activeChannel;
                   if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
@@ -8134,7 +8403,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           <MobileYouPanel
             user={user}
             onStatus={setPresence}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={() => openSettings('account')}
             onLogout={() => onLogout?.()}
             onLogoutAll={handleLogoutAll}
             onCopyId={copyToClipboard}
@@ -8539,7 +8808,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               <div className="no-guild-user">
                 <Avatar user={user} size={28} status="online" />
                 <span>{user.displayName || user.username}</span>
-                <button className="link-btn" aria-label="User settings" onClick={() => setSettingsOpen(true)}>
+                <button className="link-btn" aria-label="User settings" onClick={() => openSettings('account')}>
                   Settings
                 </button>
                 <button className="link-btn" onClick={() => onLogout?.()}>
@@ -8756,6 +9025,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         <NotificationSettingsModal
           scope={notifModal.scope}
           target={notifModal.target}
+          anchor={notifModal.anchor || null}
           onClose={() => setNotifModal(null)}
           onSaved={() => setNotifNonce((n) => n + 1)}
           onToast={showToast}
@@ -8763,12 +9033,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       ) : null}
       {inboxOpen ? (
         <div
-          className="modal-overlay"
+          className="inbox-drawer-scrim"
           onMouseDown={(e) => e.target === e.currentTarget && setInboxOpen(false)}
         >
-          <div className="modal inbox-modal" role="dialog" aria-modal="true" aria-label="Notifications">
-            <div className="inbox-modal-head">
-              <h2 className="modal-title">Notifications</h2>
+          <aside className="inbox-drawer" role="dialog" aria-modal="true" aria-label="Notifications">
+            <div className="inbox-drawer-head">
+              <h2 className="inbox-drawer-title">Inbox</h2>
               <button
                 type="button"
                 className="icon-btn"
@@ -8792,7 +9062,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               }}
               refreshKey={friendsNonce}
             />
-          </div>
+          </aside>
         </div>
       ) : null}
 
@@ -8873,6 +9143,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onRefreshUser={refreshUser}
           guilds={guilds}
           onToast={showToast}
+          initialSection={settingsSection}
         />
       ) : null}
       {guildSettingsOpen && activeGuild ? (

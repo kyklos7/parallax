@@ -768,9 +768,67 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     }
   }
 
+  const [dataPrefs, setDataPrefs] = useState(() => {
+    try {
+      return JSON.parse(storageGet('data_privacy_prefs') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+
+  function setDataPref(key, value) {
+    setDataPrefs((prev) => {
+      const next = { ...prev, [key]: value };
+      try {
+        storageSet('data_privacy_prefs', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
+  const [exportBusy, setExportBusy] = useState(false);
+  async function requestData() {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      const data = await exportAccount();
+      downloadJson('parallax-data-export.json', data);
+      toast?.('Your data export was downloaded', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not export your data');
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  const dataRows = [
+    {
+      key: 'improve',
+      label: 'Use data to improve Parallax',
+      hint: 'Allow Parallax to use anonymous usage information to understand and improve features.',
+    },
+    {
+      key: 'personalize',
+      label: 'Use data to personalize my experience',
+      hint: 'Use information such as who you talk to and what you play to personalize your experience.',
+    },
+    {
+      key: 'discoverWeb',
+      label: 'Show my message content from Discoverable channels on web pages',
+      hint: 'Messages you write in Discoverable channels can appear on public web pages.',
+    },
+    {
+      key: 'sponsored',
+      label: 'Use my activity to personalize Sponsored Content',
+      hint: 'Personalize sponsored content using the activity you share. Turning this off does not remove sponsored content.',
+    },
+  ];
+
   return (
     <div className="settings-section">
-      <div className="settings-subhead">Data &amp; Analytics</div>
+      <div className="settings-subhead">How Parallax Uses My Data</div>
       <div className="gs-toggle-line">
         <div>
           <div className="gs-row-title">Share anonymous usage analytics</div>
@@ -790,6 +848,35 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
             <span />
           </span>
         </label>
+      </div>
+      {dataRows.map((row) => (
+        <div className="gs-toggle-line" key={row.key}>
+          <div>
+            <div className="gs-row-title">{row.label}</div>
+            <div className="settings-row-hint">{row.hint}</div>
+          </div>
+          <label className="gs-toggle">
+            <input
+              type="checkbox"
+              aria-label={row.label}
+              data-testid={`data-privacy-${row.key}`}
+              checked={dataPrefs[row.key] !== false}
+              onChange={(e) => setDataPref(row.key, e.target.checked)}
+            />
+            <span className="gs-switch">
+              <span />
+            </span>
+          </label>
+        </div>
+      ))}
+      <div className="gs-toggle-line">
+        <div>
+          <div className="gs-row-title">Request your data</div>
+          <div className="settings-row-hint">Download a full copy of your Parallax data, including messages and account details.</div>
+        </div>
+        <button type="button" className="btn btn-ghost btn-small" disabled={exportBusy} onClick={requestData}>
+          {exportBusy ? 'Preparing…' : 'Request Data'}
+        </button>
       </div>
 
       <div className="settings-subhead">Safe Direct Messaging</div>

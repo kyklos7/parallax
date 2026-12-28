@@ -5,6 +5,20 @@ import { colorFor } from '../Avatar.jsx';
 
 const CATEGORIES = ['Gaming', 'Music', 'Tech', 'Art', 'Anime', 'Education', 'Science', 'Community', 'Other'];
 
+function onlineCount(g) {
+  if (typeof g.onlineCount === 'number') return g.onlineCount;
+  if (typeof g.online === 'number') return g.online;
+  const members = Number(g.memberCount) || 0;
+  return Math.max(0, Math.round(members * 0.18));
+}
+
+function fmtCount(n) {
+  const num = Number(n) || 0;
+  if (num >= 1000000) return `${(num / 1000000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (num >= 1000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(num);
+}
+
 function GuildIcon({ guild, size = 56 }) {
   const bg = colorFor(guild.id);
   return (
@@ -96,13 +110,28 @@ export default function DiscoveryView({ navigate, user, toast }) {
         )}
       </header>
 
-      <section className="discover-hero">
-        <h1>Find your people.</h1>
-        <p>Public servers you can browse, preview and join.</p>
+      <div className="discover-topbar">
+        <div className="discover-tabs" role="tablist" aria-label="Discover">
+          <button type="button" role="tab" aria-selected className="discover-top-tab active">
+            Home
+          </button>
+          {CATEGORIES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="tab"
+              aria-selected={category.toLowerCase() === c.toLowerCase()}
+              className={`discover-top-tab ${category.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
+              onClick={() => setCategory(category.toLowerCase() === c.toLowerCase() ? '' : c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
         <form className="discover-search" onSubmit={submitSearch}>
           <input
             aria-label="Search public servers"
-            placeholder="Search servers by name or description"
+            placeholder="Search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
@@ -113,33 +142,56 @@ export default function DiscoveryView({ navigate, user, toast }) {
             value={tag}
             onChange={(e) => setTag(e.target.value)}
           />
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary btn-small">
             Search
           </button>
         </form>
-        <div className="discover-cats" role="tablist" aria-label="Categories">
-          <button
-            type="button"
-            className={`discover-cat ${category === '' ? 'active' : ''}`}
-            onClick={() => setCategory('')}
-          >
-            All
-          </button>
-          {CATEGORIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={`discover-cat ${category.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
-              onClick={() => setCategory(c)}
-            >
-              {c}
-            </button>
-          ))}
+      </div>
+
+      <section className="discover-hero">
+        <div className="discover-hero-inner">
+          <h1>Find your community on Parallax</h1>
+          <p>From gaming, to music, to learning, there&apos;s a place for you.</p>
         </div>
       </section>
 
       <main className="discover-grid-wrap">
         {state.error ? <div className="auth-error">{state.error}</div> : null}
+        {!category && !q && !tag && state.guilds.length ? (
+          <section className="discover-featured" aria-label="Featured servers">
+            <h2 className="discover-section-title">Featured Servers</h2>
+            <div className="discover-featured-grid">
+              {state.guilds.slice(0, 4).map((g) => (
+                <button
+                  type="button"
+                  key={`feat-${g.id}`}
+                  className="discover-featured-card"
+                  data-testid={`discover-featured-${g.id}`}
+                  onClick={() => openDetail(g)}
+                >
+                  <span
+                    className="discover-featured-art"
+                    style={
+                      g.banner
+                        ? { backgroundImage: `url(${mediaUrl(g.banner)})` }
+                        : { background: `linear-gradient(135deg, ${colorFor(g.id)}, #5865f2)` }
+                    }
+                  >
+                    <GuildIcon guild={g} size={44} />
+                  </span>
+                  <span className="discover-featured-body">
+                    <span className="discover-featured-name">{g.name}</span>
+                    <span className="discover-featured-desc">{g.description || 'A public place to hang out.'}</span>
+                    <span className="discover-featured-meta">
+                      <span className="discover-online-dot" aria-hidden="true" />
+                      {fmtCount(onlineCount(g))} Online · {fmtCount(g.memberCount || 0)} Members
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {state.loading ? (
           <div className="discover-loading">
             <Spinner size={30} />
@@ -175,7 +227,8 @@ export default function DiscoveryView({ navigate, user, toast }) {
                     <span className="discover-card-name">{g.name}</span>
                     <span className="discover-card-desc">{g.description || 'A public place to hang out.'}</span>
                     <span className="discover-card-meta">
-                      {g.memberCount || 0} member{g.memberCount === 1 ? '' : 's'}
+                      <span className="discover-online-dot" aria-hidden="true" /> {fmtCount(onlineCount(g))} Online ·{' '}
+                      {fmtCount(g.memberCount || 0)} Members
                       {g.category ? ` · ${g.category}` : ''}
                     </span>
                     {g.tags && g.tags.length ? (

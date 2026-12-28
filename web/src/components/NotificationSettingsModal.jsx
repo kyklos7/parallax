@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CloseIcon } from '../icons.jsx';
 import { fetchNotificationSettings, patchNotificationSettings } from '../api.js';
 
 const LEVELS = [
   { id: 'all', label: 'All Messages', hint: 'Notify for every new message.' },
   { id: 'mentions', label: 'Only @mentions', hint: 'Only pings, replies and highlight words.' },
-  { id: 'none', label: 'None', hint: 'Mute everything in this place.' },
+  { id: 'none', label: 'Nothing', hint: 'Mute everything in this place.' },
 ];
 
 const MUTES = [
@@ -16,15 +16,16 @@ const MUTES = [
   { id: 'forever', label: 'Until I turn it back on' },
 ];
 
-export default function NotificationSettingsModal({ scope, target, onClose, onSaved, onToast }) {
+export default function NotificationSettingsModal({ scope, target, anchor, onClose, onSaved, onToast }) {
   const [level, setLevel] = useState('all');
   const [suppressEveryone, setSuppressEveryone] = useState(false);
   const [suppressRoles, setSuppressRoles] = useState(false);
   const [mutedUntil, setMutedUntil] = useState(null);
-  const [muteChoice, setMuteChoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [pos, setPos] = useState({ left: 0, top: 0 });
+  const ref = useRef(null);
 
   const label = scope === 'guild' ? target.name : `#${target.name}`;
 
@@ -51,50 +52,128 @@ export default function NotificationSettingsModal({ scope, target, onClose, onSa
     };
   }, [scope, target.id]);
 
-  async function save(e) {
-    e.preventDefault();
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const pad = 8;
+    const rect = el.getBoundingClientRect();
+    let left = anchor ? anchor.x : window.innerWidth - rect.width - 16;
+    let top = anchor ? anchor.y : 72;
+    if (left + rect.width > window.innerWidth - pad) left = window.innerWidth - rect.width - pad;
+    if (left < pad) left = pad;
+    if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+    setPos({ left, top });
+  }, [anchor]);
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) onClose?.();
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  async function apply(payload, successMessage) {
     if (busy) return;
     setBusy(true);
     setError('');
-    const payload = {
-      scope,
-      id: target.id,
-      level,
-      suppressEveryone,
-      suppressRoles,
-    };
-    if (muteChoice === 'clear') payload.mutedUntil = null;
-    else if (muteChoice === 'forever') payload.muteSeconds = 10 * 365 * 24 * 3600;
-    else if (typeof muteChoice === 'number') payload.muteSeconds = muteChoice;
     try {
-      const setting = await patchNotificationSettings(payload);
+      const setting = await patchNotificationSettings({
+        scope,
+        id: target.id,
+        level,
+        suppressEveryone,
+        suppressRoles,
+        ...payload,
+      });
       onSaved?.(setting);
-      onToast?.('Notification settings saved', 'success');
-      onClose?.();
+      if (successMessage) onToast?.(successMessage, 'success');
     } catch (err) {
       setError(err.message || 'Could not save notification settings.');
+      // Re-sync from server so the radios reflect what actually persisted.
+      fetchNotificationSettings()
+        .then((res) => {
+          const list = scope === 'guild' ? res.guilds : res.channels;
+          const found = (list || []).find((s) => String(s.id) === String(target.id));
+          if (found) {
+            setLevel(found.level || 'all');
+            setSuppressEveryone(!!found.suppressEveryone);
+            setSuppressRoles(!!found.suppressRoles);
+            setMutedUntil(found.mutedUntil || null);
+          }
+        })
+        .catch(() => {});
     } finally {
       setBusy(false);
     }
   }
 
-  const mutedNow = mutedUntil && mutedUntil > Date.now();
+  function chooseLevel(next) {
+    if (next === level) return;
+    setLevel(next);
+    apply({ level: next }, next === 'none' ? `Muted ${label}` : `Notifications set to ${LEVELS.find((l) => l.id === next)?.label}`);
+  }
+
+  function toggleSuppress(key, value) {
+    if (key === 'everyone') {
+      setSuppressEveryone(value);
+      apply({ suppressEveryone: value });
+    } else {
+      setSuppressRoles(value);
+      apply({ suppressRoles: value });
+    }
+  }
+
+  function muteFor(choice) {
+    const payload =
+      choice === 'clear'
+        ? { mutedUntil: null }
+        : choice === 'forever'
+          ? { muteSeconds: 10 * 365 * 24 * 3600 }
+          : { muteSeconds: choice };
+    apply(payload, choice === 'clear' ? 'Unmuted' : `Muted ${label}`);
+  }
+
+  const mutedNow = mutedUntil && mutedUntil > Date.now() && level !== 'none';
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal notif-modal" role="dialog" aria-modal="true" aria-label="Notification settings">
-        <button className="modal-close" aria-label="Close" onClick={onClose}>
-          <CloseIcon size={18} />
-        </button>
-        <h2 className="modal-title">Notification Settings</h2>
-        <p className="modal-subtitle">
-          {scope === 'guild' ? 'Server' : 'Channel'} · {label}
-        </p>
+    <div
+      className="notif-flyout-anchor"
+      style={{ position: 'fixed', left: 0, top: 0, zIndex: 2000 }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <div
+        ref={ref}
+        className="notif-flyout notif-modal"
+        role="dialog"
+        aria-label="Notification settings"
+        style={{ position: 'fixed', left: pos.left, top: pos.top }}
+      >
+        <div className="notif-flyout-head">
+          <div>
+            <div className="notif-flyout-title">Notification Settings</div>
+            <div className="notif-flyout-sub">
+              {scope === 'guild' ? 'Server' : 'Channel'} · {label}
+            </div>
+          </div>
+          <button className="modal-close" aria-label="Close" onClick={onClose}>
+            <CloseIcon size={16} />
+          </button>
+        </div>
+
         {loading ? (
-          <p className="settings-muted">Loading…</p>
+          <div className="notif-flyout-loading">Loading…</div>
         ) : (
-          <form onSubmit={save}>
-            <div className="notif-levels" role="radiogroup" aria-label="Notification level">
+          <>
+            <div className="notif-levels notif-flyout-levels" role="radiogroup" aria-label="Notification level">
+              <label className="notif-flyout-label">Notify me about</label>
               {LEVELS.map((l) => (
                 <label key={l.id} className={`notif-level ${level === l.id ? 'active' : ''}`}>
                   <input
@@ -102,7 +181,7 @@ export default function NotificationSettingsModal({ scope, target, onClose, onSa
                     name="notif-level"
                     value={l.id}
                     checked={level === l.id}
-                    onChange={() => setLevel(l.id)}
+                    onChange={() => chooseLevel(l.id)}
                   />
                   <span>
                     <span className="notif-level-label">{l.label}</span>
@@ -114,69 +193,51 @@ export default function NotificationSettingsModal({ scope, target, onClose, onSa
 
             <div className="settings-subhead">Mute</div>
             {mutedNow ? (
-              <p className="notif-muted-note">
-                Muted until {new Date(mutedUntil).toLocaleString()}.
-              </p>
+              <p className="notif-muted-note">Muted until {new Date(mutedUntil).toLocaleString()}.</p>
             ) : null}
-            <div className="notif-mutes">
+            <div className="notif-mute-grid">
               {MUTES.map((m) => (
                 <button
+                  key={m.id}
                   type="button"
-                  key={String(m.id)}
-                  className={`btn btn-ghost btn-small ${muteChoice === m.id ? 'active' : ''}`}
-                  onClick={() => setMuteChoice(m.id)}
+                  className="notif-mute-btn"
+                  disabled={busy}
+                  onClick={() => muteFor(m.id)}
                 >
                   {m.label}
                 </button>
               ))}
-              {mutedNow ? (
-                <button
-                  type="button"
-                  className={`btn btn-ghost btn-small ${muteChoice === 'clear' ? 'active' : ''}`}
-                  onClick={() => setMuteChoice('clear')}
-                >
+              {mutedUntil ? (
+                <button type="button" className="notif-mute-btn" disabled={busy} onClick={() => muteFor('clear')}>
                   Unmute
                 </button>
               ) : null}
             </div>
-            {muteChoice ? (
-              <p className="notif-muted-note">
-                {muteChoice === 'clear'
-                  ? 'Will be unmuted when you save.'
-                  : muteChoice === 'forever'
-                    ? 'Will be muted until you turn it back on.'
-                    : `Will be muted for ${MUTES.find((m) => m.id === muteChoice)?.label || ''}.`}
-              </p>
-            ) : null}
 
             <div className="settings-subhead">Suppress</div>
-            <label className="notif-check">
-              <input
-                type="checkbox"
-                checked={suppressEveryone}
-                onChange={(e) => setSuppressEveryone(e.target.checked)}
-              />
-              <span>Suppress @everyone and @here</span>
-            </label>
-            <label className="notif-check">
-              <input
-                type="checkbox"
-                checked={suppressRoles}
-                onChange={(e) => setSuppressRoles(e.target.checked)}
-              />
-              <span>Suppress @role mentions</span>
-            </label>
+            <div className="notif-suppress">
+              <label className="notif-check">
+                <input
+                  type="checkbox"
+                  checked={suppressEveryone}
+                  disabled={busy}
+                  onChange={(e) => toggleSuppress('everyone', e.target.checked)}
+                />
+                <span>Suppress @everyone and @here</span>
+              </label>
+              <label className="notif-check">
+                <input
+                  type="checkbox"
+                  checked={suppressRoles}
+                  disabled={busy}
+                  onChange={(e) => toggleSuppress('roles', e.target.checked)}
+                />
+                <span>Suppress all role @mentions</span>
+              </label>
+            </div>
 
             {error ? <div className="field-error">{error}</div> : null}
-            <div className="modal-actions">
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? 'Saving…' : 'Save'}
-              </button>
-            </div>
-          </form>
+          </>
         )}
       </div>
     </div>

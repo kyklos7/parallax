@@ -664,6 +664,20 @@ async function main() {
       );
       await settle(page, 700);
       await shot(page, '18-voice-call.png', 'Voice call with fake media: two participant tiles');
+      // 18b voice participant right-click menu on the other user's tile.
+      try {
+        const otherTile = page.locator('[data-voice-call] [data-voice-tile]').nth(1);
+        await otherTile.click({ button: 'right', timeout: 4000 });
+        await requireSel(page, '.context-menu', 4000);
+        await sleep(250);
+        await shot(page, '18b-voice-user-menu.png', 'Voice participant right-click menu');
+        await page.keyboard.press('Escape');
+        await sleep(200);
+        await closeOverlay(page, []);
+      } catch (err) {
+        await failShot('18b-voice-user-menu.png', 'Voice participant right-click menu', err);
+        await closeOverlay(page, []);
+      }
     } catch (err) {
       manifest.push({
         file: '18-voice-call.png',
@@ -924,7 +938,18 @@ async function main() {
       await row.click({ button: 'right', timeout: 4000 });
       await requireSel(page, '.context-menu', 4000);
       await sleep(250);
-      await shot(page, '43-message-context-menu.png', 'Message context menu on a seeded message');
+      await shot(page, '43-message-context-menu.png', 'Message context menu on another user\'s message');
+      await page.keyboard.press('Escape');
+      await sleep(200);
+      await closeOverlay(page, []);
+
+      // 43b own-message menu: Edit / Delete state.
+      const mine = page.locator('.msg', { hasText: 'Welcome to the Parallax UI tour' }).first();
+      await mine.scrollIntoViewIfNeeded().catch(() => {});
+      await mine.click({ button: 'right', timeout: 4000 });
+      await requireSel(page, '.context-menu', 4000);
+      await sleep(250);
+      await shot(page, '43b-message-context-menu-own.png', 'Message context menu on own message (Edit / Delete)');
       await page.keyboard.press('Escape');
       await sleep(200);
       await closeOverlay(page, []);

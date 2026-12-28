@@ -13,6 +13,7 @@ import {
   requireChannelAccess,
   requireChannelPerm,
   requireMessageWithAccess,
+  assertRulesAccepted,
 } from '../helpers.js';
 import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
@@ -106,6 +107,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   if ([11, 12].includes(channel.type) && parseThreadMeta(channel).locked) {
     throw httpError(403, 'Thread is locked');
   }
+  assertRulesAccepted(channel, req.user);
   const body = req.body || {};
   if (channel.slowmode && channel.slowmode > 0 && channel.guild_id) {
     const bypass =

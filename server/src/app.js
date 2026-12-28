@@ -166,7 +166,9 @@ app.use((err, req, res, next) => {
   }
   const status = Number(err && err.status) || 500;
   if (status >= 500) console.error('[parallax] error:', err);
-  res.status(status).json({ error: status >= 500 ? 'Internal Server Error' : err.message || 'Request failed' });
+  const body = { error: status >= 500 ? 'Internal Server Error' : err.message || 'Request failed' };
+  if (err && err.code && typeof err.code === 'string') body.code = err.code;
+  res.status(status).json(body);
 });
 
 export default app;

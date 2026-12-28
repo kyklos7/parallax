@@ -4,7 +4,7 @@ import { authRequired } from '../auth.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { messagePublic, pollPublic, channelPublic } from '../serialize.js';
 import { broadcastChannel, broadcastMessageEvent, broadcastUsers, sendToUser } from '../hub.js';
-import { requireChannelAccess, requireChannelPerm, requireMessageWithAccess } from '../helpers.js';
+import { requireChannelAccess, requireChannelPerm, requireMessageWithAccess, assertRulesAccepted } from '../helpers.js';
 import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
 import { enforceRateLimit } from '../ratelimit.js';
@@ -105,6 +105,7 @@ function emitPoll(pollRow) {
 router.post('/api/channels/:id/polls', authRequired, (req, res) => {
   if (enforceRateLimit(req, res, 'poll', 30, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
+  assertRulesAccepted(channel, req.user);
   if (channel.guild_id) requireChannelPerm(channel, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
   const body = req.body || {};
   const question = cleanText(body.question, { min: 1, max: 300, field: 'question' });

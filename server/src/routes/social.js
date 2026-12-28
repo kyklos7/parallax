@@ -356,7 +356,7 @@ router.post('/api/group-dms', authRequired, (req, res) => {
   const rawIds = Array.isArray(body.recipientIds) ? body.recipientIds.map(String) : [];
   const ids = [...new Set([req.user.id, ...rawIds])].filter(Boolean);
   if (ids.length < 2) throw httpError(400, 'Add at least one recipient');
-  if (ids.length > 10) throw httpError(400, 'Group DMs support up to 10 members');
+  if (ids.length > 25) throw httpError(400, 'Group DMs support up to 25 members');
   for (const uid of ids) {
     if (!getUserRow(uid)) throw httpError(404, 'Unknown User');
     if (uid !== req.user.id && isBlockedEither(req.user.id, uid)) {

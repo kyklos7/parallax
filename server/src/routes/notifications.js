@@ -54,6 +54,7 @@ router.post('/api/users/@me/inbox/read', authRequired, (req, res) => {
   } else {
     clearInboxMentions(req.user.id, null);
     db.prepare('UPDATE read_states SET mention_count = 0 WHERE user_id = ?').run(req.user.id);
+    db.prepare('UPDATE user_notifications SET read = 1 WHERE user_id = ?').run(req.user.id);
   }
   res.status(204).end();
 });

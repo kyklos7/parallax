@@ -13,7 +13,7 @@ const router = express.Router();
 const VALID_STATUS = new Set(['SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELED']);
 const VALID_ENTITY = new Set([1, 2, 3]);
 const VALID_FREQ = new Set(['daily', 'weekly', 'monthly']);
-const VALID_INTEREST = new Set(['interested', 'going']);
+const VALID_INTEREST = new Set(['interested', 'going', 'no']);
 
 function parseRecurrence(value) {
   if (value === null || value === undefined) return null;
@@ -61,7 +61,9 @@ function parseRecurrenceStored(row) {
 }
 
 function interestStats(eventId, viewerId) {
-  const interested = db.prepare('SELECT COUNT(*) AS n FROM event_interests WHERE event_id = ?').get(eventId).n;
+  const interested = db
+    .prepare("SELECT COUNT(*) AS n FROM event_interests WHERE event_id = ? AND status IN ('interested', 'going')")
+    .get(eventId).n;
   const me = viewerId
     ? db.prepare('SELECT status FROM event_interests WHERE event_id = ? AND user_id = ?').get(eventId, viewerId)
     : null;
@@ -332,7 +334,7 @@ router.put('/api/guilds/:id/events/:eventId/interested', authRequired, (req, res
   const row = db.prepare('SELECT * FROM guild_events WHERE id = ? AND guild_id = ?').get(req.params.eventId, guild.id);
   if (!row) throw httpError(404, 'Unknown Event');
   const status = req.body && req.body.status !== undefined ? String(req.body.status) : 'interested';
-  if (!VALID_INTEREST.has(status)) throw httpError(400, 'status must be interested or going');
+  if (!VALID_INTEREST.has(status)) throw httpError(400, 'status must be interested, going or no');
   db.prepare(
     `INSERT INTO event_interests (event_id, user_id, status, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(event_id, user_id) DO UPDATE SET status = excluded.status`

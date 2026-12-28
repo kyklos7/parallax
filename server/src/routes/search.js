@@ -63,9 +63,30 @@ function runSearch(req, { channelIds, fixedChannelId = null }) {
 
   let allowed = channelIds;
   if (inList.length) {
-    const inSet = new Set(inList);
-    allowed = new Set([...channelIds].filter((id) => inSet.has(id)));
-    if (fixedChannelId && !inSet.has(fixedChannelId)) allowed = new Set();
+    // `in:` accepts channel ids OR channel/thread names (case-insensitive substring; optional leading #).
+    const matched = new Set();
+    const nameTokens = [];
+    for (const rawTok of inList) {
+      const raw = String(rawTok || '').trim();
+      if (!raw) continue;
+      if (channelIds.has(raw)) matched.add(raw);
+      const tok = raw.replace(/^#/, '').toLowerCase();
+      if (tok && !channelIds.has(raw)) nameTokens.push(tok);
+    }
+    if (nameTokens.length) {
+      const ids = [...channelIds];
+      if (ids.length) {
+        const rows = db
+          .prepare(`SELECT id, name FROM channels WHERE id IN (${ids.map(() => '?').join(',')})`)
+          .all(...ids);
+        for (const row of rows) {
+          const lname = String(row.name || '').toLowerCase();
+          if (nameTokens.some((t) => lname === t || lname.includes(t))) matched.add(row.id);
+        }
+      }
+    }
+    allowed = new Set([...channelIds].filter((id) => matched.has(id)));
+    if (fixedChannelId && !allowed.has(fixedChannelId)) allowed = new Set();
   }
   if (fixedChannelId) allowed = new Set([...allowed].filter((id) => id === fixedChannelId));
   if (!allowed.size) return { total: 0, messages: [], results: [] };

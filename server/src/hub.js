@@ -201,6 +201,7 @@ function publicVoiceState(s) {
     suppress: !!s.suppress,
     video: !!s.video,
     streaming: !!s.streaming,
+    joinedAt: s.joinedAt || null,
   };
 }
 
@@ -312,6 +313,7 @@ export function moderateVoiceState(guildId, targetUserId, patch = {}) {
     stopActivityIfHost(oldChannel, targetUserId);
     st.channelId = dest.id;
     st.suppress = dest.type === 13;
+    st.joinedAt = Date.now();
     moved = true;
   }
   broadcastVoiceState(st);
@@ -500,6 +502,50 @@ export function initHub(server) {
 
     // READY
     const guilds = userGuildsDetail(user.id);
+    const upcomingEvents = db
+      .prepare(
+        `SELECT e.*, i.status AS my_status FROM guild_events e
+         JOIN event_interests i ON i.event_id = e.id
+         WHERE i.user_id = ? AND i.status IN ('interested', 'going')
+           AND e.status IN ('SCHEDULED', 'ACTIVE')
+           AND COALESCE(e.scheduled_end_time, e.scheduled_start_time) >= ?
+         ORDER BY e.scheduled_start_time ASC LIMIT 20`
+      )
+      .all(user.id, Date.now())
+      .map((row) => {
+        let meta = {};
+        try {
+          meta = row.entity_metadata ? JSON.parse(row.entity_metadata) : {};
+        } catch {
+          meta = {};
+        }
+        let recurrence = null;
+        try {
+          recurrence = row.recurrence ? JSON.parse(row.recurrence) : null;
+        } catch {
+          recurrence = null;
+        }
+        return {
+          id: row.id,
+          guildId: row.guild_id,
+          channelId: row.channel_id || null,
+          creatorId: row.creator_id,
+          name: row.name,
+          description: row.description || '',
+          scheduledStartTime: row.scheduled_start_time,
+          scheduledEndTime: row.scheduled_end_time || null,
+          status: row.status,
+          privacyLevel: row.privacy_level,
+          entityType: row.entity_type,
+          location: meta.location || null,
+          recurrence,
+          image: row.image || null,
+          parentEventId: row.parent_event_id || null,
+          occurrenceIndex: row.occurrence_index || 0,
+          userInterest: row.my_status,
+          createdAt: row.created_at,
+        };
+      });
     const threadCounts = {};
     for (const g of guilds) {
       Object.assign(
@@ -531,6 +577,7 @@ export function initHub(server) {
           pinnedDms: (() => { try { const v = user.pinned_dms ? JSON.parse(user.pinned_dms) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           pinnedChannels: (() => { try { const v = user.pinned_channels ? JSON.parse(user.pinned_channels) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           friendOnlineNotify: friendOnlineNotifyOf(user),
+          upcomingEvents,
           heartbeatInterval: 30000,
         },
       })
@@ -685,6 +732,7 @@ export function initHub(server) {
           suppress: channel.type === 13,
           video: !!data.video,
           streaming: !!data.streaming,
+          joinedAt: Date.now(),
           ws,
         };
         if (existing) {

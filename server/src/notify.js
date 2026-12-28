@@ -276,7 +276,19 @@ export function getInbox(userId, limit = 50) {
       lastMessageId: r.last_message_id || null,
       lastReadAt: r.last_read_at,
     }));
-  return { mentions, unread, totalMentions: mentions.length };
+  const notifications = db
+    .prepare('SELECT * FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(userId)
+    .map((n) => {
+      let data = {};
+      try {
+        data = JSON.parse(n.data || '{}');
+      } catch {
+        data = {};
+      }
+      return { id: n.id, type: n.type, title: n.title, body: n.body || '', data, read: !!n.read, createdAt: n.created_at };
+    });
+  return { mentions, unread, totalMentions: mentions.length, notifications };
 }
 
 export function clearInboxMentions(userId, channelId, upToMessageId = null) {

@@ -33,6 +33,7 @@ import {
   requireChannelAccess,
   requireChannelPerm,
   requireGuildMember,
+  assertRulesAccepted,
 } from '../helpers.js';
 import { PERMS, canChannel, requireGuildPerm } from '../perms.js';
 import { processMentions } from '../notify.js';
@@ -100,6 +101,7 @@ function sortThreads(rows, sort) {
 router.post('/api/channels/:id/threads', authRequired, (req, res) => {
   const parent = requireChannelAccess(req.params.id, req.user.id);
   if (!parent.guild_id) throw httpError(400, 'Threads are only available in server channels');
+  assertRulesAccepted(parent, req.user);
   if (![0, 5, 15, 16].includes(parent.type)) throw httpError(400, 'Threads are not supported in this channel type');
   requireChannelPerm(parent, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
   const body = req.body || {};

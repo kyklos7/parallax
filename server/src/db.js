@@ -804,6 +804,28 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 18) {
+  const migrate = db.transaction(() => {
+    addColumn('guild_events', 'start_notified', 'start_notified INTEGER NOT NULL DEFAULT 0');
+    addColumn('guild_events', 'pre_notified', 'pre_notified INTEGER NOT NULL DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS user_notifications (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT,
+        data TEXT NOT NULL DEFAULT '{}',
+        created_at INTEGER NOT NULL,
+        read INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_notifications_user ON user_notifications(user_id, created_at DESC);
+    `);
+    db.pragma('user_version = 18');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 17) {
   const migrate = db.transaction(() => {
     addColumn('guilds', 'banner', 'banner TEXT');

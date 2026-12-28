@@ -804,6 +804,66 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+
+// Built-in sticker packs (always available, seeded once by migration 22).
+// guild_id stays 'builtin' and the stickers table no longer has a guild FK.
+export const BUILTIN_STICKERS = [
+  { id: 'builtin_parallax_01', pack: 'Parallax Pals', name: 'Wave', url: '/stickers/parallax-wave.svg' },
+  { id: 'builtin_parallax_02', pack: 'Parallax Pals', name: 'Laugh', url: '/stickers/parallax-laugh.svg' },
+  { id: 'builtin_parallax_03', pack: 'Parallax Pals', name: 'Cry', url: '/stickers/parallax-cry.svg' },
+  { id: 'builtin_parallax_04', pack: 'Parallax Pals', name: 'Angry', url: '/stickers/parallax-angry.svg' },
+  { id: 'builtin_parallax_05', pack: 'Parallax Pals', name: 'Love', url: '/stickers/parallax-love.svg' },
+  { id: 'builtin_parallax_06', pack: 'Parallax Pals', name: 'Think', url: '/stickers/parallax-think.svg' },
+  { id: 'builtin_parallax_07', pack: 'Parallax Pals', name: 'Thumbs Up', url: '/stickers/parallax-thumbsup.svg' },
+  { id: 'builtin_parallax_08', pack: 'Parallax Pals', name: 'Sleep', url: '/stickers/parallax-sleep.svg' },
+  { id: 'builtin_spacejunk_01', pack: 'Space Junk', name: 'Rocket', url: '/stickers/spacejunk-rocket.svg' },
+  { id: 'builtin_spacejunk_02', pack: 'Space Junk', name: 'Comet', url: '/stickers/spacejunk-comet.svg' },
+  { id: 'builtin_spacejunk_03', pack: 'Space Junk', name: 'Moon', url: '/stickers/spacejunk-moon.svg' },
+  { id: 'builtin_spacejunk_04', pack: 'Space Junk', name: 'Alien', url: '/stickers/spacejunk-alien.svg' },
+  { id: 'builtin_spacejunk_05', pack: 'Space Junk', name: 'Satellite', url: '/stickers/spacejunk-satellite.svg' },
+  { id: 'builtin_spacejunk_06', pack: 'Space Junk', name: 'Star', url: '/stickers/spacejunk-star.svg' },
+  { id: 'builtin_spacejunk_07', pack: 'Space Junk', name: 'UFO', url: '/stickers/spacejunk-ufo.svg' },
+  { id: 'builtin_spacejunk_08', pack: 'Space Junk', name: 'Astronaut', url: '/stickers/spacejunk-astronaut.svg' },
+];
+
+if (db.pragma('user_version', { simple: true }) < 22) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    const tableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='stickers'").get()?.sql || '';
+    if (!hasColumn('stickers', 'builtin') || /REFERENCES\s+guilds/i.test(tableSql)) {
+      const builtinExpr = hasColumn('stickers', 'builtin') ? 'builtin' : '0';
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS stickers_v22 (
+          id TEXT PRIMARY KEY,
+          guild_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          url TEXT NOT NULL,
+          uploader_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          builtin INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT OR IGNORE INTO stickers_v22 (id, guild_id, name, description, url, uploader_id, created_at, builtin)
+          SELECT id, guild_id, name, description, url, uploader_id, created_at, ${builtinExpr} FROM stickers;
+        DROP TABLE stickers;
+        ALTER TABLE stickers_v22 RENAME TO stickers;
+      `);
+    } else {
+      addColumn('stickers', 'builtin', 'builtin INTEGER NOT NULL DEFAULT 0');
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_stickers_guild ON stickers(guild_id, created_at ASC)');
+    const seed = db.prepare(
+      'INSERT OR IGNORE INTO stickers (id, guild_id, name, description, url, uploader_id, created_at, builtin) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+    );
+    BUILTIN_STICKERS.forEach((s, i) => {
+      seed.run(s.id, 'builtin', s.name, s.pack, s.url, 'system', 1798000000000 + i);
+    });
+    db.pragma('user_version = 22');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
+
 if (db.pragma('user_version', { simple: true }) < 21) {
   const migrate = db.transaction(() => {
     addColumn('guilds', 'show_members_channel_list', 'show_members_channel_list INTEGER NOT NULL DEFAULT 0');

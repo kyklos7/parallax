@@ -289,6 +289,7 @@ export const uploadGuildEmoji = (guildId, name, file) => {
 export const deleteGuildEmoji = (guildId, emojiId) =>
   api(`/api/guilds/${guildId}/emojis/${emojiId}`, { method: 'DELETE' });
 
+export const fetchBuiltinStickers = () => api('/api/stickers/builtin');
 export const fetchGuildStickers = (guildId) => api(`/api/guilds/${guildId}/stickers`);
 export const uploadGuildSticker = (guildId, name, description, file) => {
   const form = new FormData();

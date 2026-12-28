@@ -93,6 +93,7 @@ export default function EmojiPicker({
   onClose,
   customEmojis = [],
   stickers = [],
+  builtinStickers = [],
   initialTab = null,
   initialQuery = '',
   currentUser = null,
@@ -225,6 +226,23 @@ export default function EmojiPicker({
     const q = query.trim().toLowerCase();
     return (customEmojis || []).filter((e) => e && e.name && (!q || e.name.toLowerCase().includes(q)));
   }, [customEmojis, query]);
+
+  // Built-in packs first (in their seeded order), then the server's own uploads.
+  const stickerGroups = useMemo(() => {
+    const groups = [];
+    const byTitle = new Map();
+    for (const s of builtinStickers || []) {
+      const title = s.description || 'Stickers';
+      if (!byTitle.has(title)) {
+        const group = { title, items: [], builtin: true };
+        byTitle.set(title, group);
+        groups.push(group);
+      }
+      byTitle.get(title).items.push(s);
+    }
+    if (stickers.length) groups.push({ title: 'Server Stickers', items: stickers, builtin: false });
+    return groups;
+  }, [builtinStickers, stickers]);
 
   useEffect(() => {
     const onDown = (e) => {
@@ -437,25 +455,30 @@ export default function EmojiPicker({
             </>
           )
         ) : tab === 'stickers' ? (
-          stickers.length ? (
+          builtinStickers.length || stickers.length ? (
             <>
-              <div className="emoji-section-title">Stickers</div>
-              <div className="sticker-grid">
-                {stickers.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className="sticker-cell"
-                    title={s.name}
-                    aria-label={s.name}
-                    data-sticker={s.name}
-                    onClick={() => onPickSticker?.(s)}
-                  >
-                    <img src={mediaUrl(s.url)} alt={s.name} draggable="false" />
-                    <span>{s.name}</span>
-                  </button>
-                ))}
-              </div>
+              {stickerGroups.map((group) => (
+                <React.Fragment key={group.title}>
+                  <div className="emoji-section-title">{group.title}</div>
+                  <div className="sticker-grid">
+                    {group.items.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className="sticker-cell"
+                        title={s.name}
+                        aria-label={s.name}
+                        data-sticker={s.name}
+                        data-builtin={s.builtin ? '1' : undefined}
+                        onClick={() => onPickSticker?.(s)}
+                      >
+                        <img src={mediaUrl(s.url)} alt={s.name} draggable="false" />
+                        <span>{s.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </React.Fragment>
+              ))}
             </>
           ) : (
             <div className="emoji-empty">

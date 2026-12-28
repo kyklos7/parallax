@@ -154,6 +154,7 @@ import {
   fetchFriends,
   fetchGuild,
   fetchGuildEmojis,
+  fetchBuiltinStickers,
   fetchGuildStickers,
   fetchGuilds,
   fetchGuildTheme,
@@ -1978,6 +1979,7 @@ function Chat({
   blockedIds,
   customEmojis,
   stickers,
+  builtinStickers,
   typingUsers,
   display,
   newDividerId,
@@ -3453,6 +3455,7 @@ function Chat({
             <EmojiPicker
               customEmojis={customEmojis}
               stickers={stickers}
+              builtinStickers={builtinStickers}
               initialTab={pickerTab}
               initialQuery={pickerQuery}
               currentUser={user}
@@ -3472,7 +3475,7 @@ function Chat({
                 setEmojiOpen(false);
                 setPickerTab(null);
                 setPickerQuery('');
-                if (isDm) {
+                if (isDm && !sticker.builtin) {
                   onToast && onToast('Stickers can only be sent in server channels.');
                   return;
                 }
@@ -4704,6 +4707,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
   const [customEmojis, setCustomEmojis] = useState([]);
   const [customStickers, setCustomStickers] = useState([]);
+  const [builtinStickers, setBuiltinStickers] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
   // Keep the signed-in user's cosmetic fields in sync across already-rendered
@@ -5603,6 +5607,19 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       });
     }, 1500);
     return () => clearInterval(t);
+  }, []);
+
+  // Built-in sticker packs: always available, seeded server-side.
+  useEffect(() => {
+    let cancelled = false;
+    fetchBuiltinStickers()
+      .then((list) => {
+        if (!cancelled && Array.isArray(list)) setBuiltinStickers(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Custom emoji + stickers from every server the user is in (usable anywhere).
@@ -8461,6 +8478,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               blockedIds={blockedIds}
               customEmojis={customEmojis}
               stickers={customStickers}
+              builtinStickers={builtinStickers}
               onEdit={handleEdit}
               onDelete={handleDelete}
               onRetryMessage={handleRetryMessage}
@@ -8675,6 +8693,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               blockedIds={blockedIds}
               customEmojis={customEmojis}
               stickers={customStickers}
+              builtinStickers={builtinStickers}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onRetryMessage={handleRetryMessage}

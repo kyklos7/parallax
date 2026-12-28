@@ -276,6 +276,7 @@ router.delete('/api/guilds/:id', authRequired, (req, res) => {
   if (guild.owner_id !== req.user.id) throw httpError(403, 'Only the server owner can delete this server');
   const members = [...guildMemberIds(guild.id)];
   for (const uid of members) sendToUser(uid, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  db.prepare('DELETE FROM stickers WHERE guild_id = ?').run(guild.id);
   db.prepare('DELETE FROM guilds WHERE id = ?').run(guild.id);
   res.status(204).end();
 });

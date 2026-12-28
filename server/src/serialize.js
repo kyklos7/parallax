@@ -660,6 +660,7 @@ export function stickerPublic(row) {
     description: row.description || '',
     url: row.url,
     uploaderId: row.uploader_id,
+    builtin: !!row.builtin,
     createdAt: row.created_at,
   };
 }

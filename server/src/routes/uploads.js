@@ -114,9 +114,18 @@ router.delete('/api/guilds/:id/emojis/:emojiId', authRequired, (req, res) => {
   res.status(204).end();
 });
 
+router.get('/api/stickers/builtin', authRequired, (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM stickers WHERE builtin = 1 ORDER BY created_at ASC, id ASC')
+    .all();
+  res.json(rows.map(stickerPublic));
+});
+
 router.get('/api/guilds/:id/stickers', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
-  const rows = db.prepare('SELECT * FROM stickers WHERE guild_id = ? ORDER BY created_at ASC').all(req.params.id);
+  const rows = db
+    .prepare('SELECT * FROM stickers WHERE guild_id = ? AND builtin = 0 ORDER BY created_at ASC')
+    .all(req.params.id);
   res.json(rows.map(stickerPublic));
 });
 
@@ -145,7 +154,9 @@ router.post('/api/guilds/:id/stickers', authRequired, uploadImage.single('file')
 router.delete('/api/guilds/:id/stickers/:stickerId', authRequired, (req, res) => {
   const guild = requireGuildMember(req.params.id, req.user.id);
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_EMOJIS_AND_STICKERS);
-  const row = db.prepare('SELECT * FROM stickers WHERE id = ? AND guild_id = ?').get(req.params.stickerId, guild.id);
+  const row = db
+    .prepare('SELECT * FROM stickers WHERE id = ? AND guild_id = ? AND builtin = 0')
+    .get(req.params.stickerId, guild.id);
   if (!row) throw httpError(404, 'Unknown Sticker');
   db.prepare('DELETE FROM stickers WHERE id = ?').run(row.id);
   res.status(204).end();

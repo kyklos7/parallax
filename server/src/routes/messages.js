@@ -132,7 +132,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   let stickerId = null;
   if (body.stickerId) {
     const sticker = db.prepare('SELECT * FROM stickers WHERE id = ?').get(String(body.stickerId));
-    if (!sticker || sticker.guild_id !== channel.guild_id) throw httpError(400, 'Invalid sticker id');
+    if (!sticker || (!sticker.builtin && sticker.guild_id !== channel.guild_id)) throw httpError(400, 'Invalid sticker id');
     stickerId = sticker.id;
   }
   if (!content && !attachmentIds.length && !stickerId) throw httpError(400, 'content must be at least 1 characters');

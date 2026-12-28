@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320">
+  <defs>
+    <linearGradient id="pg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6D6AF8"/>
+      <stop offset="1" stop-color="#8B5CF6"/>
+    </linearGradient>
+    
+  </defs>
+  <g stroke="#FFFFFF" stroke-width="26" stroke-linejoin="round" stroke-linecap="round">
+<ellipse cx="160" cy="206" rx="140" ry="36" fill="#FBBF24" transform="rotate(-14 160 206)"/>
+    <circle cx="160" cy="156" r="100" fill="url(#pg)"/>
+  </g>
+  <g>
+<ellipse cx="118" cy="100" rx="34" ry="18" fill="#FFFFFF" opacity="0.3" transform="rotate(-28 118 100)"/>
+    <path d="M126 168 C102 148 100 122 122 118 C136 116 144 130 144 132 C144 130 152 116 166 118 C188 122 186 148 162 168 L144 182 Z" fill="#FB7185"/><path d="M194 168 C170 148 168 122 190 118 C204 116 212 130 212 132 C212 130 220 116 234 118 C256 122 254 148 230 168 L212 182 Z" fill="#FB7185"/><path d="M126 190 Q160 222 194 190" fill="none" stroke="#1E1B4B" stroke-width="12"/>
+    <path d="M258 88 C246 76 246 62 258 62 C266 62 270 70 270 70 C270 70 274 62 282 62 C294 62 294 76 282 88 L270 97 Z" fill="#FB7185"/>
+    <path d="M46 88 C34 76 34 62 46 62 C54 62 58 70 58 70 C58 70 62 62 70 62 C82 62 82 76 70 88 L58 97 Z" fill="#FB7185"/>
+  </g>
+</svg>

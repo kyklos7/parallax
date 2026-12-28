@@ -1,7 +1,8 @@
 import express from 'express';
 import path from 'node:path';
+import fs from 'node:fs';
 import { db } from './db.js';
-import { UPLOAD_DIR } from './config.js';
+import { UPLOAD_DIR, ROOT_DIR } from './config.js';
 import authRoutes from './routes/auth.js';
 import socialRoutes from './routes/social.js';
 import guildRoutes from './routes/guilds.js';
@@ -106,6 +107,30 @@ app.use(
     },
   })
 );
+
+// built-in sticker art (static SVGs shipped with the web build)
+const stickerDirs = [
+  process.env.PARALLAX_STICKER_DIR,
+  path.join(ROOT_DIR, 'docs', 'stickers'),
+  path.join(ROOT_DIR, 'web', 'public', 'stickers'),
+].filter(Boolean);
+for (const dir of stickerDirs) {
+  if (fs.existsSync(dir)) {
+    app.use(
+      '/stickers',
+      express.static(dir, {
+        fallthrough: true,
+        index: false,
+        setHeaders: (res) => {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Type', 'image/svg+xml');
+        },
+      })
+    );
+    break;
+  }
+}
 
 app.use(authRoutes);
 app.use(socialRoutes);

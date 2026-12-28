@@ -19,8 +19,18 @@ node tests/run.mjs
 ```
 
 Exit code is `0` only when every non-skipped check passes; failures print a
-summary and exit `1`. Runtime is ~1–2 minutes for the full M0 + phase-1/2/3/4
-suite.
+summary and exit `1`. Runtime is ~2 minutes for the full M0 + phase-1/2/3/4 +
+launch-quality suite (118.5s in the last run).
+
+Launch-quality checks also have standalone scripts:
+
+```bash
+node tests/load/load-test.mjs    # K8 load test (100 users/WS clients, ~16s)
+node tests/cross-browser.mjs     # K5 Firefox + WebKit smoke (~16s)
+```
+
+K1 latency (`22-latency`) and K4 axe accessibility (`23-a11y`) run inside
+`node tests/run.mjs`.
 
 ### Environment
 
@@ -148,6 +158,54 @@ Node lookup table (`tests/lib/net.mjs`).
     (and clears on unmute), DM voice strip shows both participants (probes WS
     `VOICE_JOIN` on the DM channel first and skips with a reason if DM voice
     is unavailable). Tags: F1, F2, F5, F10, B7, F13, K2.
+22. **22-latency** — K1: two clients on one channel; 15 API sends measured
+    send→WS-receive latency and in-page DOM render time (WS wrapper +
+    MutationObserver). Asserts receive p95 < 3000ms, DOM p95 < 2000ms. Writes
+    `latency-report.json`.
+23. **23-a11y** — K4: axe-core 4.10.2 (vendored at `tests/vendor/axe.min.js`)
+    on login, server view, settings modal, DM chat and mobile chat 390×844;
+    report by impact in `a11y-report.json`. Each page asserts zero
+    critical/serious violations (currently FAILING on 5 serious findings — see
+    Launch quality below).
+
+## Launch quality baseline (2026-12-28 00:19 UTC)
+
+**K8 load** (`node tests/load/load-test.mjs`, `tests/artifacts/load-report.json`):
+100 unique users registered (0 auth-429 retries), 3 guilds × 2 channels,
+100/100 WS clients connected (p50 1200ms / p95 1575ms); 36 paced messages ×
+~33 recipients = 1200/1200 fan-out deliveries, latency **p50 71ms / p95 152ms /
+p99 190ms** (REST send p50 81ms / p95 166ms); reconnect storm 50 dropped +
+50 reconnected = **50/50 success** (p50 594ms / p95 815ms), post-storm 100/100
+deliveries p50 58ms / p95 98ms. Client-side only: Node RSS 58.9 → 88.6 MB
+(max RSS 88.6 MB), 5487 WS frames, 0 WS/HTTP errors. Test data: `qa_ld_<tag>_0..99`,
+3 load guilds; sockets all closed, no message loops.
+
+**K1 latency** (`22-latency`, `tests/artifacts/latency-report.json`, n=15):
+send→WS receive **p50 30ms / p95 83ms**; DOM render **p50 15.4ms / p95 64.2ms**;
+end-to-end p50 52.4ms / p95 98.2ms.
+
+**K4 accessibility** (`23-a11y`, `a11y-report.json`): 0 critical, **5 serious**,
+0 moderate, 0 minor. One serious rule per page:
+- login: `link-in-text-block` `.auth-switch > a` (link not underlined, low
+  contrast vs surrounding text)
+- server view / settings modal / DM chat / mobile chat: `color-contrast`
+  (6/6/6/2 nodes) on avatar initials — white text on bright avatar palette
+  colors (`#3ba55c` 3.01:1, `#ed4245` 3.84:1, `#eb459e` 3.45:1, `#00a8fc`
+  2.62:1; need 4.5:1) — plus `.rail-guild` initials and `.dm-row-sub`
+  (`#96979e` on `#313135` 4.45:1, 11px).
+Fix-worthy: add underline/non-color affordance to auth links; use bold/larger
+initials or dark text on light palette colors; lighten `.dm-row-sub`.
+
+**K5 cross-browser** (`node tests/cross-browser.mjs`,
+`cross-browser-report.json`): **Firefox 159.0 PASS** — login, open server,
+send message, realtime receive, DM send, mobile 390×844 + mobile shell. Two
+console warnings: the first `wss://` connect at login fails then the app's
+reconnect succeeds (realtime check passes). **WebKit BLOCKED**: `webkit-2388`
+was downloaded to `~/.cache/ms-playwright`, but launch fails because host
+system libraries are missing (`libharfbuzz-icu0`, `libwayland-server0`,
+`libmanette-0.2-0`, `libenchant-2-2`, `libhyphen0`,
+`gstreamer1.0-libav`, `libgstreamer-plugins-bad1.0-0`); needs
+`sudo npx playwright install-deps` / apt (not run).
 
 ## Artifacts
 
@@ -156,6 +214,8 @@ Everything under `tests/artifacts/` is gitignored except `.gitkeep`:
 - `login.png`, `register.png`, `server-view.png` — visual baseline (1440×900)
 - `layout-report.json` — measured values, expected values, drift per token
 - `results.json` — full check results + summary for the last run
+- `load-report.json`, `latency-report.json`, `a11y-report.json`,
+  `cross-browser-report.json` — K8/K1/K4/K5 launch-quality reports
 
 ## Data hygiene
 
@@ -168,3 +228,6 @@ Everything under `tests/artifacts/` is gitignored except `.gitkeep`:
   (small, uniquely named).
 - Negative checks use throwaway non-member user C and invalid invite codes;
   they never mutate other guilds.
+- The K8 load script registers 100 uniquely named users (`qa_ld_<tag>_<n>`) and
+  3 `Load Guild <k> <tag>` guilds per run (no delete endpoint; data remains,
+  uniquely tagged, no repeated messaging after the script exits).

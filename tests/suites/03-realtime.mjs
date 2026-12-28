@@ -113,10 +113,13 @@ export default async function realtimeSuite({ world, browser, t }) {
       await sendMessage(pageA, xssPayload);
       await waitForMessage(pageA, xssPayload, 10000);
       await waitForMessage(pageB, xssPayload, 12000);
-      const text = await pageB
-        .locator('.msg-content', { hasText: '<img src=x' })
-        .first()
-        .textContent();
+      const text = await pageB.evaluate((payload) => {
+        for (const node of document.querySelectorAll('.msg-content')) {
+          const t = node.textContent || '';
+          if (t.includes(payload)) return t;
+        }
+        return '';
+      }, xssPayload);
       includes(text, xssPayload, 'B message text');
       return 'literal payload visible on A and B';
     });

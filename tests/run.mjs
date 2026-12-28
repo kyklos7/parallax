@@ -35,6 +35,8 @@ import friendsDmsUiSuite from './suites/18-friends-dms-ui.mjs';
 import mobileDeeperSuite from './suites/19-mobile-deeper.mjs';
 import auditRegressionsSuite from './suites/20-audit-regressions.mjs';
 import voiceUiSuite from './suites/21-voice-ui.mjs';
+import latencySuite from './suites/22-latency.mjs';
+import a11ySuite from './suites/23-a11y.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -58,6 +60,8 @@ const SUITES = [
   ['19-mobile-deeper', mobileDeeperSuite],
   ['20-audit-regressions', auditRegressionsSuite],
   ['21-voice-ui', voiceUiSuite],
+  ['22-latency', latencySuite],
+  ['23-a11y', a11ySuite],
 ];
 
 const startedAt = Date.now();

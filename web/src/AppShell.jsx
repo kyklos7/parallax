@@ -611,7 +611,6 @@ function ChannelSidebar({
   // · Notification Settings · Privacy Settings · Edit Per-server Profile ·
   // Hide Muted Channels · Copy Server Info.
   const guildMenuItems = [
-    { divider: true },
     onInvite ? { label: 'Invite to Server', icon: <UserPlusIcon size={15} />, onClick: () => onInvite() } : null,
     onOpenSettings ? { label: 'Server Settings', icon: <GearIcon size={15} />, onClick: () => onOpenSettings() } : null,
     onCreateChannel ? { label: 'Create Channel', icon: <PlusIcon size={15} />, onClick: () => onCreateChannel(null) } : null,

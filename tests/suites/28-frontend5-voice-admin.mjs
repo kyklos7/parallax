@@ -291,7 +291,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] attachment 20MB UI cap rejects an over-20MB file before upload', async () => {
+  await t.check('[F5] attachment 100MB UI cap rejects an over-100MB file before upload', async () => {
     const owner = await registerUser(world, 'f5cap', 'F5 Cap');
     const guild = await createGuild(world, owner, 'F5 Cap');
     const p = await openGuildChannel(browser, world, owner.token, guild, {
@@ -311,12 +311,12 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
         {
           name: `qa-over20-${world.tag}.bin`,
           mimeType: 'application/octet-stream',
-          buffer: Buffer.alloc(20 * 1024 * 1024 + 1, 0x61),
+          buffer: Buffer.alloc(100 * 1024 * 1024 + 1, 0x61),
         },
       ]);
-      await p.page.waitForSelector('.toast:has-text("over 20 MB")', { timeout: 8000 });
+      await p.page.waitForSelector('.toast:has-text("over 100 MB")', { timeout: 8000 });
       eq(await p.page.locator('.attach-item').count(), 0, 'oversize file should not be queued');
-      return '20MB+1 picker selection rejected client-side with "over 20 MB" toast; not queued';
+      return '100MB+1 picker selection rejected client-side with "over 100 MB" toast; not queued';
     } finally {
       await p.ctx.close();
     }

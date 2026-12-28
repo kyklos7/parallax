@@ -108,8 +108,6 @@ export default async function hotfixSuite({ world, browser, t }) {
       eq(
         JSON.stringify(top),
         JSON.stringify([
-          'Server Boost',
-          '---',
           'Invite to Server',
           'Server Settings',
           'Create Channel',

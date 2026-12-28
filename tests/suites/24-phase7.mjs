@@ -423,11 +423,11 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
       return 'trimmed note in DTO + WS; 200 chars truncated to 140';
     });
 
-    await t.check('[P7] upload cap rejects >20MB with 413 File too large', async () => {
+    await t.check('[P7] upload cap rejects >100MB with 413 File too large', async () => {
       const file = {
         filename: `qa-big-${world.tag}.bin`,
         contentType: 'application/octet-stream',
-        data: Buffer.alloc(20 * 1024 * 1024 + 1, 0x61),
+        data: Buffer.alloc(100 * 1024 * 1024 + 1, 0x61),
       };
       const res = await uploadFile(world, '/api/uploads', {
         token: owner.token,
@@ -436,7 +436,7 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
       });
       eq(res.status, 413, 'oversize upload status');
       eq(res.data?.error, 'File too large', 'oversize upload error');
-      return '20MB+1 upload rejected 413 File too large';
+      return '100MB+1 upload rejected 413 File too large';
     });
   } finally {
     await ws.close();

@@ -10,6 +10,7 @@ import {
   userWithLivePresence,
 } from '../serialize.js';
 import { sendToUser, broadcastUsers } from '../hub.js';
+import { canViewProfile } from '../serialize.js';
 import { getVisibleStatus } from '../presence.js';
 import { enforceRateLimit } from '../ratelimit.js';
 
@@ -175,6 +176,36 @@ router.delete('/api/friends/:userId', authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 // Blocks
 // ---------------------------------------------------------------------------
+
+// Mutual friends for profile popouts: friends of both caller and target.
+router.get('/api/users/:id/mutual', authRequired, (req, res) => {
+  const target = getUserRow(req.params.id);
+  if (!target) throw httpError(404, 'Unknown User');
+  if (req.params.id !== req.user.id) {
+    if (!canViewProfile(req.user.id, target) || isBlockedEither(req.user.id, target.id)) {
+      res.json({ friends: [] });
+      return;
+    }
+  }
+  const rows = db
+    .prepare(
+      `SELECT u.id, u.username, u.display_name, u.avatar, u.created_at
+       FROM friends f1 JOIN friends f2 ON f1.friend_id = f2.friend_id
+       JOIN users u ON u.id = f1.friend_id
+       WHERE f1.user_id = ? AND f2.user_id = ?
+       ORDER BY u.display_name COLLATE NOCASE ASC`
+    )
+    .all(req.user.id, target.id);
+  const friends = rows
+    .filter((u) => !isBlockedEither(req.user.id, u.id) && !isBlockedEither(target.id, u.id))
+    .map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.display_name || u.username,
+      avatar: u.avatar || null,
+    }));
+  res.json({ friends });
+});
 
 router.get('/api/blocks', authRequired, (req, res) => {
   const rows = db

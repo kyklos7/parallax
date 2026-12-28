@@ -24,7 +24,7 @@ import {
   userGuilds,
   userWithLivePresence,
 } from '../serialize.js';
-import { applyChannelViewDiffs, broadcastChannel, broadcastGuild, broadcastMessageEvent, sendToUser, snapshotGuildChannelViewers } from '../hub.js';
+import { applyChannelViewDiffs, broadcastChannel, broadcastGuild, broadcastMessageEvent, disconnectVoiceUser, sendToUser, snapshotGuildChannelViewers } from '../hub.js';
 import { insertSystemMessage, resolveSystemChannel, usernameOf } from '../system.js';
 import { enforceRateLimit } from '../ratelimit.js';
 import { requireGuildMember } from '../helpers.js';
@@ -715,6 +715,43 @@ router.delete('/api/invites/:code', authRequired, (req, res) => {
   writeAudit(guild.id, req.user.id, 'INVITE_DELETE', invite.code, 'invite', {});
   res.status(204).end();
 });
+
+// ---------------------------------------------------------------------------
+// Leave guild (non-owner)
+// ---------------------------------------------------------------------------
+
+function leaveGuild(req, res) {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  if (guild.owner_id === req.user.id) {
+    throw httpError(409, 'Server owner cannot leave — transfer ownership or delete the server');
+  }
+  const username = usernameOf(req.user.id);
+  disconnectVoiceUser(guild.id, req.user.id);
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, req.user.id);
+    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, req.user.id);
+    db.prepare('DELETE FROM voice_moderation WHERE user_id = ? AND guild_id = ?').run(req.user.id, guild.id);
+    db.prepare('DELETE FROM guild_boosts WHERE guild_id = ? AND user_id = ?').run(guild.id, req.user.id);
+  });
+  tx();
+  writeAudit(guild.id, req.user.id, 'MEMBER_LEAVE', req.user.id, 'member', { username });
+  broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: req.user.id } });
+  sendToUser(req.user.id, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  const sc = resolveSystemChannel(guild.id);
+  if (sc) {
+    const sm = insertSystemMessage({
+      channel: sc,
+      actorId: req.user.id,
+      kind: 'member_leave',
+      payload: { userId: req.user.id, username, kicked: false },
+    });
+    if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+  }
+  res.status(204).end();
+}
+
+router.delete('/api/guilds/:id/leave', authRequired, leaveGuild);
+router.post('/api/guilds/:id/leave', authRequired, leaveGuild);
 
 // ---------------------------------------------------------------------------
 // Ownership transfer

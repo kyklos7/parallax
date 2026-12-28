@@ -672,6 +672,11 @@ Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniff
 - **A6 voice/stage moderation + persistence**: `PATCH/DELETE /api/guilds/:gid/voice-states/:uid` and stage approve/promote/demote apply the same strict role hierarchy as kick/ban (`canModerateTarget`: actor highest > target highest; owner exempt; self-protected) → `403`. `serverMute`/`serverDeaf` are persisted in `voice_moderation` per user+guild and restored on rejoin until explicitly cleared.
 - **A8 rate limits added**: forwards share the 120/min message bucket; poll create 30/min; poll votes 120/min; app creation 20/min; interaction invoke 60/min; passkey registration options 30/min (per user) and auth passkey options 120/min (per IP, `auth:options`); crosspost 30/min; follow 30/min; stage mutations 60/min; voice moderation 60/min; ownership transfer 5/min; activities 60/min per WS client (plus existing 400 msgs/10s socket limit).
 
+## Guild leave + mutual friends (frontend-4 additions)
+
+- **Leave guild**: `DELETE /api/guilds/:id/leave` (alias `POST /api/guilds/:id/leave`) — for non-owner members only. Owner receives `409 {"error":"Server owner cannot leave — transfer ownership or delete the server"}`; non-members `403`. Removes membership, member roles, boosts and voice moderation state (and disconnects the user from guild voice), emits `GUILD_DELETE {guildId}` to the leaver and `GUILD_MEMBER_REMOVE {guildId,userId}` to remaining members, posts a `member_leave {userId,username,kicked:false}` system message in the guild's system channel, writes audit `MEMBER_LEAVE`, returns `204`.
+- **Mutual friends**: `GET /api/users/:id/mutual` → `{friends:[{id,username,displayName,avatar}]}` — users who are friends with both caller and target, sorted by display name. Returns `{friends:[]}` when the target's `profileVisibility` hides the profile from the caller or either party has blocked the other; blocked users are excluded; unknown target → `404`. Self is allowed.
+
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).
 

@@ -24,6 +24,7 @@ import {
   ReplyIcon,
   SearchIcon,
   SmileIcon,
+  SparkleIcon,
   PinIcon,
   PlusIcon,
   PhoneIcon,
@@ -603,6 +604,11 @@ function ChannelSidebar({
                   <div className="voice-occupant" key={st.userId} title={u.displayName || u.username}>
                     <Avatar user={u} size={24} className={speaking ? 'speaking' : ''} />
                     <span className="voice-occupant-name">{u.displayName || u.username}</span>
+                    {st.prioritySpeaker ? (
+                      <span className="voice-occupant-flag voice-occupant-priority" title="Priority Speaker">
+                        <CrownIcon size={13} />
+                      </span>
+                    ) : null}
                     {st.selfMute ? (
                       <span className="voice-occupant-flag" title="Muted">
                         <MicIcon size={14} muted />
@@ -1582,16 +1588,30 @@ function MessageRow({
                     );
                 }
                 const popping = !!(reactionPop && reactionPop.emoji === r.emoji);
+                const superCount = Number(r.superCount) || 0;
+                const isSuper = superCount > 0;
+                const meSuper = !!r.meSuper;
+                const titleNames = names.length ? names.join(', ') : `${r.count} reaction${r.count === 1 ? '' : 's'}`;
+                const title = isSuper ? `${titleNames} · ${superCount} super reaction${superCount === 1 ? '' : 's'}` : titleNames;
                 return (
                   <button
                     key={r.emoji}
                     type="button"
-                    className={`reaction ${r.me ? 'me' : ''} ${popping ? 'pop' : ''}`}
-                    title={names.length ? names.join(', ') : `${r.count} reaction${r.count === 1 ? '' : 's'}`}
+                    className={`reaction ${r.me ? 'me' : ''} ${meSuper ? 'me-super' : ''} ${isSuper ? 'super' : ''} ${popping ? 'pop' : ''} ${
+                      popping && reactionPop.super ? 'super-pop' : ''
+                    }`}
+                    data-super-count={superCount || undefined}
+                    title={title}
                     onClick={() => onToggleReaction && onToggleReaction(message, r.emoji)}
                   >
                     <span className="reaction-emoji">{emojiEl}</span>
                     <span className="reaction-count">{r.count}</span>
+                    {isSuper ? (
+                      <span className="reaction-super-count" aria-label={`${superCount} super reactions`}>
+                        <span className="reaction-super-glyph" aria-hidden="true">✦</span>
+                        {superCount}
+                      </span>
+                    ) : null}
                     {names.length ? <span className="reaction-tooltip">{names.join(', ')}</span> : null}
                   </button>
                 );
@@ -1681,6 +1701,7 @@ function Chat({
   const [replyTarget, setReplyTarget] = useState(null);
   const [reactionPicker, setReactionPicker] = useState(null);
   const [reactionFor, setReactionFor] = useState(null);
+  const [superReaction, setSuperReaction] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -2066,7 +2087,10 @@ function Chat({
   // Dismiss the quick reaction bar on the next outside click.
   useEffect(() => {
     if (!reactionPicker) return undefined;
-    const close = () => setReactionPicker(null);
+    const close = () => {
+      setReactionPicker(null);
+      setSuperReaction(false);
+    };
     const timer = setTimeout(() => window.addEventListener('click', close), 0);
     return () => {
       clearTimeout(timer);
@@ -2188,8 +2212,9 @@ function Chat({
     insertAtCursor(`:${item.n}: `, tokenLen);
   }
 
-  function reactWithPop(message, emoji) {
-    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, ts: Date.now() } }));
+  function reactWithPop(message, emoji, opts = {}) {
+    const isSuper = !!(opts && opts.super);
+    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, super: isSuper, ts: Date.now() } }));
     setTimeout(() => {
       setReactionPops((prev) => {
         if (!prev[message.id] || prev[message.id].ts !== prev[message.id].ts) return prev;
@@ -2198,7 +2223,7 @@ function Chat({
         return next;
       });
     }, 750);
-    if (onToggleReaction) onToggleReaction(message, emoji);
+    if (onToggleReaction) onToggleReaction(message, emoji, { super: isSuper });
   }
 
   function openPickerWithTab(nextTab) {
@@ -2449,7 +2474,18 @@ function Chat({
       {
         label: 'Add Reaction',
         icon: <SmileIcon size={16} />,
-        onClick: () => setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) }),
+        onClick: () => {
+          setSuperReaction(false);
+          setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) });
+        },
+      },
+      {
+        label: 'Add Super Reaction',
+        icon: <SparkleIcon size={16} />,
+        onClick: () => {
+          setSuperReaction(true);
+          setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) });
+        },
       },
       { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
       ...(!isDm && onCreateThread
@@ -2890,8 +2926,9 @@ function Chat({
               onPick={(char) => {
                 if (reactionFor) {
                   const target = messages.find((m) => m.id === reactionFor);
-                  if (target) reactWithPop(target, char);
+                  if (target) reactWithPop(target, char, { super: superReaction });
                   setReactionFor(null);
+                  setSuperReaction(false);
                 } else {
                   insertAtCursor(char, 0);
                 }
@@ -2912,6 +2949,7 @@ function Chat({
                 setEmojiOpen(false);
                 setPickerTab(null);
                 setReactionFor(null);
+                setSuperReaction(false);
               }}
             />
           </div>
@@ -3006,7 +3044,7 @@ function Chat({
         ) : null}
         {reactionPicker ? (
           <div
-            className="reaction-quickbar"
+            className={`reaction-quickbar ${superReaction ? 'super-armed' : ''}`}
             style={{
               left: Math.min(window.innerWidth - 300, Math.max(8, reactionPicker.x)),
               top: Math.min(window.innerHeight - 56, reactionPicker.y),
@@ -3019,13 +3057,25 @@ function Chat({
                 type="button"
                 onClick={() => {
                   const target = messages.find((m) => m.id === reactionPicker.messageId);
-                  if (target) reactWithPop(target, e);
+                  if (target) reactWithPop(target, e, { super: superReaction });
                   setReactionPicker(null);
+                  setSuperReaction(false);
                 }}
               >
                 {e}
               </button>
             ))}
+            <button
+              type="button"
+              className={`reaction-super-toggle ${superReaction ? 'active' : ''}`}
+              data-testid="super-reaction-toggle"
+              aria-label="Super Reaction"
+              aria-pressed={superReaction}
+              title={superReaction ? 'Super Reaction on — pick an emoji' : 'Super Reaction (free for everyone)'}
+              onClick={() => setSuperReaction((v) => !v)}
+            >
+              <SparkleIcon size={16} />
+            </button>
             <button
               type="button"
               className="reaction-more"
@@ -3350,7 +3400,7 @@ function memberActivityText(member) {
   return '';
 }
 
-function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
+function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, prioritySpeaker = false }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
   const color = memberRoleColor(member, guild);
@@ -3381,12 +3431,17 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
         </span>
         {line ? <span className="member-subline">{line}</span> : null}
         {owner ? <CrownIcon size={13} className="member-crown" /> : null}
+        {prioritySpeaker ? (
+          <span className="member-priority" title="Priority Speaker" aria-label="Priority Speaker">
+            <CrownIcon size={13} />
+          </span>
+        ) : null}
       </span>
     </div>
   );
 }
 
-function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
+function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, prioritySpeakerIds, width }) {
   const [query, setQuery] = useState('');
   const members = useMemo(() => {
     const list = (guild.members || []).filter((m) => m && m.user);
@@ -3409,6 +3464,7 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
       guild={guild}
       onMemberClick={onMemberClick}
       onMemberContextMenu={onMemberContextMenu}
+      prioritySpeaker={!!(prioritySpeakerIds && prioritySpeakerIds.has(String(m.user.id)))}
     />
   );
 
@@ -3440,7 +3496,11 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
   if (offline.length) groups.push({ key: 'offline', label: `Offline — ${offline.length}`, members: offline, dim: true });
 
   return (
-    <aside className="members" aria-label="Member list">
+    <aside
+      className="members"
+      aria-label="Member list"
+      style={width ? { width: `${width}px`, flexBasis: `${width}px` } : undefined}
+    >
       <div className="members-search">
         <input
           aria-label="Search members"
@@ -3973,6 +4033,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [toast, setToast] = useState(null);
   const [booted, setBooted] = useState(false);
   const [membersOpen, setMembersOpen] = useState(true);
+  const [membersWidth, setMembersWidth] = useState(() => {
+    const v = Number(storageGet('membersWidth'));
+    return v >= 200 && v <= 420 ? v : 268;
+  });
+  useEffect(() => {
+    storageSet('membersWidth', String(membersWidth));
+  }, [membersWidth]);
   const [wsStatus, setWsStatus] = useState('connecting');
   const [messageDisplay, setMessageDisplay] = useState(() => loadMessageDisplay());
   const [newDividerId, setNewDividerId] = useState(null);
@@ -4407,6 +4474,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         deafen: 'D',
         search: 'Ctrl+F',
         'mark-read': 'Shift+Esc',
+        'priority-speaker': 'P',
       };
       try {
         return { ...defaults, ...JSON.parse(storageGet('keybinds') || '{}') };
@@ -4468,11 +4536,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           if (snap && snap.joined) voiceRef.current?.setVideo?.(!snap.video);
           return;
         }
+        if (action === 'priority-speaker') {
+          e.preventDefault();
+          const snap = voiceRef.current?.getSnapshot?.();
+          if (snap && snap.joined && hasPerm(myPerms, 8)) voiceRef.current?.togglePrioritySpeaker?.();
+          return;
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [myPerms]);
 
   const mergeGuild = useCallback((full) => {
     const summary = {
@@ -5130,14 +5204,34 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             const list = [...(m.reactions || [])];
             const idx = list.findIndex((r) => r.emoji === data.emoji);
             const mine = data.userId === user.id;
+            const isSuper = !!data.super;
             if (idx >= 0) {
               const r = list[idx];
               const users = Array.isArray(r.users) ? r.users : [];
-              if (!users.includes(data.userId)) {
-                list[idx] = { ...r, count: (r.count || 0) + 1, users: [...users, data.userId], me: r.me || mine };
+              const superUsers = Array.isArray(r.superUsers) ? r.superUsers : [];
+              const added = !users.includes(data.userId);
+              const addedSuper = isSuper && !superUsers.includes(data.userId);
+              if (added || addedSuper) {
+                list[idx] = {
+                  ...r,
+                  count: added ? (r.count || 0) + 1 : r.count,
+                  users: added ? [...users, data.userId] : users,
+                  superCount: addedSuper ? (r.superCount || 0) + 1 : r.superCount || 0,
+                  superUsers: addedSuper ? [...superUsers, data.userId] : superUsers,
+                  me: r.me || mine,
+                  meSuper: r.meSuper || (mine && isSuper),
+                };
               }
             } else {
-              list.push({ emoji: data.emoji, count: 1, me: mine, users: [data.userId] });
+              list.push({
+                emoji: data.emoji,
+                count: 1,
+                superCount: isSuper ? 1 : 0,
+                me: mine,
+                meSuper: mine && isSuper,
+                users: [data.userId],
+                superUsers: isSuper ? [data.userId] : [],
+              });
             }
             return { ...m, reactions: list };
           })
@@ -5156,8 +5250,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 continue;
               }
               const users = (Array.isArray(r.users) ? r.users : []).filter((id) => id !== data.userId);
+              const superUsers = (Array.isArray(r.superUsers) ? r.superUsers : []).filter((id) => id !== data.userId);
               const count = Math.max(0, (r.count || 0) - 1);
-              if (count > 0) list.push({ ...r, count, users, me: data.userId === user.id ? false : r.me });
+              const superCount = Math.max(0, (r.superCount || 0) - (data.super ? 1 : 0));
+              if (count > 0) {
+                list.push({
+                  ...r,
+                  count,
+                  users,
+                  superCount,
+                  superUsers,
+                  me: data.userId === user.id ? false : r.me,
+                  meSuper: data.userId === user.id ? false : r.meSuper,
+                });
+              }
             }
             return { ...m, reactions: list };
           })
@@ -5989,11 +6095,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
 
   const handleToggleReaction = useCallback(
-    async (message, emoji) => {
+    async (message, emoji, opts = {}) => {
       try {
         const existing = (message.reactions || []).find((r) => r.emoji === emoji);
-        if (existing && existing.me) await removeReaction(message.id, emoji);
-        else await addReaction(message.id, emoji);
+        if (opts && opts.super) {
+          await addReaction(message.id, emoji, { super: true });
+        } else if (existing && existing.me) {
+          await removeReaction(message.id, emoji);
+        } else {
+          await addReaction(message.id, emoji);
+        }
       } catch (err) {
         showToast(err.message || 'Could not update reaction');
       }
@@ -6982,9 +7093,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       : null;
   const mobileOverlayTab = isMobile && (mobileTab === 'notifications' || mobileTab === 'you');
 
+  const prioritySpeakerIds = useMemo(() => {
+    const set = new Set();
+    Object.values((voiceSnap && voiceSnap.states) || {}).forEach((s) => {
+      if (s && s.prioritySpeaker && s.userId != null) set.add(String(s.userId));
+    });
+    return set;
+  }, [voiceSnap]);
+
   const memberListHandlers = {
     guild: membersGuild,
     userId: user.id,
+    prioritySpeakerIds,
     onMemberClick: (m, e) => {
       const rect = e.currentTarget.getBoundingClientRect();
       setProfilePopout({
@@ -6995,6 +7115,23 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     },
     onMemberContextMenu: openMemberContextMenu,
   };
+
+  function startMembersResize(e) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = membersWidth;
+    const move = (ev) => {
+      const maxByViewport = Math.max(200, window.innerWidth - 360);
+      const w = Math.max(200, Math.min(420, maxByViewport, startW + (startX - ev.clientX)));
+      setMembersWidth(w);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
 
   const topbarTitle =
     activeMobileTab === 'friends'
@@ -7273,6 +7410,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   guildId={null}
                   channelId={activeDm.id}
                   voiceStates={voiceSnap.states}
+                  canPrioritySpeaker
                   onDisconnect={() => {
                     try {
                       voice.leave?.();
@@ -7412,6 +7550,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             onDisconnect={stopVoice}
                             onMemberMenu={openVoiceMemberMenu}
                             headerExtra={voiceHeaderExtra}
+                            canPrioritySpeaker={hasPerm(myPerms, 8)}
                           />
                         ) : joinedHere ? (
                           <VoiceCallView
@@ -7424,6 +7563,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             onDisconnect={stopVoice}
                             onMemberMenu={openVoiceMemberMenu}
                             headerExtra={voiceHeaderExtra}
+                            canPrioritySpeaker={hasPerm(myPerms, 8)}
                           />
                         ) : (
                           <div className="voice-lobby">
@@ -7556,7 +7696,19 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 </div>
               ) : null}
             </main>
-            {!isMobile && membersOpen ? <MemberList {...memberListHandlers} /> : null}
+            {!isMobile && membersOpen ? (
+              <>
+                <div
+                  className="members-resizer"
+                  data-testid="members-resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Resize member list"
+                  onMouseDown={startMembersResize}
+                />
+                <MemberList {...memberListHandlers} width={membersWidth} />
+              </>
+            ) : null}
           </>
         ) : (
           <div className="no-guild">

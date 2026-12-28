@@ -670,7 +670,7 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
 export function PrivacySection({ user, toast, onRefreshDms }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
   const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
-  const [friendRequestRule, setFriendRequestRule] = useState(() => storageGet('friendRequestRule') || user.friendRequestRule || 'everyone');
+  const [friendRequestRule, setFriendRequestRule] = useState(user.friendRequestRule || 'everyone');
   const [blocks, setBlocks] = useState([]);
   const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
   const [busy, setBusy] = useState(false);
@@ -709,14 +709,16 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
   }
 
   async function saveFriendRequestRule(value) {
+    const previous = friendRequestRule;
     setFriendRequestRule(value);
-    storageSet('friendRequestRule', value);
     try {
-      await updateProfile({ friendRequestRule: value });
-    } catch {
-      /* server-side enforcement is best-effort; preference stays saved locally */
+      const updated = await updateProfile({ friendRequestRule: value });
+      if (updated && updated.friendRequestRule) setFriendRequestRule(updated.friendRequestRule);
+      toast?.('Friend request privacy updated', 'success');
+    } catch (err) {
+      setFriendRequestRule(previous);
+      toast?.(err.message || 'Could not update that setting');
     }
-    toast?.('Friend request privacy updated', 'success');
   }
 
   async function unblock(id) {
@@ -766,10 +768,10 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
         >
           <option value="everyone">Everyone</option>
           <option value="server_members">Users in my servers</option>
-          <option value="nobody">Nobody</option>
+          <option value="friends_of_friends">Friends of friends</option>
         </select>
         <div className="settings-row-hint">
-          Friend requests from people outside this rule are not shown to you.
+          People outside this rule can't send you friend requests.
         </div>
       </div>
 
@@ -1049,6 +1051,7 @@ const KEYBIND_DEFAULTS = [
   { id: 'search', label: 'Search messages', keys: 'Ctrl+F' },
   { id: 'mark-read', label: 'Mark channel as read', keys: 'Shift+Esc' },
   { id: 'camera', label: 'Toggle camera', keys: 'Ctrl+Shift+V' },
+  { id: 'priority-speaker', label: 'Toggle priority speaker', keys: 'P' },
 ];
 
 function keysFromEvent(e) {

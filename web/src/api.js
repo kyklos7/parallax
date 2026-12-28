@@ -117,8 +117,11 @@ export const sendMessage = (channelId, content, nonce, replyTo) =>
     body: { content, nonce, ...(replyTo ? { replyTo } : {}) },
   });
 
-export const addReaction = (messageId, emoji) =>
-  api(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`, { method: 'PUT', body: {} });
+export const addReaction = (messageId, emoji, opts = {}) =>
+  api(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`, {
+    method: 'PUT',
+    body: opts && opts.super ? { super: true } : {},
+  });
 export const removeReaction = (messageId, emoji) =>
   api(`/api/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`, { method: 'DELETE' });
 export const pinMessage = (channelId, messageId) =>

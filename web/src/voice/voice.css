@@ -404,6 +404,28 @@ button.voice-tile:hover {
   left: 5px;
 }
 
+.voice-tile-priority-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: rgba(250, 166, 26, 0.94);
+  color: #1a1a1e;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 12px rgba(250, 166, 26, 0.45);
+}
+
+.voice-tile-film .voice-tile-priority-badge,
+.voice-tile-strip .voice-tile-priority-badge {
+  top: 5px;
+  right: 5px;
+  padding: 2px 4px;
+}
+
 .voice-live-badge {
   display: inline-flex;
   align-items: center;
@@ -674,6 +696,11 @@ button.voice-tile:hover {
 
 .voice-btn-on {
   color: #fff;
+}
+
+.voice-btn-priority.voice-btn-on {
+  background: var(--yellow, #faa61a);
+  color: #1a1a1e;
 }
 
 .voice-btn-share-active {

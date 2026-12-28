@@ -248,6 +248,12 @@ export const HandIcon = ({ size, ...p }) => (
   </Svg>
 );
 
+export const PrioritySpeakerIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 8.5 8.5 12 12 5l3.5 7L20 8.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8.5Z" />
+  </Svg>
+);
+
 // ---------------------------------------------------------------------------
 // avatars + media surfaces
 // ---------------------------------------------------------------------------
@@ -324,19 +330,35 @@ export function VoiceAudioSinks({ snapshot }) {
   const peers = snapshot.peers || {};
   const localMuted = snapshot.localMuted || {};
   const localVolumes = snapshot.localVolumes || {};
+  const states = snapshot.states || {};
+  const speaking = snapshot.speaking || {};
+  const selfId = snapshot.userId != null ? String(snapshot.userId) : '';
+  const prioritySpeaking = Object.values(states).some(
+    (s) =>
+      s &&
+      String(s.userId) !== selfId &&
+      s.prioritySpeaker &&
+      speaking[s.userId] &&
+      (!snapshot.channelId || !s.channelId || String(s.channelId) === String(snapshot.channelId))
+  );
   return (
     <div className="voice-audio-sinks" aria-hidden="true">
-      {Object.values(peers).map((peer) =>
-        peer.audioStream ? (
+      {Object.values(peers).map((peer) => {
+        if (!peer || !peer.audioStream) return null;
+        const baseVolume =
+          localVolumes[peer.userId] != null ? Math.max(0, Math.min(1, localVolumes[peer.userId] / 100)) : 1;
+        const peerIsPriority = !!(states[peer.userId] && states[peer.userId].prioritySpeaker);
+        const duck = prioritySpeaking && !peerIsPriority ? 0.35 : 1;
+        return (
           <RemoteAudio
             key={peer.userId}
             stream={peer.audioStream}
             muted={snapshot.selfDeaf || !!localMuted[peer.userId]}
             sinkId={snapshot.audioOutputId}
-            volume={localVolumes[peer.userId] != null ? Math.max(0, Math.min(1, localVolumes[peer.userId] / 100)) : 1}
+            volume={baseVolume * duck}
           />
-        ) : null
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -404,7 +426,7 @@ export function VoiceTile({
       type={onClick ? 'button' : undefined}
       className={`voice-tile voice-tile-${variant} ${speaking ? 'voice-tile-speaking' : ''} ${
         showCam ? 'voice-tile-camera' : ''
-      } ${showScreenThumb ? 'voice-tile-sharing' : ''}`}
+      } ${showScreenThumb ? 'voice-tile-sharing' : ''} ${member.prioritySpeaker ? 'voice-tile-priority' : ''}`}
       data-voice-tile={member.userId}
       data-speaking={speaking ? 'true' : 'false'}
       style={tileAccent ? { '--tile-accent': tileAccent } : undefined}
@@ -423,6 +445,11 @@ export function VoiceTile({
       {member.streaming ? (
         <span className="voice-tile-live">
           <LiveBadge small={variant === 'strip'} />
+        </span>
+      ) : null}
+      {member.prioritySpeaker ? (
+        <span className="voice-tile-priority-badge" title="Priority Speaker" aria-label="Priority Speaker">
+          <PrioritySpeakerIcon size={variant === 'strip' ? 15 : 18} />
         </span>
       ) : null}
       {showName ? (
@@ -445,7 +472,14 @@ export function VoiceTile({
 // controls
 // ---------------------------------------------------------------------------
 
-export function VoiceControls({ client, snapshot, compact = false, onDisconnect, className = '' }) {
+export function VoiceControls({
+  client,
+  snapshot,
+  compact = false,
+  onDisconnect,
+  className = '',
+  canPrioritySpeaker = false,
+}) {
   const live = useVoice(client);
   const snap = snapshot || live;
   const leave = () => {
@@ -510,6 +544,19 @@ export function VoiceControls({ client, snapshot, compact = false, onDisconnect,
       >
         <ScreenIcon size={compact ? 18 : 22} />
       </button>
+      {canPrioritySpeaker ? (
+        <button
+          type="button"
+          className={`voice-btn voice-btn-priority ${snap.prioritySpeaker ? 'voice-btn-on' : ''}`}
+          data-testid="voice-priority-speaker"
+          aria-pressed={!!snap.prioritySpeaker}
+          aria-label={snap.prioritySpeaker ? 'Turn off Priority Speaker' : 'Turn on Priority Speaker'}
+          title={snap.prioritySpeaker ? 'Priority Speaker On' : 'Priority Speaker'}
+          onClick={() => client && client.setPrioritySpeaker && client.setPrioritySpeaker(!snap.prioritySpeaker)}
+        >
+          <PrioritySpeakerIcon size={compact ? 18 : 22} />
+        </button>
+      ) : null}
       <span className="voice-controls-divider" aria-hidden="true" />
       <button
         type="button"
@@ -709,6 +756,7 @@ export function VoiceCallView({
   initialMode = 'auto',
   onMemberMenu,
   headerExtra,
+  canPrioritySpeaker = false,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -726,6 +774,7 @@ export function VoiceCallView({
         selfDeaf: m.userId === selfId ? snapshot.selfDeaf : m.selfDeaf,
         video: m.userId === selfId ? snapshot.video : m.video,
         streaming: m.userId === selfId ? snapshot.streaming : m.streaming,
+        prioritySpeaker: m.userId === selfId ? snapshot.prioritySpeaker : m.prioritySpeaker,
       }));
       if (currentUser && selfId && !list.some((m) => m.userId === selfId)) {
         list.push({
@@ -736,6 +785,7 @@ export function VoiceCallView({
           selfDeaf: snapshot.selfDeaf,
           video: snapshot.video,
           streaming: snapshot.streaming,
+          prioritySpeaker: snapshot.prioritySpeaker,
         });
       }
     } else {
@@ -985,7 +1035,12 @@ export function VoiceCallView({
 
       {showControls ? (
         <div className="voice-controls-wrap">
-          <VoiceControls client={client} snapshot={snapshot} onDisconnect={onDisconnect} />
+          <VoiceControls
+            client={client}
+            snapshot={snapshot}
+            onDisconnect={onDisconnect}
+            canPrioritySpeaker={canPrioritySpeaker}
+          />
         </div>
       ) : null}
     </div>
@@ -1007,6 +1062,7 @@ export function VoiceStrip({
   className = '',
   onDisconnect,
   onExpand,
+  canPrioritySpeaker = false,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -1024,6 +1080,7 @@ export function VoiceStrip({
         selfDeaf: m.userId === selfId ? snapshot.selfDeaf : m.selfDeaf,
         video: m.userId === selfId ? snapshot.video : m.video,
         streaming: m.userId === selfId ? snapshot.streaming : m.streaming,
+        prioritySpeaker: m.userId === selfId ? snapshot.prioritySpeaker : m.prioritySpeaker,
       }));
       if (currentUser && selfId && !list.some((m) => m.userId === selfId)) {
         list.push({
@@ -1034,6 +1091,7 @@ export function VoiceStrip({
           selfDeaf: snapshot.selfDeaf,
           video: snapshot.video,
           streaming: snapshot.streaming,
+          prioritySpeaker: snapshot.prioritySpeaker,
         });
       }
     } else {
@@ -1077,7 +1135,13 @@ export function VoiceStrip({
           </div>
         ) : null}
         {snapshot.rttMs != null ? <div className="voice-strip-latency">{snapshot.rttMs} ms</div> : null}
-        <VoiceControls client={client} snapshot={snapshot} compact onDisconnect={onDisconnect} />
+        <VoiceControls
+          client={client}
+          snapshot={snapshot}
+          compact
+          onDisconnect={onDisconnect}
+          canPrioritySpeaker={canPrioritySpeaker}
+        />
       </div>
       {snapshot.screenShareError ? (
         <div className="voice-error-toast voice-error-toast-inline" role="alert">

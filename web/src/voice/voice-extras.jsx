@@ -144,6 +144,7 @@ export function StageView({
   onDisconnect,
   onMemberMenu,
   headerExtra,
+  canPrioritySpeaker = false,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -348,7 +349,13 @@ export function StageView({
               Move me to audience
             </button>
           ) : null}
-          <VoiceControls client={client} snapshot={snapshot} compact onDisconnect={onDisconnect} />
+          <VoiceControls
+            client={client}
+            snapshot={snapshot}
+            compact
+            onDisconnect={onDisconnect}
+            canPrioritySpeaker={canPrioritySpeaker}
+          />
         </div>
       ) : null}
 

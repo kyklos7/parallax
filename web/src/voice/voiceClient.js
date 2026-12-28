@@ -40,6 +40,7 @@ export const EMPTY_VOICE_SNAPSHOT = Object.freeze({
   connectionStatus: 'idle',
   selfMute: false,
   selfDeaf: false,
+  prioritySpeaker: false,
   video: false,
   streaming: false,
   screenShareAudio: null,
@@ -298,6 +299,7 @@ export class VoiceClient {
     this._selfDeaf = !!options.selfDeaf;
     this._video = false;
     this._streaming = false;
+    this._prioritySpeaker = false;
     this._startedAt = null;
 
     // local media
@@ -418,6 +420,7 @@ export class VoiceClient {
       selfDeaf: this._selfDeaf,
       video: this._video,
       streaming: this._streaming,
+      prioritySpeaker: this._prioritySpeaker,
     });
   }
 
@@ -650,6 +653,7 @@ export class VoiceClient {
 
     this._video = false;
     this._streaming = false;
+    this._prioritySpeaker = false;
     this._joined = false;
     this._startedAt = null;
     this._avgRtt = null;
@@ -683,6 +687,7 @@ export class VoiceClient {
       selfDeaf: this._selfDeaf,
       video: this._video,
       streaming: this._streaming,
+      prioritySpeaker: this._prioritySpeaker,
       suppress: !!(this._stage && Array.isArray(this._stage.speakers) && !this._stage.speakers.includes(this.userId) && this._stage.audienceCount > 0),
     };
   }
@@ -726,6 +731,7 @@ export class VoiceClient {
       suppress: !!raw.suppress,
       video: !!raw.video,
       streaming: !!raw.streaming,
+      prioritySpeaker: !!raw.prioritySpeaker,
     };
   }
 
@@ -1469,6 +1475,25 @@ export class VoiceClient {
   }
 
   // -------------------------------------------------------------------------
+  // priority speaker
+  // -------------------------------------------------------------------------
+
+  setPrioritySpeaker(value) {
+    const next = !!value;
+    if (!this._joined) return;
+    if (next === this._prioritySpeaker) return;
+    this._prioritySpeaker = next;
+    this._updateSelfState();
+    this._broadcastState();
+    this._emit();
+  }
+
+  togglePrioritySpeaker() {
+    this.setPrioritySpeaker(!this._prioritySpeaker);
+    return this._prioritySpeaker;
+  }
+
+  // -------------------------------------------------------------------------
   // camera
   // -------------------------------------------------------------------------
 
@@ -2168,6 +2193,7 @@ export class VoiceClient {
       connectionStatus: this._connectionStatus,
       selfMute: this._selfMute,
       selfDeaf: this._selfDeaf,
+      prioritySpeaker: this._prioritySpeaker,
       video: this._video,
       streaming: this._streaming,
       screenShareAudio: this._screenShareAudio,

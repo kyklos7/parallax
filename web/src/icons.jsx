@@ -300,3 +300,12 @@ export const VoicemailIcon = ({ size = 20, ...p }) => (
     <path d="M12 6a6 6 0 0 1 5.7 8H18a4 4 0 1 1 1.3-7.7A6 6 0 0 1 12 6Zm0 2a4 4 0 0 0-3.8 5.1A4 4 0 1 1 6 8.9 4 4 0 0 0 12 8Z" fill="currentColor" />
   </Svg>
 );
+
+export const LockGlyph = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+    <path
+      d="M7 10V8a5 5 0 0 1 10 0v2h1.2c.7 0 1.3.6 1.3 1.3v8.4c0 .7-.6 1.3-1.3 1.3H5.8c-.7 0-1.3-.6-1.3-1.3v-8.4c0-.7.6-1.3 1.3-1.3H7Zm2 0h6V8a3 3 0 0 0-6 0v2Z"
+      fill="currentColor"
+    />
+  </svg>
+);

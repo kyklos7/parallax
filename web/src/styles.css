@@ -5447,6 +5447,437 @@ a:hover {
 .cs-modal {
   max-width: 780px;
 }
+
+/* Full Discord channel-settings sheet: left rail + scrollable pane */
+.cs-modal-full {
+  position: relative;
+  display: flex;
+  width: min(960px, 96vw);
+  max-width: 960px;
+  height: min(760px, 92vh);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.cs-rail {
+  width: 210px;
+  flex: 0 0 210px;
+  padding: 20px 10px;
+  background: var(--lower);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+}
+
+.cs-rail-head {
+  padding: 0 8px 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cs-rail-chan {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.cs-rail-cat {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cs-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text-normal);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.cs-rail-item:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.cs-rail-item.active {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+
+.cs-rail-item.danger {
+  margin-top: 8px;
+  color: #f87171;
+}
+
+.cs-rail-item.danger:hover {
+  background: rgba(240, 71, 71, 0.14);
+  color: #ff9a9a;
+}
+
+.cs-rail-dot {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--hover-strong);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.cs-rail-dot-info {
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+
+.cs-rail-sep {
+  height: 1px;
+  margin: 10px 6px;
+  background: var(--border);
+}
+
+.cs-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 28px 40px 32px;
+  overflow-y: auto;
+  background: var(--modal);
+}
+
+.cs-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.cs-close:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.cs-page-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.cs-page-sub {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cs-subhead {
+  margin: 18px 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.cs-topic-box {
+  position: relative;
+  border-radius: 6px;
+  background: var(--input-bg, var(--lowest));
+  border: 1px solid var(--border);
+}
+
+.cs-topic-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 6px 6px 0 0;
+  background: var(--lower);
+}
+
+.cs-topic-toolbar button {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.cs-topic-toolbar button:hover {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+
+.cs-topic-toolbar-spacer {
+  flex: 1;
+}
+
+.cs-topic-emoji {
+  position: absolute;
+  right: 8px;
+  top: 38px;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--menu);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.cs-topic-emoji button {
+  font-size: 18px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.cs-topic-emoji button:hover {
+  background: var(--hover);
+}
+
+.cs-topic-box textarea {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  outline: none;
+  resize: vertical;
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.cs-topic-count {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.cs-radio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.cs-radio-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.cs-radio-row input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cs-radio-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cs-radio-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.cs-sync-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--lower);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--text-normal);
+}
+
+.cs-sync-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: #ffc857;
+  font-size: 15px;
+}
+
+.cs-private-card {
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background: var(--lower);
+  border: 1px solid var(--border);
+}
+
+.cs-advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0 14px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.cs-advanced-toggle svg {
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.cs-chev-open {
+  transform: rotate(180deg);
+}
+
+.cs-perm-group-title {
+  margin: 14px 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.cs-perm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  margin-bottom: 14px;
+  border-radius: 6px;
+  background: var(--input-bg, var(--lowest));
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.cs-perm-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.cs-perm-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cs-perm-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.cs-perm-desc {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+
+.cs-tristate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.cs-tristate-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+  background: transparent;
+}
+
+.cs-tristate-btn.deny {
+  color: #f87171;
+}
+
+.cs-tristate-btn.allow {
+  color: #4ade80;
+}
+
+.cs-tristate-btn.active {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+
+.cs-tristate-btn.deny.active {
+  color: #ff6b6b;
+}
+
+.cs-tristate-btn.allow.active {
+  color: #3fe07b;
+}
+
+.cs-perm-row {
+  align-items: flex-start;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.cs-perm-editor .cs-perm-row {
+  border-top: 1px solid var(--border);
+}
+
+.cs-perm-editor .cs-perm-group {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.cs-perm-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .cs-pane {
   display: flex;
   flex-direction: column;

@@ -1203,6 +1203,29 @@ function MessageRow({
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
               <LinkPreviewCards content={message.content} ctx={ctx} />
+              {message.tts ? (
+                <button
+                  type="button"
+                  className="msg-tts-btn"
+                  data-testid="tts-play"
+                  title="Play message aloud"
+                  onClick={() => {
+                    try {
+                      if (typeof window === 'undefined' || !window.speechSynthesis) return;
+                      window.speechSynthesis.cancel();
+                      const utter = new SpeechSynthesisUtterance(
+                        String(message.content || '').replace(/<[^>]+>/g, ' ')
+                      );
+                      utter.rate = 1;
+                      window.speechSynthesis.speak(utter);
+                    } catch {
+                      /* speech synthesis unavailable */
+                    }
+                  }}
+                >
+                  <VolumeIcon size={14} /> Play TTS
+                </button>
+              ) : null}
               {message.sticker ? (
                 <div className="msg-sticker-wrap">
                   <img

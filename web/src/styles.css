@@ -9477,3 +9477,158 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   .gs-boosts-layout { grid-template-columns: 1fr; }
   .gs-boost-levels, .gs-boost-extra-grid { grid-template-columns: 1fr; }
 }
+
+/* Round 7: Discord-style server trait chip row (Server Profile). */
+.gs-traits-chips { gap: 8px; margin-top: 8px; }
+.gs-trait-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 5px 12px; border-radius: 8px;
+  background: var(--hover, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--border-strong, #1e1f22);
+  color: var(--text-strong, #f2f3f5); font-size: 13px; font-weight: 500;
+}
+.gs-trait-chip-empty { color: var(--muted-2, #949ba4); opacity: 0.55; font-weight: 400; }
+.gs-trait-chip-remove {
+  background: none; border: none; color: inherit; cursor: pointer;
+  padding: 0 2px; font-size: 15px; line-height: 1; opacity: 0.75;
+}
+.gs-trait-chip-remove:hover { opacity: 1; }
+.gs-trait-add-chip { cursor: pointer; font-family: inherit; color: var(--blurple, #5865f2); border-style: dashed; }
+.gs-trait-add-chip:hover { background: var(--hover, rgba(88, 101, 242, 0.15)); }
+.gs-trait-picker { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; max-width: 460px; }
+.gs-trait-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
+.gs-trait-suggestion {
+  border: 1px solid var(--border-strong, #1e1f22); background: var(--input-bg, #1e1f22);
+  color: var(--text, #dbdee1); border-radius: 6px; padding: 4px 10px; font-size: 12px;
+  cursor: pointer; font-family: inherit;
+}
+.gs-trait-suggestion:hover { background: var(--hover, rgba(255, 255, 255, 0.08)); }
+
+/* Round 7: notification flyout "Use Category Defaults" submenu affordance. */
+.notif-flyout .notif-category-default {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  border: none; background: transparent; text-align: left; font-family: inherit;
+  padding: 6px 6px; cursor: pointer;
+}
+.notif-flyout .notif-category-default:hover { background: var(--hover, rgba(255, 255, 255, 0.06)); }
+.notif-flyout .notif-category-default .notif-level-text { display: block; }
+.notif-submenu-chev { color: var(--muted-2, #949ba4); display: inline-flex; }
+
+/* Round 7: centered Edit Profile modal (1040x690, Discord shell). */
+.epm-overlay { display: flex; align-items: center; justify-content: center; }
+.epm-modal {
+  position: relative;
+  width: min(1040px, calc(100vw - 32px));
+  height: min(690px, calc(100dvh - 32px));
+  background: var(--modal);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  display: flex;
+}
+.epm-modal > .modal-close { position: absolute; top: 12px; right: 12px; z-index: 3; }
+.epm-form { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.epm-columns {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px 24px 0;
+  flex: 1;
+  min-height: 0;
+}
+.epm-col { min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-bottom: 16px; }
+.epm-col-preview { padding-right: 16px; border-right: 1px solid var(--border, rgba(255,255,255,0.06)); }
+.epm-preview-card { width: 100%; }
+.epm-full-settings { align-self: flex-start; }
+.epm-hero { padding-right: 32px; }
+.epm-hero-title { font-size: 20px; font-weight: 700; color: var(--text-strong, #f2f3f5); }
+.epm-hero-sub { font-size: 13px; color: var(--muted-2, #949ba4); margin-top: 4px; }
+.epm-block {
+  background: var(--surface-2, #2b2d31);
+  border: 1px solid var(--border-strong, #1e1f22);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.epm-block-title { font-size: 13px; font-weight: 600; color: var(--text-strong, #f2f3f5); }
+.epm-input, .epm-textarea, .epm-select {
+  width: 100%;
+  background: var(--input-bg, #1e1f22);
+  color: var(--text, #dbdee1);
+  border: 1px solid var(--border-strong, #1e1f22);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.epm-textarea { resize: vertical; min-height: 72px; line-height: 1.4; }
+.epm-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.epm-chip {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
+  border: 1px solid var(--border-strong, #1e1f22);
+  background: var(--input-bg, #1e1f22);
+  border-radius: 6px; padding: 6px 8px; cursor: pointer; font-family: inherit;
+  color: var(--text, #dbdee1);
+}
+.epm-chip.active { border-color: var(--blurple, #5865f2); box-shadow: 0 0 0 1px var(--blurple, #5865f2); }
+.epm-chip-label { font-size: 11px; color: var(--muted-2, #949ba4); }
+.epm-chip-effect .cos-effect-preview { width: 44px; height: 26px; border-radius: 4px; display: inline-block; }
+.epm-swatch-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.epm-swatch {
+  width: 28px; height: 28px; border-radius: 6px; border: 2px solid transparent; cursor: pointer; padding: 0;
+}
+.epm-swatch.active { border-color: var(--text-strong, #f2f3f5); }
+.epm-activity-row { display: flex; gap: 8px; }
+.epm-activity-row .epm-select { width: 130px; flex: 0 0 130px; }
+.epm-widget-list { display: flex; flex-direction: column; gap: 6px; }
+.epm-widget-row { display: flex; align-items: center; gap: 8px; }
+.epm-widget-kind { font-size: 12px; font-weight: 600; color: var(--text-strong, #f2f3f5); min-width: 72px; }
+.epm-widget-hint { font-size: 12px; color: var(--muted-2, #949ba4); flex: 1; }
+.epm-widget-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.epm-footer {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  padding: 14px 24px; border-top: 1px solid var(--border, rgba(255,255,255,0.06));
+  background: var(--modal);
+  flex: 0 0 auto;
+}
+.epm-name-row { display: flex; align-items: center; gap: 6px; }
+.epm-nameplate-glow { position: relative; }
+.epm-effect-chip {
+  display: inline-block; margin-top: 6px; font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  background: var(--hover, rgba(255,255,255,0.08)); color: var(--text-strong, #f2f3f5);
+}
+.epm-preview-widgets { display: flex; flex-direction: column; gap: 6px; }
+.epm-preview-widget { display: flex; flex-direction: column; gap: 2px; background: var(--input-bg, #1e1f22); border-radius: 6px; padding: 6px 8px; }
+.epm-widget-text { font-size: 12px; color: var(--text, #dbdee1); word-break: break-word; }
+@media (max-width: 820px) {
+  .epm-columns { grid-template-columns: minmax(0, 1fr); }
+  .epm-col-preview { border-right: 0; border-bottom: 1px solid var(--border, rgba(255,255,255,0.06)); padding-right: 0; padding-bottom: 12px; }
+}
+
+/* Round 7: voice input device menu — Input Profile radios + Input Level meter. */
+.device-menu-section { padding: 8px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.device-menu-section-title { font-size: 11px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.device-menu-radio { display: flex; align-items: flex-start; gap: 8px; padding: 5px 6px; border-radius: 5px; cursor: pointer; }
+.device-menu-radio:hover { background: var(--hover); }
+.device-menu-radio.active { background: var(--hover); }
+.device-menu-radio input { margin-top: 2px; accent-color: var(--blurple); }
+.device-menu-radio-copy { display: flex; flex-direction: column; gap: 1px; }
+.device-menu-radio-label { font-size: 13px; color: var(--text-strong); }
+.device-menu-radio-hint { font-size: 11px; color: var(--muted); }
+.device-menu-meter { padding: 8px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.device-menu-meter-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-strong); }
+.device-menu-meter-bar { height: 6px; border-radius: 3px; background: var(--input-bg, #1e1f22); overflow: hidden; }
+.device-menu-meter-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--green, #57f287), var(--yellow, #f0b232)); transition: width 80ms linear; }
+
+/* Round 7: member list role group headers with badge + count. */
+.member-group-head { display: flex; align-items: center; gap: 6px; }
+.member-group-label { font-weight: 600; }
+.member-group-count {
+  font-size: 11px; color: var(--muted-2, #949ba4); background: var(--hover, rgba(255,255,255,0.06));
+  border-radius: 999px; padding: 0 6px; line-height: 16px; font-variant-numeric: tabular-nums;
+}
+.member-group-sub { font-size: 11px; color: var(--muted-2, #949ba4); margin-left: auto; }
+.member-section-dim .member-group { opacity: 0.85; }

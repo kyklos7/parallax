@@ -85,7 +85,7 @@ export default async function guildInviteSuite({ world, browser, t }) {
 
     await t.check('A creates invite via UI (8-char code + invite URL)', async () => {
       await a.page.click('button[aria-label="Server menu"]');
-      await a.page.click('.guild-menu-item:has-text("Invite People")');
+      await a.page.click('.guild-menu-item:has-text("Invite to Server")');
       await a.page.waitForSelector('#invite-code', { timeout: 10000 });
       const code = (await a.page.locator('#invite-code').innerText()).trim();
       const url = await a.page.locator('#invite-url').inputValue();

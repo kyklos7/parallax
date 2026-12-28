@@ -11,8 +11,17 @@ function deviceLabel(devices, kind, activeId) {
 }
 
 function DeviceMenu({ kind, voice, onOpenSettings, onClose }) {
-  const { devices, audioInputId, audioOutputId, canSelectOutput, setAudioInput, setAudioOutput, refreshDevices } =
-    useVoiceDevices(voice);
+  const {
+    devices,
+    audioInputId,
+    audioOutputId,
+    canSelectOutput,
+    processing,
+    setAudioInput,
+    setAudioOutput,
+    setProcessing,
+    refreshDevices,
+  } = useVoiceDevices(voice);
   const [volume, setVolume] = useState(() => {
     try {
       const raw = localStorage.getItem(kind === 'input' ? 'voice_input_volume' : 'voice_output_volume');
@@ -21,11 +30,89 @@ function DeviceMenu({ kind, voice, onOpenSettings, onClose }) {
       return 100;
     }
   });
+  const [profile, setProfile] = useState(() => {
+    try {
+      return localStorage.getItem('voice_input_profile') || 'isolation';
+    } catch {
+      return 'isolation';
+    }
+  });
+  const [level, setLevel] = useState(0);
   const ref = useRef(null);
 
   useEffect(() => {
     refreshDevices?.();
   }, [refreshDevices]);
+
+  // Live input level meter: own mic analyser when connected, otherwise a
+  // browser getUserMedia probe while the menu is open (best effort).
+  useEffect(() => {
+    if (kind !== 'input') return undefined;
+    let alive = true;
+    let raf = 0;
+    let stream = null;
+    let ctx = null;
+    let analyser = null;
+    let buf = null;
+    const client = voice;
+    const tick = () => {
+      if (!alive) return;
+      let rms = 0;
+      if (client && typeof client._localRms === 'function' && client._analyser) {
+        rms = client._localRms() || 0;
+      } else if (analyser && buf) {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i += 1) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        rms = Math.sqrt(sum / buf.length);
+      }
+      setLevel(Math.min(100, Math.max(0, Math.round(Math.sqrt(rms) * 420))));
+      raf = window.requestAnimationFrame(tick);
+    };
+    (async () => {
+      try {
+        if (voice && voice._analyser) {
+          tick();
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!alive) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ctx = new AC();
+        const src = ctx.createMediaStreamSource(stream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        buf = new Uint8Array(analyser.fftSize);
+        src.connect(analyser);
+        tick();
+      } catch {
+        // No mic permission: leave the meter at 0 rather than throwing.
+        setLevel(0);
+      }
+    })();
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(raf);
+      if (stream) {
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          /* ignore */
+        }
+      }
+      if (ctx) {
+        try {
+          ctx.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [kind, voice]);
 
   useEffect(() => {
     const onDown = (e) => {
@@ -57,17 +144,56 @@ function DeviceMenu({ kind, voice, onOpenSettings, onClose }) {
   const currentLabel = deviceLabel(devices, isInput ? 'audioinput' : 'audiooutput', activeId);
   const canPickOutput = !isInput && canSelectOutput;
 
+  async function chooseProfile(id) {
+    setProfile(id);
+    try {
+      localStorage.setItem('voice_input_profile', id);
+    } catch {
+      /* ignore */
+    }
+    // Map the radios onto the existing WebRTC processing flags.
+    const map = {
+      isolation: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+      studio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+      custom: null,
+    };
+    if (map[id] && typeof setProcessing === 'function') {
+      try {
+        await setProcessing(map[id]);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
   return (
     <div className="device-menu" ref={ref} role="menu" aria-label={isInput ? 'Input device' : 'Output device'}>
       <div className="device-menu-head">{isInput ? 'Input Device' : 'Output Device'}</div>
       <div className="device-menu-current">{currentLabel}</div>
+      {isInput ? (
+        <label className="device-menu-field">
+          <span>Input Device</span>
+          <select
+            aria-label="Input device"
+            value={activeId || ''}
+            onChange={(e) => setAudioInput(e.target.value)}
+          >
+            <option value="">Default</option>
+            {list.map((d) => (
+              <option key={d.deviceId || d.label} value={d.deviceId}>
+                {d.label || 'Device'}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {canPickOutput ? (
         <label className="device-menu-field">
-          <span>{isInput ? 'Input Device' : 'Output Device'}</span>
+          <span>Output Device</span>
           <select
-            aria-label={isInput ? 'Input device' : 'Output device'}
+            aria-label="Output device"
             value={activeId || ''}
-            onChange={(e) => (isInput ? setAudioInput(e.target.value) : setAudioOutput(e.target.value))}
+            onChange={(e) => setAudioOutput(e.target.value)}
           >
             <option value="">Default</option>
             {list.map((d) => (
@@ -80,9 +206,48 @@ function DeviceMenu({ kind, voice, onOpenSettings, onClose }) {
       ) : null}
       {isInput ? (
         <>
+          <div className="device-menu-section" role="radiogroup" aria-label="Input Profile">
+            <div className="device-menu-section-title">Input Profile</div>
+            {[
+              { id: 'isolation', label: 'Voice Isolation', hint: 'Suppresses background noise and echo.' },
+              { id: 'studio', label: 'Studio', hint: 'Clean mic for music and streaming.' },
+              { id: 'custom', label: 'Custom', hint: 'Use the Voice Settings processing toggles.' },
+            ].map((opt) => (
+              <label
+                key={opt.id}
+                className={`device-menu-radio ${profile === opt.id ? 'active' : ''}`}
+                data-testid={`input-profile-${opt.id}`}
+              >
+                <input
+                  type="radio"
+                  name="voice-input-profile"
+                  value={opt.id}
+                  checked={profile === opt.id}
+                  onChange={() => chooseProfile(opt.id)}
+                />
+                <span className="device-menu-radio-copy">
+                  <span className="device-menu-radio-label">{opt.label}</span>
+                  <span className="device-menu-radio-hint">{opt.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="device-menu-meter" data-testid="input-level-meter" aria-label="Input Level">
+            <div className="device-menu-meter-head">
+              <span>Input Level</span>
+              <span className="device-menu-muted">{level}%</span>
+            </div>
+            <div className="device-menu-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={level}>
+              <span className="device-menu-meter-fill" style={{ width: `${level}%` }} />
+            </div>
+          </div>
           <div className="device-menu-row">
-            <span>Input Profile</span>
-            <span className="device-menu-muted">Voice Isolation</span>
+            <span>Input Processing</span>
+            <span className="device-menu-muted">
+              {[processing?.echoCancellation && 'Echo', processing?.noiseSuppression && 'Noise', processing?.autoGainControl && 'AGC']
+                .filter(Boolean)
+                .join(' · ') || 'Off'}
+            </span>
           </div>
         </>
       ) : null}

@@ -416,9 +416,10 @@ export default async function finalUiSuite({ world, browser, t }) {
     eq(onb.status, 200, 'save onboarding prompt');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
-      await p.page.click('button[aria-label="Server menu"]');
-      await p.page.locator('.guild-menu-item', { hasText: 'Server Guide' }).click();
-      await p.page.waitForURL((u) => u.pathname === `/guide/${guild.id}`, { timeout: 10000 });
+      // Round 7: Server Guide was dropped from the server menu (Discord has no
+      // such entry); the guide page still exists at /guide/:guildId for
+      // onboarding links. Navigate directly to keep the onboarding coverage.
+      await p.page.goto(`${world.web}/guide/${guild.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="server-guide-page"]', { timeout: 12000 });
       await p.page.locator('.guide-hero', { hasText: guild.name }).waitFor({ timeout: 12000 });
       const text = await p.page.locator('[data-testid="server-guide-page"]').innerText();

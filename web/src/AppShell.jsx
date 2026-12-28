@@ -27,6 +27,7 @@ import {
   SearchIcon,
   SmileIcon,
   SparkleIcon,
+  StarIcon,
   HelpIcon,
   PinIcon,
   PlusIcon,
@@ -49,6 +50,7 @@ import GettingStarted from './components/GettingStarted.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
 import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
+import EditProfileModal from './components/EditProfileModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
 import UserPanel from './components/UserPanel.jsx';
@@ -378,6 +380,7 @@ function ChannelSidebar({
   onInvite,
   onOpenSettings,
   onOpenGuide,
+  onOpenAppDirectory,
   onEditChannel,
   onUserMenu,
   onUserStatusMenu,
@@ -728,26 +731,6 @@ function ChannelSidebar({
       </button>
       {menuOpen ? (
         <div className="guild-menu" onClick={(e) => e.stopPropagation()}>
-          {onBoost ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onBoost();
-              }}
-            >
-              <GiftIcon size={15} /> Server Boost
-            </button>
-          ) : null}
-          <button
-            className="guild-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onInvite();
-            }}
-          >
-            <LinkIcon size={15} /> Invite People
-          </button>
           <button
             className="guild-menu-item"
             onClick={() => {
@@ -761,11 +744,22 @@ function ChannelSidebar({
             className="guild-menu-item"
             onClick={() => {
               setMenuOpen(false);
-              onCreateChannel();
+              onInvite();
             }}
           >
-            <HashIcon size={15} /> Create Channel
+            <LinkIcon size={15} /> Invite to Server
           </button>
+          {onCreateChannel ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onCreateChannel();
+              }}
+            >
+              <HashIcon size={15} /> Create Channel
+            </button>
+          ) : null}
           {onCreateCategory ? (
             <button
               className="guild-menu-item"
@@ -788,26 +782,15 @@ function ChannelSidebar({
               <GiftIcon size={15} /> Create Event
             </button>
           ) : null}
-          {onBrowseChannels ? (
+          {onOpenAppDirectory ? (
             <button
               className="guild-menu-item"
               onClick={() => {
                 setMenuOpen(false);
-                onBrowseChannels();
+                onOpenAppDirectory();
               }}
             >
-              Browse Channels
-            </button>
-          ) : null}
-          {onOpenGuide ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenGuide();
-              }}
-            >
-              Server Guide
+              <SearchIcon size={15} /> App Directory
             </button>
           ) : null}
           <div className="guild-menu-divider" />
@@ -4091,6 +4074,9 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
     />
   );
 
+  // Discord's member list: hoisted role groups first (badge + role name +
+  // count), then Members (everyone online without a hoisted role), then
+  // Offline. Every group header is a role badge + count.
   const hoisted = (guild.roles || [])
     .filter((r) => r && r.id !== guild.id && r.hoist)
     .sort((a, b) => (b.position || 0) - (a.position || 0));
@@ -4100,23 +4086,39 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
   for (const role of hoisted) {
     const membersForRole = online.filter((m) => {
       if (assigned.has(m.user.id)) return false;
-      if (!(m.roles || []).includes(role.id)) return false;
-      // Highest hoisted role wins.
-      return true;
+      return (m.roles || []).includes(role.id);
     });
     if (!membersForRole.length) continue;
     membersForRole.forEach((m) => assigned.add(m.user.id));
     groups.push({
       key: role.id,
       label: role.name,
+      role,
       color: roleColorHex(role.color),
       icon: role.icon || null,
+      count: membersForRole.length,
       members: membersForRole,
     });
   }
   const restOnline = online.filter((m) => !assigned.has(m.user.id));
-  if (restOnline.length) groups.push({ key: 'online', label: `Online — ${restOnline.length}`, members: restOnline });
-  if (offline.length) groups.push({ key: 'offline', label: `Offline — ${offline.length}`, members: offline, dim: true });
+  if (restOnline.length) {
+    groups.push({
+      key: 'online',
+      label: 'Members',
+      subLabel: 'Online',
+      count: restOnline.length,
+      members: restOnline,
+    });
+  }
+  if (offline.length) {
+    groups.push({
+      key: 'offline',
+      label: 'Offline',
+      count: offline.length,
+      members: offline,
+      dim: true,
+    });
+  }
 
   return (
     <aside
@@ -4137,10 +4139,16 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
           <div className="members-empty">No members match that search.</div>
         ) : (
           groups.map((g) => (
-            <div key={g.key} className="member-section">
-              <div className="member-group" style={g.color ? { color: g.color } : undefined}>
-                {g.icon ? <RoleIcon icon={g.icon} size={14} /> : g.color ? <span className="member-group-dot" style={{ background: g.color }} /> : null}
-                {g.label}
+            <div key={g.key} className={`member-section ${g.dim ? 'member-section-dim' : ''}`}>
+              <div
+                className="member-group member-group-head"
+                style={g.color ? { color: g.color } : undefined}
+                data-testid={`member-group-${g.key}`}
+              >
+                {g.icon ? <RoleIcon icon={g.icon} size={14} /> : g.role ? <span className="member-group-dot" style={{ background: g.color || 'var(--muted-2)' }} /> : null}
+                <span className="member-group-label">{g.label}</span>
+                <span className="member-group-count" aria-label={`${g.count} members`}>{g.count}</span>
+                {g.subLabel ? <span className="member-group-sub">{g.subLabel}</span> : null}
               </div>
               {g.members.map(row)}
             </div>
@@ -4929,6 +4937,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [channelParent, setChannelParent] = useState(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [hideVoiceNames, setHideVoiceNames] = useState(() => {
     try {
       return localStorage.getItem('hide_voice_names') === '1';
@@ -4971,6 +4980,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     });
   }, []);
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
+  const [guildSettingsInitialSection, setGuildSettingsInitialSection] = useState(null);
   const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
   const [rulesGate, setRulesGate] = useState(null);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
@@ -4999,6 +5009,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [savedRefresh, setSavedRefresh] = useState(0);
   const [pinnedDms, setPinnedDms] = useState(() => (Array.isArray(user.pinnedDms) ? user.pinnedDms : []));
   const [pinnedChannels, setPinnedChannels] = useState(() => (Array.isArray(user.pinnedChannels) ? user.pinnedChannels : []));
+  const [favouriteChannels, setFavouriteChannels] = useState(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('parallax_favourite_channels') || '[]');
+      return Array.isArray(raw) ? raw.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [mutedChannelIds, setMutedChannelIds] = useState([]);
   const [bulkLeaveOpen, setBulkLeaveOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
@@ -5027,6 +5046,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [notifModal, setNotifModal] = useState(null);
   const [mentionRequest, setMentionRequest] = useState(null);
   const [notifNonce, setNotifNonce] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    fetchNotificationSettings()
+      .then((res) => {
+        if (cancelled || !res) return;
+        setMutedChannelIds((res.channels || []).filter((x) => x.level === 'none').map((x) => String(x.id)));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [notifNonce]);
   const isMobile = useIsMobile();
   const keyboardOpen = useVisualViewport(isMobile);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -6571,7 +6602,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         { label: 'Do Not Disturb', icon: <span className="status-menu-dot status-dnd" />, onClick: () => setPresence('dnd') },
         { label: 'Invisible', icon: <span className="status-menu-dot status-offline" />, onClick: () => setPresence('invisible') },
         { divider: true },
-        { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => openSettings('profiles') },
+        { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => setEditProfileOpen(true) },
         { divider: true },
         { label: 'Log Out', icon: <DoorIcon size={16} />, danger: true, onClick: () => onLogout?.() },
       ],
@@ -6581,28 +6612,127 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   function openChannelContextMenu(c, e) {
     e.preventDefault();
     e.stopPropagation();
-    if (c.type === 2) {
-      // Discord's voice-channel menu (distinct from text channels).
-      const items = [
-        {
-          label: 'Mark As Read',
-          icon: <CheckIcon size={16} />,
-          onClick: () => markChannelRead(c.id),
+    const cats = (channels || []).filter((x) => x.type === 4);
+    const moveChildren = [];
+    for (const cat of cats) {
+      if (String(cat.id) === String(c.parentId)) continue;
+      moveChildren.push({
+        label: cat.name,
+        onClick: async () => {
+          try {
+            const updated = await updateChannel(c.id, { parentId: cat.id });
+            applyChannelUpdate(updated || { id: c.id, parentId: cat.id });
+            showToast(`Moved #${c.name} to ${cat.name}`, 'success');
+          } catch (err) {
+            showToast(err.message || 'Could not move that channel');
+          }
         },
+      });
+    }
+    if (c.parentId) {
+      moveChildren.push({
+        label: 'No Category',
+        onClick: async () => {
+          try {
+            const updated = await updateChannel(c.id, { parentId: null });
+            applyChannelUpdate(updated || { id: c.id, parentId: null });
+            showToast(`Removed #${c.name} from its category`, 'success');
+          } catch (err) {
+            showToast(err.message || 'Could not move that channel');
+          }
+        },
+      });
+    }
+
+    if (c.type === 4) {
+      // Category rail menu (single click, not Discord's channel menu).
+      const items = [];
+      if (canManageChannels) {
+        items.push(
+          {
+            label: 'Rename Category',
+            icon: <EditIcon size={16} />,
+            onClick: async () => {
+              const next = window.prompt('Category name', c.name);
+              if (!next || !next.trim() || next.trim() === c.name) return;
+              try {
+                const updated = await updateChannel(c.id, { name: next.trim().slice(0, 100) });
+                applyChannelUpdate(updated);
+                showToast('Category renamed', 'success');
+              } catch (err) {
+                showToast(err.message || 'Could not rename that category');
+              }
+            },
+          },
+          {
+            label: 'Delete Category',
+            icon: <TrashIcon size={16} />,
+            danger: true,
+            onClick: async () => {
+              if (!window.confirm(`Delete the category "${c.name}"? Its channels stay, just uncategorized.`)) return;
+              try {
+                await removeChannel(c.id);
+                await reloadGuildDetail().catch(() => {});
+                showToast('Category deleted', 'success');
+              } catch (err) {
+                showToast(err.message || 'Could not delete that category');
+              }
+            },
+          },
+          { divider: true }
+        );
+      }
+      items.push({
+        label: pinnedChannels.includes(String(c.id)) ? 'Unpin Category' : 'Pin Category',
+        icon: <PinIcon size={16} />,
+        onClick: () => togglePinnedChannel(c.id),
+      });
+      if (canManageChannels) {
+        items.push(
+          { divider: true },
+          {
+            label: 'Create Channel',
+            icon: <HashIcon size={16} />,
+            onClick: () => {
+              setChannelType(0);
+              setChannelParent(c.id);
+              setModal('channel');
+            },
+          }
+        );
+      }
+      setContextMenu({ x: e.clientX, y: e.clientY, items });
+      return;
+    }
+
+    // Discord's channel context menu, text and voice alike: Mark As Read,
+    // Copy Link, Add to Favourites, Invite to Channel/Voice, Pin, Mute,
+    // Notification Settings, Move to…, Edit, Duplicate, Create Voice Channel,
+    // Delete, Copy Channel ID.
+    const items = [
+      {
+        label: 'Mark As Read',
+        icon: <CheckIcon size={16} />,
+        onClick: () => markChannelRead(c.id),
+      },
+      {
+        label: 'Copy Link',
+        icon: <LinkIcon size={16} />,
+        onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
+      },
+      {
+        label: favouriteChannels.includes(String(c.id)) ? 'Remove from Favourites' : 'Add to Favourites',
+        icon: <StarIcon size={16} />,
+        onClick: () => toggleFavouriteChannel(c),
+      },
+    ];
+
+    if (c.type === 2) {
+      items.push(
         {
           label: 'Invite to Voice',
           icon: <LinkIcon size={16} />,
           onClick: () => openInvite(c.id),
-        },
-        {
-          label: pinnedChannels.includes(String(c.id)) ? 'Unpin Channel from Top' : 'Pin Channel to Top',
-          icon: <PinIcon size={16} />,
-          onClick: () => togglePinnedChannel(c.id),
-        },
-        {
-          label: 'Copy Link',
-          icon: <LinkIcon size={16} />,
-          onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
         },
         {
           label: 'Set Channel Status',
@@ -6624,332 +6754,132 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           icon: hideVoiceNames ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />,
           hint: hideVoiceNames ? '✓' : undefined,
           onClick: () => toggleHideVoiceNames(),
-        },
-        {
-          label: 'Mute Channel',
-          icon: <BellIcon size={16} />,
-          onClick: async () => {
-            try {
-              await patchNotificationSettings({ scope: 'channel', id: c.id, level: 'none' });
-              showToast(`Muted #${c.name}`, 'success');
-              setNotifNonce((n) => n + 1);
-            } catch (err) {
-              showToast(err.message || 'Could not mute that channel');
-            }
-          },
-        },
-      ];
-      if (canManageChannels) {
-        const cats = (channels || []).filter((x) => x.type === 4);
-        const moveChildren = cats.map((cat) => ({
-          label: cat.name,
-          onClick: async () => {
-            try {
-              const updated = await updateChannel(c.id, { parentId: cat.id });
-              applyChannelUpdate(updated || { id: c.id, parentId: cat.id });
-              showToast(`Moved #${c.name} to ${cat.name}`, 'success');
-            } catch (err) {
-              showToast(err.message || 'Could not move that channel');
-            }
-          },
-        }));
-        if (c.parentId) {
-          moveChildren.push({
-            label: 'No Category',
-            onClick: async () => {
-              try {
-                const updated = await updateChannel(c.id, { parentId: null });
-                applyChannelUpdate(updated || { id: c.id, parentId: null });
-                showToast(`Removed #${c.name} from its category`, 'success');
-              } catch (err) {
-                showToast(err.message || 'Could not move that channel');
-              }
-            },
-          });
         }
-        if (moveChildren.length) {
-          items.push({ label: 'Move to…', icon: <ChevronIcon size={14} />, children: moveChildren });
-        }
-        items.push({ divider: true });
-        items.push(
-          {
-            label: 'Edit Channel',
-            icon: <GearIcon size={16} />,
-            onClick: () => {
-              setChannelSettings({ channel: c, guildId });
-              setGuildSettingsOpen(false);
-            },
-          },
-          {
-            label: 'Duplicate Channel',
-            icon: <CopyIcon size={16} />,
-            onClick: async () => {
-              try {
-                const clone = await createGuildChannel(guildId, {
-                  name: `${c.name}-copy`.slice(0, 100),
-                  type: c.type,
-                  parentId: c.parentId || null,
-                  topic: c.topic || undefined,
-                });
-                const full = await reloadGuildDetail().catch(() => null);
-                if (full) setGuildDetail(full);
-                showToast(`Duplicated #${c.name}`, 'success');
-                if (clone && clone.id) navigate(`/channels/${guildId}/${clone.id}`);
-              } catch (err) {
-                showToast(err.message || 'Could not duplicate that channel');
-              }
-            },
-          },
-          {
-            label: 'Create Voice Channel',
-            icon: <VolumeIcon size={16} />,
-            onClick: () => {
-              setChannelType(2);
-              setChannelParent(c.parentId || null);
-              setModal('channel');
-            },
-          },
-          {
-            label: 'Delete Channel',
-            icon: <TrashIcon size={16} />,
-            danger: true,
-            onClick: async () => {
-              if (!window.confirm(`Delete #${c.name}? This cannot be undone.`)) return;
-              try {
-                await removeChannel(c.id);
-                if (String(channelId) === String(c.id)) {
-                  const rest = (channels || []).find((x) => x.id !== c.id && x.type !== 4);
-                  if (rest) navigate(`/channels/${guildId}/${rest.id}`);
-                }
-                await reloadGuildDetail().catch(() => {});
-                showToast(`Deleted #${c.name}`, 'success');
-              } catch (err) {
-                showToast(err.message || 'Could not delete that channel');
-              }
-            },
-          }
-        );
+      );
+    } else {
+      items.push({
+        label: 'Invite to Channel',
+        icon: <LinkIcon size={16} />,
+        onClick: () => openInvite(c.id),
+      });
+    }
+
+    const pinned = pinnedChannels.includes(String(c.id));
+    items.push({
+      label: pinned ? 'Unpin Channel from Top' : 'Pin Channel to Top',
+      icon: <PinIcon size={16} />,
+      onClick: () => togglePinnedChannel(c.id),
+    });
+    if (pinned) {
+      const idx = pinnedChannels.findIndex((x) => String(x) === String(c.id));
+      if (idx > 0) {
+        items.push({ label: 'Move Up in Pinned', onClick: () => movePinned('channel', c.id, -1) });
       }
+      if (idx >= 0 && idx < pinnedChannels.length - 1) {
+        items.push({ label: 'Move Down in Pinned', onClick: () => movePinned('channel', c.id, 1) });
+      }
+    }
+    items.push({
+      label: mutedChannelIds.includes(String(c.id)) ? 'Unmute Channel' : 'Mute Channel',
+      icon: <BellIcon size={16} />,
+      onClick: () => toggleMuteChannel(c),
+    });
+
+    items.push(
+      { divider: true },
+      {
+        label: 'Notification Settings',
+        icon: <BellIcon size={16} />,
+        onClick: (e) =>
+          setNotifModal({
+            scope: 'channel',
+            target: c,
+            anchor: {
+              x: Math.max(8, e?.clientX || window.innerWidth - 380),
+              y: Math.min(window.innerHeight - 460, e?.clientY || 120),
+            },
+          }),
+      }
+    );
+
+    if (moveChildren.length) {
+      items.push({ label: 'Move to…', icon: <ChevronIcon size={14} />, children: moveChildren });
+    }
+
+    if (c.type === 2) {
+      items.push({ label: 'Join Voice', icon: <VolumeIcon size={16} />, onClick: () => handleVoiceChannelClick(c) });
+    }
+
+    if (canManageChannels) {
       items.push(
         { divider: true },
         {
-          label: 'Copy Channel ID',
-          icon: <CopyIcon size={16} />,
-          onClick: () => copyToClipboard(c.id),
-        }
-      );
-      setContextMenu({ x: e.clientX, y: e.clientY, items });
-      return;
-    }
-    const items = [];
-    if (c.type === 4 && canManageChannels) {
-      items.push(
+          label: 'Edit Channel',
+          icon: <GearIcon size={16} />,
+          onClick: () => {
+            setChannelSettings({ channel: c, guildId });
+            setGuildSettingsOpen(false);
+          },
+        },
         {
-          label: 'Rename Category',
-          icon: <EditIcon size={16} />,
+          label: 'Duplicate Channel',
+          icon: <CopyIcon size={16} />,
           onClick: async () => {
-            const next = window.prompt('Category name', c.name);
-            if (!next || !next.trim() || next.trim() === c.name) return;
             try {
-              const updated = await updateChannel(c.id, { name: next.trim().slice(0, 100) });
-              applyChannelUpdate(updated);
-              showToast('Category renamed', 'success');
+              const clone = await createGuildChannel(guildId, {
+                name: `${c.name}-copy`.slice(0, 100),
+                type: c.type,
+                parentId: c.parentId || null,
+                topic: c.topic || undefined,
+              });
+              const full = await reloadGuildDetail().catch(() => null);
+              if (full) setGuildDetail(full);
+              showToast(`Duplicated #${c.name}`, 'success');
+              if (clone && clone.id) navigate(`/channels/${guildId}/${clone.id}`);
             } catch (err) {
-              showToast(err.message || 'Could not rename that category');
+              showToast(err.message || 'Could not duplicate that channel');
             }
           },
         },
         {
-          label: 'Delete Category',
+          label: 'Create Voice Channel',
+          icon: <VolumeIcon size={16} />,
+          onClick: () => {
+            setChannelType(2);
+            setChannelParent(c.parentId || null);
+            setModal('channel');
+          },
+        },
+        {
+          label: c.type === 2 ? 'Delete Channel' : 'Delete Channel',
           icon: <TrashIcon size={16} />,
           danger: true,
           onClick: async () => {
-            if (!window.confirm(`Delete the category "${c.name}"? Its channels stay, just uncategorized.`)) return;
+            if (!window.confirm(`Delete #${c.name}? This cannot be undone.`)) return;
             try {
               await removeChannel(c.id);
+              if (String(channelId) === String(c.id)) {
+                const rest = (channels || []).find((x) => x.id !== c.id && x.type !== 4);
+                if (rest) navigate(`/channels/${guildId}/${rest.id}`);
+              }
               await reloadGuildDetail().catch(() => {});
-              showToast('Category deleted', 'success');
+              showToast(`Deleted #${c.name}`, 'success');
             } catch (err) {
-              showToast(err.message || 'Could not delete that category');
-            }
-          },
-        },
-        { divider: true }
-      );
-    }
-    if (c.type !== 4 && canManageChannels) {
-      items.push({
-        label: 'Edit Channel',
-        icon: <GearIcon size={16} />,
-        onClick: () => {
-          setChannelSettings({ channel: c, guildId });
-          setGuildSettingsOpen(false);
-        },
-      });
-      items.push({
-        label: 'Duplicate Channel',
-        icon: <CopyIcon size={16} />,
-        onClick: async () => {
-          try {
-            const clone = await createGuildChannel(guildId, {
-              name: `${c.name}-copy`.slice(0, 100),
-              type: c.type,
-              parentId: c.parentId || null,
-              topic: c.topic || undefined,
-            });
-            const full = await reloadGuildDetail().catch(() => null);
-            if (full) setGuildDetail(full);
-            showToast(`Duplicated #${c.name}`, 'success');
-            if (clone && clone.id) navigate(`/channels/${guildId}/${clone.id}`);
-          } catch (err) {
-            showToast(err.message || 'Could not duplicate that channel');
-          }
-        },
-      });
-      items.push({
-        label: 'Create Text Channel',
-        icon: <HashIcon size={16} />,
-        onClick: () => {
-          setChannelType(0);
-          setChannelParent(c.parentId || null);
-          setModal('channel');
-        },
-      });
-      items.push({
-        label: 'Delete Channel',
-        icon: <TrashIcon size={16} />,
-        danger: true,
-        onClick: async () => {
-          if (!window.confirm(`Delete #${c.name}? This cannot be undone.`)) return;
-          try {
-            await removeChannel(c.id);
-            if (String(channelId) === String(c.id)) {
-              const rest = (channels || []).find((x) => x.id !== c.id && x.type !== 4);
-              if (rest) navigate(`/channels/${guildId}/${rest.id}`);
-            }
-            await reloadGuildDetail().catch(() => {});
-            showToast(`Deleted #${c.name}`, 'success');
-          } catch (err) {
-            showToast(err.message || 'Could not delete that channel');
-          }
-        },
-      });
-      items.push({
-        label: 'Channel Info',
-        icon: <SearchIcon size={16} />,
-        onClick: () => setChannelInfo(c),
-      });
-      const cats = (channels || []).filter((x) => x.type === 4);
-      if (cats.length) {
-        for (const cat of cats) {
-          if (String(cat.id) === String(c.parentId)) continue;
-          items.push({
-            label: `Move to ${cat.name}`,
-            icon: <ChevronIcon size={14} />,
-            onClick: async () => {
-              try {
-                const updated = await updateChannel(c.id, { parentId: cat.id });
-                applyChannelUpdate(updated || { id: c.id, parentId: cat.id });
-                showToast(`Moved #${c.name} to ${cat.name}`, 'success');
-              } catch (err) {
-                showToast(err.message || 'Could not move that channel');
-              }
-            },
-          });
-        }
-        if (c.parentId) {
-          items.push({
-            label: 'Move to No Category',
-            icon: <ChevronIcon size={14} />,
-            onClick: async () => {
-              try {
-                const updated = await updateChannel(c.id, { parentId: null });
-                applyChannelUpdate(updated || { id: c.id, parentId: null });
-                showToast(`Removed #${c.name} from its category`, 'success');
-              } catch (err) {
-                showToast(err.message || 'Could not move that channel');
-              }
-            },
-          });
-        }
-      }
-      items.push({ divider: true });
-    }
-    if (c.type !== 4 && c.type !== 11 && c.type !== 12) {
-      items.push(
-        {
-          label: 'Mark As Read',
-          icon: <CheckIcon size={16} />,
-          onClick: () => markChannelRead(c.id),
-        },
-        {
-          label: 'Mute Channel',
-          icon: <BellIcon size={16} />,
-          onClick: async () => {
-            try {
-              await patchNotificationSettings({ scope: 'channel', id: c.id, level: 'none' });
-              showToast(`Muted #${c.name}`, 'success');
-              setNotifNonce((n) => n + 1);
-            } catch (err) {
-              showToast(err.message || 'Could not mute that channel');
+              showToast(err.message || 'Could not delete that channel');
             }
           },
         }
       );
-      items.push({ divider: true });
-      const pinned = pinnedChannels.includes(String(c.id));
-      items.push({
-        label: pinned ? 'Unpin Channel' : 'Pin Channel',
-        icon: <PinIcon size={16} />,
-        onClick: () => togglePinnedChannel(c.id),
-      });
-      if (pinned) {
-        const idx = pinnedChannels.findIndex((x) => String(x) === String(c.id));
-        if (idx > 0) {
-          items.push({ label: 'Move Up in Pinned', onClick: () => movePinned('channel', c.id, -1) });
-        }
-        if (idx >= 0 && idx < pinnedChannels.length - 1) {
-          items.push({ label: 'Move Down in Pinned', onClick: () => movePinned('channel', c.id, 1) });
-        }
-      }
-      items.push({ divider: true });
     }
+
     items.push(
+      { divider: true },
       {
         label: 'Copy Channel ID',
         icon: <CopyIcon size={16} />,
         onClick: () => copyToClipboard(c.id),
-      },
-      {
-        label: 'Copy Channel Link',
-        icon: <LinkIcon size={16} />,
-        onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
-      },
-      {
-        label: 'Notification Settings',
-        icon: <BellIcon size={16} />,
-        onClick: (e) => setNotifModal({ scope: 'channel', target: c, anchor: { x: Math.max(8, (e?.clientX || window.innerWidth - 380)), y: Math.min(window.innerHeight - 460, e?.clientY || 120) } }),
       }
     );
-    if (c.type === 2) {
-      items.push(
-        { divider: true },
-        {
-          label: 'Join Voice',
-          icon: <VolumeIcon size={16} />,
-          onClick: () => handleVoiceChannelClick(c),
-        }
-      );
-    } else {
-      items.push(
-        { divider: true },
-        {
-          label: 'Invite to Channel',
-          icon: <LinkIcon size={16} />,
-          onClick: openInvite,
-        }
-      );
-    }
     setContextMenu({ x: e.clientX, y: e.clientY, items });
   }
 
@@ -7442,6 +7372,32 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     } catch (err) {
       setPinnedChannels(pinnedChannels);
       showToast(err.message || 'Could not update pinned channels');
+    }
+  }
+
+  function toggleFavouriteChannel(c) {
+    const id = String(c.id);
+    const has = favouriteChannels.includes(id);
+    const next = has ? favouriteChannels.filter((x) => x !== id) : [...favouriteChannels, id];
+    setFavouriteChannels(next);
+    try {
+      localStorage.setItem('parallax_favourite_channels', JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    showToast(has ? `Removed #${c.name} from Favourites` : `Added #${c.name} to Favourites`, 'success');
+  }
+
+  async function toggleMuteChannel(c) {
+    const id = String(c.id);
+    const muting = !mutedChannelIds.includes(id);
+    try {
+      await patchNotificationSettings({ scope: 'channel', id: c.id, level: muting ? 'none' : 'all' });
+      setMutedChannelIds((prev) => (muting ? [...prev, id] : prev.filter((x) => x !== id)));
+      showToast(muting ? `Muted #${c.name}` : `Unmuted #${c.name}`, 'success');
+      setNotifNonce((n) => n + 1);
+    } catch (err) {
+      showToast(err.message || 'Could not mute that channel');
     }
   }
 
@@ -8804,6 +8760,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onInvite={openInvite}
                 onOpenSettings={() => setGuildSettingsOpen(true)}
                 onOpenGuide={() => navigate(`/guide/${activeGuild.id}`)}
+                onOpenAppDirectory={() => {
+                  setGuildSettingsOpen(true);
+                  setGuildSettingsInitialSection('appdirectory');
+                }}
                 onEditChannel={(c) => setChannelSettings({ channel: c, guildId })}
                 upcomingEvents={upcomingEvents.filter((e) => e && e.guildId === guildId).sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0))}
                 onOpenEvents={() => setEventsOpen(true)}
@@ -9636,11 +9596,24 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           initialSection={settingsSection}
         />
       ) : null}
+      {editProfileOpen ? (
+        <EditProfileModal
+          user={user}
+          onClose={() => setEditProfileOpen(false)}
+          onSave={handleUpdateProfile}
+          onOpenFullSettings={() => openSettings('profiles')}
+          toast={showToast}
+        />
+      ) : null}
       {guildSettingsOpen && activeGuild ? (
         <GuildSettingsModal
           guild={guildDetail || activeGuild}
           user={user}
-          onClose={() => setGuildSettingsOpen(false)}
+          initialSection={guildSettingsInitialSection || 'profile'}
+          onClose={() => {
+            setGuildSettingsOpen(false);
+            setGuildSettingsInitialSection(null);
+          }}
           reloadGuild={reloadGuildDetail}
           onGuildUpdate={() => {
             setGuilds((prev) => prev.map((g) => (g.id === guildId ? { ...g, ...(guildDetail || {}) } : g)));

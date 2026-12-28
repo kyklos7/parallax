@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CloseIcon } from '../icons.jsx';
+import { ChevronIcon, CloseIcon } from '../icons.jsx';
 import { fetchNotificationSettings, patchNotificationSettings } from '../api.js';
 
 const LEVELS = [
@@ -8,18 +8,13 @@ const LEVELS = [
   { id: 'none', label: 'Nothing', hint: 'Mute everything in this place.' },
 ];
 
-const MUTES = [
-  { id: 900, label: '15 minutes' },
-  { id: 3600, label: '1 hour' },
-  { id: 28800, label: '8 hours' },
-  { id: 86400, label: '24 hours' },
-  { id: 'forever', label: 'Until I turn it back on' },
-];
+// Discord's flyout ends with a submenu affordance that resets the per-channel
+// override. Parallax has no stored category-level default, so choosing it
+// resets the channel setting to the "all messages" default (clears a mute).
+const CATEGORY_DEFAULT = { id: 'category', label: 'Use Category Defaults', hint: 'Reset to the category default.' };
 
 export default function NotificationSettingsModal({ scope, target, anchor, onClose, onSaved, onToast }) {
   const [level, setLevel] = useState('all');
-  const [suppressEveryone, setSuppressEveryone] = useState(false);
-  const [suppressRoles, setSuppressRoles] = useState(false);
   const [mutedUntil, setMutedUntil] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -38,8 +33,6 @@ export default function NotificationSettingsModal({ scope, target, anchor, onClo
         const found = (list || []).find((s) => String(s.id) === String(target.id));
         if (found) {
           setLevel(found.level || 'all');
-          setSuppressEveryone(!!found.suppressEveryone);
-          setSuppressRoles(!!found.suppressRoles);
           setMutedUntil(found.mutedUntil || null);
         }
       })
@@ -89,10 +82,10 @@ export default function NotificationSettingsModal({ scope, target, anchor, onClo
         scope,
         id: target.id,
         level,
-        suppressEveryone,
-        suppressRoles,
         ...payload,
       });
+      if (payload.level !== undefined) setLevel(payload.level);
+      if (payload.mutedUntil === null) setMutedUntil(null);
       onSaved?.(setting);
       if (successMessage) onToast?.(successMessage, 'success');
     } catch (err) {
@@ -104,8 +97,6 @@ export default function NotificationSettingsModal({ scope, target, anchor, onClo
           const found = (list || []).find((s) => String(s.id) === String(target.id));
           if (found) {
             setLevel(found.level || 'all');
-            setSuppressEveryone(!!found.suppressEveryone);
-            setSuppressRoles(!!found.suppressRoles);
             setMutedUntil(found.mutedUntil || null);
           }
         })
@@ -119,26 +110,6 @@ export default function NotificationSettingsModal({ scope, target, anchor, onClo
     if (next === level) return;
     setLevel(next);
     apply({ level: next }, next === 'none' ? `Muted ${label}` : `Notifications set to ${LEVELS.find((l) => l.id === next)?.label}`);
-  }
-
-  function toggleSuppress(key, value) {
-    if (key === 'everyone') {
-      setSuppressEveryone(value);
-      apply({ suppressEveryone: value });
-    } else {
-      setSuppressRoles(value);
-      apply({ suppressRoles: value });
-    }
-  }
-
-  function muteFor(choice) {
-    const payload =
-      choice === 'clear'
-        ? { mutedUntil: null }
-        : choice === 'forever'
-          ? { muteSeconds: 10 * 365 * 24 * 3600 }
-          : { muteSeconds: choice };
-    apply(payload, choice === 'clear' ? 'Unmuted' : `Muted ${label}`);
   }
 
   const mutedNow = mutedUntil && mutedUntil > Date.now() && level !== 'none';
@@ -173,7 +144,7 @@ export default function NotificationSettingsModal({ scope, target, anchor, onClo
         ) : (
           <>
             <div className="notif-levels notif-flyout-levels" role="radiogroup" aria-label="Notification level">
-              <label className="notif-flyout-label">Notify me about</label>
+              <div className="notif-flyout-label">Notify me about</div>
               {LEVELS.map((l) => (
                 <label key={l.id} className={`notif-level ${level === l.id ? 'active' : ''}`}>
                   <input
@@ -189,52 +160,29 @@ export default function NotificationSettingsModal({ scope, target, anchor, onClo
                   </span>
                 </label>
               ))}
+              <button
+                type="button"
+                className="notif-level notif-category-default"
+                data-testid="notif-category-default"
+                aria-haspopup="menu"
+                disabled={busy}
+                onClick={() =>
+                  apply({ level: 'all', mutedUntil: null }, `${label} now uses the category default`)
+                }
+              >
+                <span className="notif-level-text">
+                  <span className="notif-level-label">{CATEGORY_DEFAULT.label}</span>
+                  <span className="notif-level-hint">{CATEGORY_DEFAULT.hint}</span>
+                </span>
+                <span className="notif-submenu-chev" aria-hidden="true">
+                  <ChevronIcon size={14} />
+                </span>
+              </button>
             </div>
 
-            <div className="settings-subhead">Mute</div>
             {mutedNow ? (
               <p className="notif-muted-note">Muted until {new Date(mutedUntil).toLocaleString()}.</p>
             ) : null}
-            <div className="notif-mute-grid">
-              {MUTES.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className="notif-mute-btn"
-                  disabled={busy}
-                  onClick={() => muteFor(m.id)}
-                >
-                  {m.label}
-                </button>
-              ))}
-              {mutedUntil ? (
-                <button type="button" className="notif-mute-btn" disabled={busy} onClick={() => muteFor('clear')}>
-                  Unmute
-                </button>
-              ) : null}
-            </div>
-
-            <div className="settings-subhead">Suppress</div>
-            <div className="notif-suppress">
-              <label className="notif-check">
-                <input
-                  type="checkbox"
-                  checked={suppressEveryone}
-                  disabled={busy}
-                  onChange={(e) => toggleSuppress('everyone', e.target.checked)}
-                />
-                <span>Suppress @everyone and @here</span>
-              </label>
-              <label className="notif-check">
-                <input
-                  type="checkbox"
-                  checked={suppressRoles}
-                  disabled={busy}
-                  onChange={(e) => toggleSuppress('roles', e.target.checked)}
-                />
-                <span>Suppress all role @mentions</span>
-              </label>
-            </div>
 
             {error ? <div className="field-error">{error}</div> : null}
           </>

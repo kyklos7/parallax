@@ -807,6 +807,8 @@ async function main() {
       ['Server Profile', '25-gs-server-profile.png', 'Server settings — Server Profile'],
       ['Roles', '26-gs-roles.png', 'Server settings — Roles'],
       ['Emoji', '27-gs-emoji.png', 'Server settings — Emoji'],
+      ['Stickers', '27b-gs-stickers.png', 'Server settings — Stickers'],
+      ['Soundboard', '27c-gs-soundboard.png', 'Server settings — Soundboard'],
       ['Members', '28-gs-members.png', 'Server settings — Members'],
       ['Invites', '29-gs-invites.png', 'Server settings — Invites'],
       ['Safety Setup', '30-gs-safety.png', 'Server settings — Safety Setup'],
@@ -1030,22 +1032,20 @@ async function main() {
       await closeOverlay(page, []);
     }
 
-    // 48 Edit Profile (user panel menu → Edit Profile; settings modal Profiles tab).
+    // 48 Edit Profile — Discord's centered modal (preview card + block column).
     try {
       await page.click('button[aria-label="User menu"]', { timeout: 4000 });
       await requireSel(page, '.context-menu', 4000);
       await page.locator('.context-menu-item', { hasText: 'Edit Profile' }).first().click({ timeout: 4000 });
-      await requireSel(page, '.settings-card[role="dialog"]', 4000);
-      await clickNav(page, 'Profiles');
+      await requireSel(page, '[data-testid="edit-profile-dialog"]', 4000);
       await settle(page, 450);
-      await shot(page, '48-edit-profile-modal.png', 'Edit Profile — user settings Profiles tab');
-      await page.click('button[aria-label="Close settings"]', { timeout: 4000 }).catch(() => {});
-      await page.waitForSelector('.settings-card[role="dialog"]', { state: 'detached', timeout: 4000 }).catch(() => {});
+      await shot(page, '48-edit-profile-modal.png', 'Edit Profile — centered modal (preview + blocks)');
+      await page.click('[data-testid="edit-profile-dialog"] button[aria-label="Close"]', { timeout: 4000 }).catch(() => {});
+      await page.waitForSelector('[data-testid="edit-profile-dialog"]', { state: 'detached', timeout: 4000 }).catch(() => {});
       await closeOverlay(page, []);
       await sleep(200);
     } catch (err) {
-      await failShot('48-edit-profile-modal.png', 'Edit Profile — user settings Profiles tab', err);
-      await page.click('button[aria-label="Close settings"]', { timeout: 2000 }).catch(() => {});
+      await failShot('48-edit-profile-modal.png', 'Edit Profile — centered modal (preview + blocks)', err);
       await closeOverlay(page, []);
     }
 

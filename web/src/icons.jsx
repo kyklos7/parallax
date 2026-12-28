@@ -125,6 +125,12 @@ export const CrownIcon = ({ size = 14, ...p }) => (
   </Svg>
 );
 
+
+export const StarIcon = ({ size = 18, ...p }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}>
+    <path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.9-5.4 2.9 1-6L3.2 9.4l6.1-.9L12 3z" />
+  </svg>
+);
 export const Spinner = ({ size = 32 }) => (
   <svg className="spinner" width={size} height={size} viewBox="0 0 24 24" aria-label="Loading">
     <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" fill="none" opacity="0.25" />

@@ -12,6 +12,7 @@ import {
   GiftIcon,
   LinkIcon,
   MembersIcon,
+  PlusIcon,
   SearchIcon,
   SmileIcon,
   Spinner,
@@ -74,6 +75,13 @@ import {
   permColor,
   setPerm,
 } from '../lib/constants.js';
+
+// Discord's Server Profile trait chip row suggestions (server personality).
+const TRAIT_SUGGESTIONS = [
+  'chill', 'competitive', 'creative', 'cozy', 'friendly', 'gaming',
+  'helpful', 'lgbtqia+', 'music', 'roleplay', 'study', 'tech',
+  'wholesome', 'art', 'anime', 'memes', 'sports', 'movies',
+];
 
 const ROLE_COLORS = [
   '#1ABC9C', '#2ECC71', '#3498DB', '#9B59B6', '#E91E63', '#F1C40F',
@@ -151,6 +159,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const [tags, setTags] = useState((guild.tags || []).join(', '));
   const [traits, setTraits] = useState(() => (Array.isArray(guild.tags) ? guild.tags.slice(0, 5) : []));
   const [traitDraft, setTraitDraft] = useState('');
+  const [traitPickerOpen, setTraitPickerOpen] = useState(false);
   const [games, setGames] = useState(() => (Array.isArray(guild.games) ? guild.games.slice(0, 8) : []));
   const [gameDraft, setGameDraft] = useState('');
   const [category, setCategory] = useState(guild.category || '');
@@ -402,46 +411,8 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             >
               {banner ? null : <span className="gs-brand-empty">No banner image</span>}
             </div>
-            <div className="gs-swatch-grid" role="radiogroup" aria-label="Banner colour">
-              {[
-                '#5865F2', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
-                '#9B59B6', '#3BA55D', '#57F287', '#00A8FC', '#1E1F22',
-              ].map((sw) => (
-                <button
-                  key={sw}
-                  type="button"
-                  role="radio"
-                  aria-checked={accent.toLowerCase() === sw.toLowerCase()}
-                  aria-label={`Banner colour ${sw}`}
-                  className={`gs-swatch ${accent.toLowerCase() === sw.toLowerCase() ? 'active' : ''}`}
-                  style={{ background: sw }}
-                  disabled={!canManage}
-                  onClick={() => {
-                    setAccent(sw);
-                    updateGuildTheme(guild.id, { accent: sw, gradient: null })
-                      .then(() => toast('Banner colour updated', 'success'))
-                      .catch(() => {});
-                  }}
-                />
-              ))}
-            </div>
-            <div className="gs-icon-actions">
-              <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
-                {banner ? 'Change Banner' : 'Upload Banner'}
-                <input
-                  type="file"
-                  hidden
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  disabled={!canManage}
-                  aria-label="Upload server banner"
-                  onChange={(e) => {
-                    const f = e.target.files && e.target.files[0];
-                    e.target.value = '';
-                    uploadBrandImage('banner', f);
-                  }}
-                />
-              </label>
-              {banner ? (
+            {banner ? (
+              <div className="gs-icon-actions">
                 <button
                   type="button"
                   className="btn btn-ghost btn-small"
@@ -450,33 +421,84 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                 >
                   Remove
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="gs-profile-section">
             <div className="gs-profile-section-title">Traits</div>
             <div className="settings-muted">Add up to 5 traits to show off your server&apos;s interests and personality.</div>
-            <div className="gs-traits" data-testid="gs-traits">
-              {traits.map((t, i) => (
-                <span className="gs-trait" key={`${t}-${i}`}>
-                  {t}
-                  <button
-                    type="button"
-                    aria-label={`Remove trait ${t}`}
-                    disabled={!canManage}
-                    onClick={() => removeTrait(i)}
+            <div className="gs-traits gs-traits-chips" data-testid="gs-traits" role="list" aria-label="Server traits">
+              {[0, 1, 2, 3, 4].map((slot) => {
+                const t = traits[slot];
+                if (t) {
+                  return (
+                    <span className="gs-trait-chip" role="listitem" key={`${t}-${slot}`} data-testid={`gs-trait-chip-${slot}`}>
+                      <span className="gs-trait-chip-label">{t}</span>
+                      <button
+                        type="button"
+                        className="gs-trait-chip-remove"
+                        aria-label={`Remove trait ${t}`}
+                        disabled={!canManage}
+                        onClick={() => removeTrait(slot)}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                }
+                if (slot === traits.length) {
+                  return (
+                    <button
+                      type="button"
+                      key={`add-${slot}`}
+                      className="gs-trait-chip gs-trait-add-chip"
+                      data-testid="gs-trait-add"
+                      aria-expanded={traitPickerOpen}
+                      disabled={!canManage}
+                      onClick={() => setTraitPickerOpen((v) => !v)}
+                    >
+                      <PlusIcon size={14} /> Add Trait
+                    </button>
+                  );
+                }
+                return (
+                  <span
+                    className="gs-trait-chip gs-trait-chip-empty"
+                    role="listitem"
+                    key={`empty-${slot}`}
+                    aria-hidden="true"
                   >
-                    ×
-                  </button>
-                </span>
-              ))}
-              {traits.length < 5 ? (
+                    Add Trait
+                  </span>
+                );
+              })}
+            </div>
+            {traitPickerOpen && traits.length < 5 ? (
+              <div className="gs-trait-picker" data-testid="gs-trait-picker">
+                <div className="gs-trait-suggestions" role="listbox" aria-label="Trait suggestions">
+                  {TRAIT_SUGGESTIONS.filter((x) => !traits.includes(x)).slice(0, 12).map((sg) => (
+                    <button
+                      type="button"
+                      key={sg}
+                      className="gs-trait-suggestion"
+                      role="option"
+                      aria-selected={false}
+                      onClick={() => {
+                        addTrait(sg);
+                        setTraitPickerOpen(false);
+                      }}
+                    >
+                      {sg}
+                    </button>
+                  ))}
+                </div>
                 <input
                   className="gs-trait-input"
                   aria-label="Add a trait"
                   placeholder="Add a trait…"
                   value={traitDraft}
+                  autoFocus
                   disabled={!canManage}
                   maxLength={32}
                   onChange={(e) => setTraitDraft(e.target.value)}
@@ -485,11 +507,14 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                       e.preventDefault();
                       addTrait(traitDraft);
                     }
+                    if (e.key === 'Escape') setTraitPickerOpen(false);
                   }}
-                  onBlur={() => addTrait(traitDraft)}
+                  onBlur={() => {
+                    if (traitDraft.trim()) addTrait(traitDraft);
+                  }}
                 />
-              ) : null}
-            </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="gs-profile-section">
@@ -3290,8 +3315,8 @@ function AccessTab({ guild, toast, reloadGuild }) {
 // Shell
 // ---------------------------------------------------------------------------
 
-export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, onApplyTemplate }) {
-  const [section, setSection] = useState('profile');
+export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, onApplyTemplate, initialSection }) {
+  const [section, setSection] = useState(initialSection || 'profile');
   const [detail, setDetail] = useState(guild);
   const toast = useCallback((text, kind = 'error') => onToast?.(text, kind), [onToast]);
 
@@ -3330,8 +3355,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'tags', label: 'Server Tag', group: '', icon: <EditIcon size={18} />, show: canManage },
     { id: 'engagement', label: 'Engagement', group: '', icon: <GiftIcon size={18} />, show: canManage },
     { id: 'boosts', label: 'Boost Perks', group: '', icon: <GiftIcon size={18} />, show: true },
-    { id: 'discovery', label: 'Discovery', group: '', icon: <SearchIcon size={18} />, show: canManage },
-    { id: 'vanity', label: 'Vanity URL', group: '', icon: <LinkIcon size={18} />, show: canManage },
     { id: 'emoji', label: 'Emoji', group: 'Expression', icon: <SmileIcon size={18} />, show: hasPerm(myPerms, 30) },
     { id: 'stickers', label: 'Stickers', group: 'Expression', icon: <StickerIcon size={18} />, show: hasPerm(myPerms, 30) },
     { id: 'soundboard', label: 'Soundboard', group: 'Expression', icon: <VolumeIcon size={18} />, show: hasPerm(myPerms, 30) },
@@ -3339,7 +3362,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'roles', label: 'Roles', group: 'People', icon: <MembersIcon size={18} />, show: hasPerm(myPerms, 28) },
     { id: 'invites', label: 'Invites', group: 'People', icon: <LinkIcon size={18} />, show: hasPerm(myPerms, 0) || hasPerm(myPerms, 5) },
     { id: 'access', label: 'Access', group: 'People', icon: <MembersIcon size={18} />, show: canManage },
-    { id: 'onboarding', label: 'Onboarding', group: 'People', icon: <CheckIcon size={18} />, show: canManage },
     { id: 'integrations', label: 'Integrations', group: 'Apps', icon: <LinkIcon size={18} />, show: true },
     { id: 'appdirectory', label: 'App Directory', group: 'Apps', icon: <SearchIcon size={18} />, show: true },
     { id: 'safety', label: 'Safety Setup', group: 'Moderation', icon: <ShieldIcon size={18} />, show: canManage },

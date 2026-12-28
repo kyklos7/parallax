@@ -189,7 +189,7 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       await p.page.click('button[aria-label="Server menu"]');
-      await p.page.locator('.guild-menu-item', { hasText: 'Invite People' }).click();
+      await p.page.locator('.guild-menu-item', { hasText: 'Invite to Server' }).click();
       await p.page.waitForSelector('#invite-code', { timeout: 10000 });
       const oldCode = (await p.page.locator('#invite-code').innerText()).trim();
       const temp = p.page.locator('.invite-temp-toggle input[type="checkbox"]');

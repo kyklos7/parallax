@@ -8,7 +8,7 @@ import {
   putOverwrite,
   removeChannel,
 } from '../api.js';
-import { PERMISSION_GROUPS, hasPerm, permColor } from '../lib/constants.js';
+import { PERMISSION_GROUPS, PERMISSION_NAMES, hasPerm, memberPermissions, permColor } from '../lib/constants.js';
 
 const SLOWMODE_OPTIONS = [
   [0, 'Off'],
@@ -55,6 +55,7 @@ function PermissionsTab({ channel, guild, toast }) {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null); // { type, id, name, color, user }
   const [draft, setDraft] = useState({ allow: '0', deny: '0' });
+  const [previewMemberId, setPreviewMemberId] = useState('');
   const [busy, setBusy] = useState(false);
   const [addValue, setAddValue] = useState('');
 
@@ -103,6 +104,43 @@ function PermissionsTab({ channel, guild, toast }) {
   }, [selected?.key, overwrites]);
 
   const overwriteFor = (t) => overwrites.find((o) => o.targetId === t.id && o.type === t.type);
+
+  const previewMember = members.find((m) => m.user && String(m.user.id) === String(previewMemberId)) || null;
+  const effectivePreview = useMemo(() => {
+    if (!previewMember) return null;
+    let base = 0n;
+    try {
+      base = BigInt(memberPermissions(guild, previewMember) || '0');
+    } catch {
+      base = 0n;
+    }
+    if ((base & (1n << 3n)) !== 0n) return { all: true, perms: base.toString(), bits: [] };
+    let allow = 0n;
+    let deny = 0n;
+    const apply = (ow) => {
+      if (!ow) return;
+      try {
+        allow |= BigInt(ow.allow || '0');
+        deny |= BigInt(ow.deny || '0');
+      } catch {
+        /* ignore */
+      }
+    };
+    apply(overwrites.find((o) => o.type === 'role' && String(o.targetId) === String(guild.id)));
+    for (const rid of previewMember.roles || []) {
+      apply(overwrites.find((o) => o.type === 'role' && String(o.targetId) === String(rid)));
+    }
+    apply(overwrites.find((o) => o.type === 'member' && String(o.targetId) === String(previewMember.user.id)));
+    const res = (base & ~deny) | allow;
+    if ((res & (1n << 3n)) !== 0n) return { all: true, perms: res.toString(), bits: [] };
+    const bits = [];
+    for (const group of PERMISSION_GROUPS) {
+      for (const [bit] of group.perms) {
+        if ((res & (1n << BigInt(bit))) !== 0n) bits.push({ bit, name: PERMISSION_NAMES[bit] || `Permission ${bit}` });
+      }
+    }
+    return { all: false, perms: res.toString(), bits };
+  }, [previewMember, overwrites, guild]);
 
   function choose(key) {
     const t = targets.find((x) => x.key === key);
@@ -245,6 +283,41 @@ function PermissionsTab({ channel, guild, toast }) {
             </div>
           </>
         )}
+      </div>
+      <div className="cs-perm-calc" data-testid="perm-calculator">
+        <div className="settings-subhead">Permission Calculator Preview</div>
+        <p className="settings-muted">Preview the effective permissions a member ends up with after @everyone, role and member overwrites.</p>
+        <div className="gs-inline">
+          <select
+            aria-label="Preview permissions for member"
+            value={previewMemberId}
+            onChange={(e) => setPreviewMemberId(e.target.value)}
+          >
+            <option value="">Select a member…</option>
+            {members.map((m) => (
+              <option key={m.user.id} value={m.user.id}>
+                {m.nickname || m.user.displayName || m.user.username}
+              </option>
+            ))}
+          </select>
+        </div>
+        {effectivePreview ? (
+          <div className="cs-perm-result">
+            {effectivePreview.all ? (
+              <div className="cs-perm-all">Administrator — all permissions granted</div>
+            ) : effectivePreview.bits.length ? (
+              <div className="cs-perm-chips">
+                {effectivePreview.bits.map((b) => (
+                  <span className="cs-perm-chip" key={b.bit}>
+                    {b.name}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="settings-muted">No permissions granted in this channel.</div>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

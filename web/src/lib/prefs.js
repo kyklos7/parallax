@@ -123,9 +123,46 @@ export const DEFAULT_PREFS = {
   contrast: 100,
   font: 'inter',
   colors: {},
+  highContrast: false,
+  reduceMotion: false,
+  appIcon: 'default',
   streamerMode: false,
   advanced: { showIds: false },
 };
+
+export const APP_ICONS = [
+  { id: 'default', label: 'Default', from: '#5B5BF0', to: '#8B5CF6' },
+  { id: 'midnight', label: 'Midnight', from: '#3B4FE0', to: '#5B21B6' },
+  { id: 'forest', label: 'Forest', from: '#2F9E6B', to: '#14532D' },
+  { id: 'ocean', label: 'Ocean', from: '#2F9DF0', to: '#0C4A6E' },
+  { id: 'ember', label: 'Ember', from: '#F2803B', to: '#B91C1C' },
+  { id: 'blossom', label: 'Blossom', from: '#EB459E', to: '#9D174D' },
+  { id: 'mono', label: 'Mono', from: '#8B8D96', to: '#3F3F46' },
+];
+
+export function applyAppIcon(id) {
+  if (typeof document === 'undefined') return;
+  const icon = APP_ICONS.find((i) => i.id === id) || APP_ICONS[0];
+  let link = document.querySelector('link#app-favicon');
+  if (!link) {
+    link = document.querySelector('link[rel="icon"]');
+    if (link) link.id = 'app-favicon';
+  }
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    link.id = 'app-favicon';
+    document.head.appendChild(link);
+  }
+  if (icon.id === 'default') {
+    link.href = '/favicon.svg';
+    link.type = 'image/svg+xml';
+    return;
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><defs><linearGradient id="pg" x1="0" y1="0" x2="48" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="${icon.from}"/><stop offset="1" stop-color="${icon.to}"/></linearGradient></defs><rect width="48" height="48" rx="13.5" fill="url(#pg)"/><g transform="rotate(-10 24 24)"><rect x="11.5" y="9.5" width="19.5" height="29" rx="5.5" fill="#fff" opacity="0.55"/><rect x="18.5" y="12.5" width="19.5" height="29" rx="5.5" fill="#fff"/></g></svg>`;
+  link.href = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  link.type = 'image/svg+xml';
+}
 
 export function loadAppearancePrefs() {
   try {
@@ -241,6 +278,10 @@ export function applyAppearancePrefs(prefs, theme) {
 
   // Streamer mode: blur identifying bits via CSS hook.
   root.dataset.streamer = p.streamerMode ? 'true' : 'false';
+  // Accessibility toggles
+  root.dataset.contrast = p.highContrast ? 'high' : 'normal';
+  root.dataset.reduceMotion = p.reduceMotion ? 'true' : 'false';
+  applyAppIcon(p.appIcon);
   // Advanced debug hooks
   root.dataset.devIds = p.advanced && p.advanced.showIds ? 'true' : 'false';
 }

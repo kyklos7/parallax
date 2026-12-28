@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVoice, useVoiceDevices } from './useVoice.js';
+import { playSound } from '../lib/sounds.js';
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -253,7 +254,8 @@ export const HandIcon = ({ size, ...p }) => (
 
 export function VoiceAvatar({ user, userId, size = 80, className = '' }) {
   const name = personName(user, userId);
-  const bg = colorForUser((user && (user.id || user.userId)) || userId || name);
+  const accent = user && typeof user.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(user.accentColor) ? user.accentColor : null;
+  const bg = accent || colorForUser((user && (user.id || user.userId)) || userId || name);
   return (
     <div
       className={`voice-avatar ${className}`}
@@ -395,6 +397,7 @@ export function VoiceTile({
   const showScreenThumb = !showCam && !!screenStream && !!member.streaming;
   const media = showCam ? camStream : showScreenThumb ? screenStream : null;
   const name = personName(user, member.userId);
+  const tileAccent = user && typeof user.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(user.accentColor) ? user.accentColor : null;
   const CompTag = onClick ? 'button' : 'div';
   return (
     <CompTag
@@ -404,6 +407,7 @@ export function VoiceTile({
       } ${showScreenThumb ? 'voice-tile-sharing' : ''}`}
       data-voice-tile={member.userId}
       data-speaking={speaking ? 'true' : 'false'}
+      style={tileAccent ? { '--tile-accent': tileAccent } : undefined}
       onClick={onClick}
       onContextMenu={onContextMenu}
       title={onClick ? `Focus ${name}` : undefined}
@@ -527,6 +531,9 @@ export function VoiceControls({ client, snapshot, compact = false, onDisconnect,
 
 function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCount, onGrid }) {
   const stageRef = useRef(null);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const dragRef = useRef(null);
   const name = personName(user, member.userId);
   const remoteNoAudio = !isSelf && !!peer && !!member.streaming && !peer.screenShareAudio;
   const note = isSelf ? snapshot.screenShareNote : remoteNoAudio ? 'No system audio shared.' : '';
@@ -558,6 +565,38 @@ function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCoun
       /* ignore */
     }
   };
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
+  const stepZoom = (delta) => {
+    setZoom((z) => {
+      const next = Math.max(1, Math.min(4, +(z + delta).toFixed(2)));
+      if (next <= 1) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  };
+  const onStageWheel = (e) => {
+    e.preventDefault();
+    stepZoom(e.deltaY < 0 ? 0.2 : -0.2);
+  };
+  const onStageMouseDown = (e) => {
+    if (zoom <= 1) return;
+    e.preventDefault();
+    dragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y };
+    const move = (ev) => {
+      const d = dragRef.current;
+      if (!d) return;
+      setPan({ x: d.ox + (ev.clientX - d.sx), y: d.oy + (ev.clientY - d.sy) });
+    };
+    const up = () => {
+      dragRef.current = null;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
   return (
     <div className="voice-screen-stage" ref={stageRef} data-voice-screen-stage data-screen-sharer={member.userId}>
       <div className="voice-screen-top">
@@ -569,6 +608,18 @@ function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCoun
           <span className="voice-watchers" data-testid="voice-watchers" title={`${watcherCount} watching`}>
             <EyeIcon size={16} />
             <span>{watcherCount}</span>
+          </span>
+          <span className="voice-screen-zoom-controls" data-testid="screen-zoom-controls">
+            <button type="button" className="voice-icon-btn" onClick={() => stepZoom(-0.25)} title="Zoom out" aria-label="Zoom out">
+              −
+            </button>
+            <span className="voice-screen-zoom-label" data-testid="screen-zoom-label">{Math.round(zoom * 100)}%</span>
+            <button type="button" className="voice-icon-btn" onClick={() => stepZoom(0.25)} title="Zoom in" aria-label="Zoom in">
+              +
+            </button>
+            <button type="button" className="voice-icon-btn" onClick={resetView} title="Reset zoom" aria-label="Reset zoom">
+              1:1
+            </button>
           </span>
           <button type="button" className="voice-icon-btn" onClick={onGrid} title="Grid view" aria-label="Grid view">
             <GridIcon size={18} />
@@ -587,13 +638,17 @@ function ScreenStage({ member, user, stream, isSelf, peer, snapshot, watcherCoun
           </button>
         </div>
       </div>
-      <div className="voice-screen-canvas">
+      <div className="voice-screen-canvas" onWheel={onStageWheel} onMouseDown={onStageMouseDown}>
         {stream ? (
           <VideoSurface
             stream={stream}
             muted={isSelf || snapshot.selfDeaf}
             className="voice-screen-video"
             data-voice-screen-video={member.userId}
+            style={{
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+              cursor: zoom > 1 ? 'grab' : 'default',
+            }}
           />
         ) : (
           <div className="voice-screen-fallback">
@@ -690,6 +745,11 @@ export function VoiceCallView({
   }, [snapshot.joined, snapshot.members, snapshot.selfMute, snapshot.selfDeaf, snapshot.video, snapshot.streaming, snapshot.states, merged, gid, cid, selfId, currentUser, userMap]);
 
   const [mode, setMode] = useState(initialMode);
+  const prevVideoRef = useRef(false);
+  useEffect(() => {
+    if (snapshot.video && !prevVideoRef.current) playSound('camera');
+    prevVideoRef.current = !!snapshot.video;
+  }, [snapshot.video]);
   const [focusId, setFocusId] = useState(null);
   const [hideMembers, setHideMembers] = useState(false);
   const rootRef = useRef(null);
@@ -1140,15 +1200,21 @@ export function VoiceDeviceSettings({ client, className = '' }) {
     <div className={`voice-root voice-device-settings ${className}`} data-voice-device-settings>
       <div className="voice-device-row">
         <label className="voice-field">
-          <span>Microphone</span>
+          <span className="voice-field-label">
+            <MicIcon size={16} /> Microphone
+          </span>
           {renderSelect(audioInputId, devices.audioinput || [], (v) => setAudioInput(v || undefined), 'Default microphone')}
         </label>
         <label className="voice-field">
-          <span>Speakers</span>
+          <span className="voice-field-label">
+            <HeadphonesIcon size={16} /> Speakers
+          </span>
           {renderSelect(audioOutputId, devices.audiooutput || [], (v) => setAudioOutput(v || undefined), 'Default speakers')}
         </label>
         <label className="voice-field">
-          <span>Camera</span>
+          <span className="voice-field-label">
+            <CameraIcon size={16} /> Camera
+          </span>
           {renderSelect(videoInputId, devices.videoinput || [], (v) => setVideoInput(v || undefined), 'Default camera')}
         </label>
       </div>

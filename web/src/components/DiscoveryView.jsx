@@ -163,6 +163,13 @@ export default function DiscoveryView({ navigate, user, toast }) {
                   data-testid={`discover-card-${g.id}`}
                   onClick={() => openDetail(g)}
                 >
+                  {g.banner ? (
+                    <span
+                      className="discover-card-banner"
+                      data-testid="discover-card-banner"
+                      style={{ backgroundImage: `url(${mediaUrl(g.banner)})` }}
+                    />
+                  ) : null}
                   <GuildIcon guild={g} />
                   <span className="discover-card-body">
                     <span className="discover-card-name">{g.name}</span>

@@ -50,6 +50,7 @@ import {
   patchOnboarding,
   patchRole,
   removeBoost,
+  transferOwnership,
   unbanMember,
   uploadGuildEmoji,
   uploadGuildSticker,
@@ -263,6 +264,26 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
 
   return (
     <form className="gs-pane" onSubmit={save}>
+      <div className="gs-profile-preview" data-testid="server-profile-preview">
+        <div
+          className="gs-profile-banner"
+          style={banner ? { backgroundImage: `url(${mediaUrl(banner)})` } : undefined}
+        >
+          <span className="gs-profile-icon" style={guild.icon ? { backgroundImage: `url(${mediaUrl(guild.icon)})` } : undefined}>
+            {guild.icon ? null : (guild.name || 'S').slice(0, 2).toUpperCase()}
+          </span>
+        </div>
+        <div className="gs-profile-body">
+          <div className="gs-profile-kicker">SERVER PROFILE PREVIEW</div>
+          <div className="gs-profile-name">{name || guild.name}</div>
+          <div className="gs-profile-desc">{description || 'No description yet.'}</div>
+          <div className="gs-profile-meta">
+            {(guild.members || []).length || insights?.memberCount || 0} member{((guild.members || []).length || insights?.memberCount || 0) === 1 ? '' : 's'}
+            {splash ? ' · splash set' : ''}
+            {banner ? ' · banner set' : ''}
+          </div>
+        </div>
+      </div>
       <div className="gs-overview-top">
         <div className="gs-icon-preview" style={guild.icon ? { backgroundImage: `url(${mediaUrl(guild.icon)})` } : undefined}>
           {guild.icon ? null : <span>{(guild.name || 'S').slice(0, 2).toUpperCase()}</span>}
@@ -981,6 +1002,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
   const [nick, setNick] = useState('');
   const [timeoutMs, setTimeoutMs] = useState('');
   const [busy, setBusy] = useState(false);
+  const [transferConfirm, setTransferConfirm] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -1059,6 +1081,21 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
       toast(ms ? 'Member timed out' : 'Timeout removed', 'success');
     } catch (err) {
       toast(err.message || 'Could not update the timeout');
+    }
+  }
+
+  async function transferOwnershipToSelected() {
+    if (!selected || guild.ownerId !== user.id) return;
+    setBusy(true);
+    try {
+      await transferOwnership(guild.id, selected.user.id);
+      toast(`${selected.user.displayName || selected.user.username} is now the server owner`, 'success');
+      setTransferConfirm(false);
+      reloadGuild?.();
+    } catch (err) {
+      toast(err.message || 'Could not transfer ownership');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1207,6 +1244,39 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                 </button>
               </div>
             </div>
+            {guild.ownerId === user.id && selected.user.id !== user.id ? (
+              <div className="gs-transfer-zone">
+                <div className="settings-subhead">Ownership Transfer</div>
+                <p className="settings-muted">
+                  Make {selected.user.displayName || selected.user.username} the owner of this server. This cannot be undone
+                  unless they transfer it back.
+                </p>
+                {transferConfirm ? (
+                  <div className="gs-inline" data-testid="transfer-confirm">
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-small"
+                      disabled={busy}
+                      onClick={transferOwnershipToSelected}
+                    >
+                      {busy ? 'Transferring…' : 'Confirm Transfer'}
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setTransferConfirm(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-small"
+                    data-testid="transfer-ownership-btn"
+                    onClick={() => setTransferConfirm(true)}
+                  >
+                    <CrownIcon size={14} /> Transfer Ownership
+                  </button>
+                )}
+              </div>
+            ) : null}
           </>
         )}
       </div>

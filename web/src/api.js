@@ -108,7 +108,7 @@ export const fetchMessages = (channelId, { limit = 50, before, after, around } =
 
 export function mediaUrl(url) {
   if (!url) return '';
-  if (/^https?:\/\//i.test(url)) return url;
+  if (/^(https?:|blob:|data:)/i.test(url)) return url;
   return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
 }
 export const sendMessage = (channelId, content, nonce, replyTo) =>
@@ -198,6 +198,9 @@ export const deleteMyBanner = () => api('/api/users/@me/banner', { method: 'DELE
 
 export const patchGuild = (guildId, payload) =>
   api(`/api/guilds/${guildId}`, { method: 'PATCH', body: payload });
+export const transferOwnership = (guildId, userId) =>
+  api(`/api/guilds/${guildId}/transfer-ownership`, { method: 'POST', body: { userId } });
+
 export const deleteGuild = (guildId) => api(`/api/guilds/${guildId}`, { method: 'DELETE' });
 // Leave uses a dedicated route when the server offers one; older servers only
 // let the owner remove the guild, so fall back to that.
@@ -619,6 +622,8 @@ export const invokeComponent = (payload) =>
 // ---------------------------------------------------------------------------
 // Attachment metadata
 // ---------------------------------------------------------------------------
+
+export const fetchLinkPreview = (url) => api(`/api/link-preview?url=${encodeURIComponent(url)}`);
 
 export const patchAttachmentMeta = (messageId, attachmentId, payload) =>
   api(`/api/messages/${messageId}/attachments/${attachmentId}`, { method: 'PATCH', body: payload });

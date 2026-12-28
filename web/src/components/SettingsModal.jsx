@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
+import AvatarCropModal from './AvatarCropModal.jsx';
+import { Markdown } from '../lib/markdown.jsx';
 import {
   BellIcon,
   CheckIcon,
@@ -25,6 +27,7 @@ import BadgesSection from './BadgesSection.jsx';
 import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
+import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
 import { VoiceDeviceSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
@@ -54,6 +57,7 @@ const SECTIONS = [
   { id: 'keybinds', label: 'Keybinds', icon: <KeyboardIcon size={18} /> },
   { id: 'language', label: 'Language', icon: <GearIcon size={18} /> },
   { id: 'advanced', label: 'Advanced', icon: <GearIcon size={18} /> },
+  { id: 'whatsnew', label: "What's New", icon: <GiftIcon size={18} /> },
 ];
 
 function ToggleRow({ label, hint, checked, onChange, disabled = false }) {
@@ -89,6 +93,7 @@ function AccountSection({
   const [statusExpiry, setStatusExpiry] = useState(0);
   const [accent, setAccent] = useState(user.accentColor || '#5865F2');
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [cropFile, setCropFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
@@ -194,7 +199,7 @@ function AccountSection({
                 onChange={(e) => {
                   const f = e.target.files && e.target.files[0];
                   e.target.value = '';
-                  runUpload(onAvatarUpload, f);
+                  if (f) setCropFile(f);
                 }}
               />
             </label>
@@ -298,6 +303,14 @@ function AccountSection({
           placeholder="Tell people a little about yourself"
         />
         <div className="settings-row-hint">{bio.length}/300</div>
+        <div className="bio-preview" data-testid="bio-preview">
+          <div className="bio-preview-label">PREVIEW</div>
+          {bio.trim() ? (
+            <Markdown content={bio} ctx={{ usersById: {}, channelsById: {}, rolesById: {}, customEmoji: {} }} />
+          ) : (
+            <span className="settings-muted">Your bio preview appears here.</span>
+          )}
+        </div>
       </div>
       <div className="field">
         <label htmlFor="settings-profile-visibility">PROFILE VISIBILITY</label>
@@ -363,6 +376,16 @@ function AccountSection({
           )}
         </button>
       </div>
+      {cropFile ? (
+        <AvatarCropModal
+          file={cropFile}
+          onCancel={() => setCropFile(null)}
+          onDone={(cropped) => {
+            setCropFile(null);
+            runUpload(onAvatarUpload, cropped);
+          }}
+        />
+      ) : null}
     </form>
   );
 }
@@ -529,12 +552,26 @@ export default function SettingsModal({
     content = (
       <div className="settings-section">
         <ToggleRow
+          label="High contrast mode"
+          hint="Stronger borders, brighter text and high-visibility focus rings."
+          checked={!!appearanceDraft.highContrast}
+          onChange={(v) => {
+            const next = { ...appearanceDraft, highContrast: v };
+            updateAppearance(next);
+            saveAppearancePrefs(next);
+            savedAppearanceRef.current = next;
+            onLogoutLegacyToast?.(v ? 'High contrast enabled' : 'High contrast disabled', 'success');
+          }}
+        />
+        <ToggleRow
           label="Reduce motion"
           hint="Turn off drifting artwork and non-essential animations."
-          checked={reducedMotion}
+          checked={!!appearanceDraft.reduceMotion}
           onChange={(v) => {
-            setReducedMotion(v);
-            document.documentElement.dataset.reduceMotion = v ? 'true' : 'false';
+            const next = { ...appearanceDraft, reduceMotion: v };
+            updateAppearance(next);
+            saveAppearancePrefs(next);
+            savedAppearanceRef.current = next;
           }}
         />
         <p className="settings-muted">
@@ -557,6 +594,8 @@ export default function SettingsModal({
     content = <ReportsSection />;
   } else if (section === 'notifications') {
     content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;
+  } else if (section === 'whatsnew') {
+    content = <ChangelogPanel />;
   } else {
     const placeholders = {
       devices: ['Devices', 'Sessions and devices are listed under Account Security, where you can revoke them.'],

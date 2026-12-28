@@ -2,6 +2,19 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { addMyBadge, fetchBadgeCatalog, fetchMyBadges, removeMyBadge } from '../api.js';
 import { Spinner } from '../icons.jsx';
 
+const BADGE_RARITY = {
+  early_supporter: 'Legendary',
+  bug_hunter: 'Rare',
+  developer: 'Epic',
+  artist: 'Rare',
+  helper: 'Common',
+  booster: 'Epic',
+};
+
+function rarityOf(id) {
+  return BADGE_RARITY[id] || 'Common';
+}
+
 export default function BadgesSection({ toast }) {
   const [catalog, setCatalog] = useState([]);
   const [mine, setMine] = useState([]);
@@ -77,7 +90,12 @@ export default function BadgesSection({ toast }) {
                 <div className="badge-dir-row" key={b.id}>
                   <span className="badge-dir-icon">{b.icon || '🏅'}</span>
                   <span className="badge-dir-body">
-                    <strong>{b.name}</strong>
+                    <strong>
+                      {b.name}{' '}
+                      <span className={`badge-rarity rarity-${rarityOf(b.id).toLowerCase()}`} data-testid="badge-rarity">
+                        {rarityOf(b.id)}
+                      </span>
+                    </strong>
                     <span className="settings-muted">{b.description || 'Profile badge'}</span>
                   </span>
                   <button

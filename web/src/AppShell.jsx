@@ -36,6 +36,9 @@ import {
 import EmojiPicker from './components/EmojiPicker.jsx';
 import MessageComponents from './components/MessageComponents.jsx';
 import Lightbox from './components/Lightbox.jsx';
+import { VoiceRecorder, VoiceMessageBubble } from './components/VoiceMessage.jsx';
+import LinkPreviewCard from './components/LinkPreviewCard.jsx';
+import GettingStarted from './components/GettingStarted.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
 import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
@@ -79,6 +82,7 @@ import GuildSettingsModal from './components/GuildSettingsModal.jsx';
 import ChannelSettingsModal from './components/ChannelSettingsModal.jsx';
 import MemberAdminModal from './components/MemberAdminModal.jsx';
 import ThreadsPanel from './components/ThreadsPanel.jsx';
+import ThreadsInbox from './components/ThreadsInbox.jsx';
 import SearchPanel from './components/SearchPanel.jsx';
 import EventsModal from './components/EventsModal.jsx';
 import ForwardModal from './components/ForwardModal.jsx';
@@ -101,6 +105,7 @@ import { playSound, playAudioUrl, unlockAudio } from './lib/sounds.js';
 import { showDesktopNotification } from './lib/notifications.js';
 import { setFaviconBadge } from './lib/favicon.js';
 import {
+  addGuildToFolder,
   flatGuildOrder,
   folderOfGuild,
   loadRailPrefs,
@@ -140,6 +145,7 @@ import {
   fetchGuildEmojis,
   fetchGuildStickers,
   fetchGuilds,
+  fetchGuildTheme,
   fetchInbox,
   fetchInvite,
   fetchMessages,
@@ -300,7 +306,7 @@ function Toggle({ checked, onChange, label }) {
 // channel sidebar
 // ---------------------------------------------------------------------------
 
-function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title, dragProps }) {
+function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title, dragProps, actions }) {
   const lp = useLongPress(
     ({ clientX, clientY }) =>
       onContextMenu &&
@@ -313,15 +319,18 @@ function SidebarChannelButton({ channel, className, onSelect, onContextMenu, chi
     (e) => onSelect && onSelect(e)
   );
   return (
-    <button
-      className={className}
-      title={title}
-      onContextMenu={(e) => onContextMenu && onContextMenu(channel, e)}
-      {...lp}
-      {...(dragProps || {})}
-    >
-      {children}
-    </button>
+    <div className="channel-row-wrap">
+      <button
+        className={className}
+        title={title}
+        onContextMenu={(e) => onContextMenu && onContextMenu(channel, e)}
+        {...lp}
+        {...(dragProps || {})}
+      >
+        {children}
+      </button>
+      {actions ? <div className="channel-hover-actions">{actions}</div> : null}
+    </div>
   );
 }
 
@@ -347,6 +356,7 @@ function ChannelSidebar({
   onChannelContextMenu,
   onInvite,
   onOpenSettings,
+  onEditChannel,
   onUserMenu,
   onUserStatusMenu,
   onOpenAdd,
@@ -364,6 +374,28 @@ function ChannelSidebar({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [threads, setThreads] = useState([]);
+  const [sidebarW, setSidebarW] = useState(() => {
+    const v = Number(storageGet('sidebarWidth'));
+    return v >= 180 && v <= 380 ? v : 268;
+  });
+  useEffect(() => {
+    storageSet('sidebarWidth', String(sidebarW));
+  }, [sidebarW]);
+  function startSidebarResize(e) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidebarW;
+    const move = (ev) => {
+      const w = Math.max(180, Math.min(380, startW + (ev.clientX - startX)));
+      setSidebarW(w);
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
   const [drag, setDrag] = useState(null);
   const dragRef = useRef(null);
   const [collapsed, setCollapsed] = useState(() => {
@@ -527,6 +559,32 @@ function ChannelSidebar({
             onContextMenu={onChannelContextMenu}
             title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
             dragProps={dragProps}
+            actions={
+              <>
+                <button
+                  type="button"
+                  aria-label={`Invite people to ${c.name}`}
+                  title="Create invite"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInvite && onInvite(c);
+                  }}
+                >
+                  <LinkIcon size={15} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Edit ${c.name}`}
+                  title="Edit channel"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditChannel && onEditChannel(c);
+                  }}
+                >
+                  <GearIcon size={15} />
+                </button>
+              </>
+            }
           >
             <VolumeIcon size={22} className="channel-icon" />
             <span className="channel-name">{c.name}</span>
@@ -573,6 +631,32 @@ function ChannelSidebar({
         onSelect={() => onSelectChannel(c.id)}
         onContextMenu={onChannelContextMenu}
         dragProps={dragProps}
+        actions={
+          <>
+            <button
+              type="button"
+              aria-label={`Invite people to ${c.name}`}
+              title="Create invite"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInvite && onInvite(c);
+              }}
+            >
+              <LinkIcon size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label={`Edit ${c.name}`}
+              title="Edit channel"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditChannel && onEditChannel(c);
+              }}
+            >
+              <GearIcon size={15} />
+            </button>
+          </>
+        }
       >
         <HashIcon size={22} className="channel-icon" />
         <span className="channel-name">{c.name}</span>
@@ -582,7 +666,7 @@ function ChannelSidebar({
   }
 
   return (
-    <aside className="sidebar">
+    <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
       <button
         className={`sidebar-header ${menuOpen ? 'open' : ''}`}
         aria-label="Server menu"
@@ -806,6 +890,14 @@ function ChannelSidebar({
         onUserMenu={onUserMenu}
         onUserStatusMenu={onUserStatusMenu}
       />
+      <div
+        className="sidebar-resizer"
+        data-testid="sidebar-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize channel sidebar"
+        onMouseDown={startSidebarResize}
+      />
     </aside>
   );
 }
@@ -900,15 +992,41 @@ function FileAttachmentCard({ url, name, size, contentType }) {
 
 function MessageAttachments({ message, onOpenImage }) {
   const [revealed, setRevealed] = useState({});
-  const attachments = (message.attachments || []).map((a) =>
+  const voice = message.voiceMessage || message.voice_message || null;
+  const allAttachments = (message.attachments || []).map((a) =>
     typeof a === 'string' ? { url: a, filename: String(a).split('/').pop(), contentType: '' } : a
   );
+  // Voice messages render their audio attachment as the waveform bubble instead
+  // of a second generic audio player.
+  let voiceAttachment = null;
+  let attachments = allAttachments;
+  if (voice) {
+    voiceAttachment =
+      allAttachments.find((a) => String(a.contentType || a.content_type || '').startsWith('audio/')) ||
+      allAttachments[0] ||
+      null;
+    if (voiceAttachment) attachments = allAttachments.filter((a) => a !== voiceAttachment);
+  }
+  const voiceSrc = voiceAttachment ? mediaUrl(voiceAttachment.url) : voice && voice.localUrl ? voice.localUrl : null;
   const embeds = detectEmbeds(message.content, attachments.length > 0);
-  if (!attachments.length && !embeds.length) return null;
+  if (!attachments.length && !embeds.length && !voice) return null;
+  const imageAttachments = attachments.filter((a) => {
+    const ct = a.contentType || a.content_type || '';
+    const url = mediaUrl(a.url);
+    return ct.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url);
+  });
+  const galleryClass = imageAttachments.length >= 2 ? ` msg-gallery gallery-${Math.min(4, imageAttachments.length)}` : '';
   return (
     <div className="msg-extras">
+      {voice ? (
+        <VoiceMessageBubble
+          voiceMessage={{ ...voice, ...(voice.localUrl && !voiceAttachment ? {} : {}) }}
+          src={voiceSrc || voice.localUrl || ''}
+          authorName={(message.author && (message.author.displayName || message.author.username)) || ''}
+        />
+      ) : null}
       {attachments.length ? (
-        <div className="msg-attachments">
+        <div className={`msg-attachments${galleryClass}`}>
           {attachments.map((a, i) => {
             const url = mediaUrl(a.url);
             const ct = a.contentType || a.content_type || '';
@@ -1130,6 +1248,8 @@ function MessageRow({
   onPollVote,
   onPollRetract,
   onPollClose,
+  onRetry,
+  onRemoveLocal,
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
@@ -1225,8 +1345,12 @@ function MessageRow({
       ref={rowRef}
       className={`msg ${newGroup ? 'msg-group-start' : ''} ${showDay ? 'msg-after-day' : ''} ${
         compact ? 'msg-compact' : ''
-      } ${highlighted ? 'msg-highlighted' : ''} ${mentioned ? 'msg-mentioned' : ''}`}
+      } ${highlighted ? 'msg-highlighted' : ''} ${mentioned ? 'msg-mentioned' : ''} ${
+        message.pending ? 'msg-pending' : ''
+      } ${message.failed ? 'msg-failed' : ''}`}
       data-message-id={message.id}
+      data-pending={message.pending ? '1' : '0'}
+      data-failed={message.failed ? '1' : '0'}
       data-pinned={message.pinned ? '1' : '0'}
       {...lp}
       onContextMenu={(e) => {
@@ -1267,6 +1391,11 @@ function MessageRow({
           {newGroup && !compact ? (
             <div className="msg-head">
               <span className="msg-author">{name}</span>
+              {ctx && ctx.guildTag ? (
+                <span className="server-tag" data-testid="server-tag" title="Server tag">
+                  {String(ctx.guildTag).toUpperCase().slice(0, 8)}
+                </span>
+              ) : null}
               {isOwner ? (
                 <span className="msg-owner-badge" title="Server owner">
                   <CrownIcon size={13} />
@@ -1356,6 +1485,34 @@ function MessageRow({
               <MessageEmbeds embeds={message.embeds} />
               <MessageComponents message={message} components={message.components} ctx={ctx} />
               <LinkPreviewCards content={message.content} ctx={ctx} />
+              <LinkPreviewCard content={message.content} messageId={message.id} />
+              {message.pending || message.failed ? (
+                <div className={`msg-send-state ${message.failed ? 'failed' : 'pending'}`} data-testid="msg-send-state">
+                  {message.failed ? (
+                    <>
+                      <span className="msg-failed-text">Failed to send{message.error ? ` — ${message.error}` : ''}</span>
+                      <button
+                        type="button"
+                        className="msg-retry-btn"
+                        data-testid="msg-retry"
+                        onClick={() => onRetry && onRetry(message)}
+                      >
+                        Retry
+                      </button>
+                      <button
+                        type="button"
+                        className="msg-delete-local-btn"
+                        data-testid="msg-delete-local"
+                        onClick={() => onRemoveLocal && onRemoveLocal(message.id)}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  ) : (
+                    <span className="msg-pending-text">Sending…</span>
+                  )}
+                </div>
+              ) : null}
               {message.tts ? (
                 <button
                   type="button"
@@ -1515,6 +1672,8 @@ function Chat({
   onAcceptRules,
   onReportMessage,
   onEditAttachmentMeta,
+  onRetryMessage,
+  onRemoveLocal,
 }) {
   const [draft, setDraft] = useState('');
   const [commands, setCommands] = useState({ builtins: [], application: [] });
@@ -1545,6 +1704,10 @@ function Chat({
   const [revealed, setRevealed] = useState(() => new Set());
   const [attachments, setAttachments] = useState([]);
   const [dragOver, setDragOver] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [everyoneConfirm, setEveryoneConfirm] = useState(null);
   const attachInputRef = useRef(null);
   const attachSeq = useRef(0);
   const dragDepth = useRef(0);
@@ -1615,9 +1778,78 @@ function Chat({
       emojiById,
       guildId: guild && guild.id,
       channelId: channel && channel.id,
+      guildTag: (guild && (guild.vanityCode || (Array.isArray(guild.tags) && guild.tags[0]))) || null,
       toast: onToast,
     };
   }, [members, channels, roles, user, customEmojis, guild, channel, onToast]);
+
+  const canMentionEveryone = useMemo(() => {
+    if (!guild || !guild.id) return true;
+    if (guild.ownerId && guild.ownerId === user.id) return true;
+    const me = (members || []).find((m) => m.user && m.user.id === user.id);
+    const guildRoles = roles && roles.length ? roles : guild.roles || [];
+    try {
+      const perms = memberPermissions({ ...guild, roles: guildRoles }, me || { user, roles: [] });
+      return hasPerm(perms, 17) || hasPerm(perms, 3);
+    } catch {
+      return false;
+    }
+  }, [guild, roles, members, user]);
+
+  const mentionItems = useMemo(() => {
+    if (!mentionQuery) return [];
+    const q = mentionQuery.query.toLowerCase();
+    const items = [];
+    const seen = new Set();
+    for (const m of members || []) {
+      if (!m || !m.user || seen.has(m.user.id)) continue;
+      const name = m.user.displayName || m.user.username || '';
+      const username = String(m.user.username || '');
+      if (q && !name.toLowerCase().includes(q) && !username.toLowerCase().includes(q)) continue;
+      seen.add(m.user.id);
+      items.push({ kind: 'user', id: m.user.id, label: name, sub: `@${username}`, user: m.user });
+      if (items.filter((i) => i.kind === 'user').length >= 6) break;
+    }
+    let roleCount = 0;
+    for (const r of roles || []) {
+      if (!r || (guild && r.id === guild.id) || r.name === '@everyone' || r.id === (guild && guild.id)) continue;
+      if (q && !String(r.name || '').toLowerCase().includes(q)) continue;
+      items.push({ kind: 'role', id: r.id, label: `@${r.name}`, sub: 'Role', role: r });
+      roleCount += 1;
+      if (roleCount >= 4) break;
+    }
+    const everyoneAllowed = canMentionEveryone;
+    if (!q || 'everyone'.startsWith(q)) {
+      items.push({ kind: 'everyone', label: '@everyone', sub: everyoneAllowed ? 'Notify everyone in this channel' : 'No permission', disabled: !everyoneAllowed });
+    }
+    if (!q || 'here'.startsWith(q)) {
+      items.push({ kind: 'here', label: '@here', sub: everyoneAllowed ? 'Notify online members' : 'No permission', disabled: !everyoneAllowed });
+    }
+    return items;
+  }, [mentionQuery, members, roles, guild, canMentionEveryone]);
+
+  const draftMentions = useMemo(() => {
+    if (!draft || draft.length < 2) return [];
+    const out = [];
+    const re = /(?:^|\s)(@everyone|@here)\b/g;
+    let m;
+    while ((m = re.exec(draft))) out.push({ key: `${m.index}-${m[1]}`, label: m[1], kind: m[1] === '@here' ? 'here' : 'everyone' });
+    for (const mm of members || []) {
+      if (!mm || !mm.user) continue;
+      const uname = String(mm.user.username || '');
+      if (!uname) continue;
+      const rx = new RegExp(`(?:^|\\s)@${uname.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$|[.,!?])`, 'i');
+      if (rx.test(draft)) {
+        out.push({ key: `u-${mm.user.id}`, label: `@${mm.user.displayName || uname}`, kind: 'user' });
+      }
+    }
+    for (const r of roles || []) {
+      if (!r || !r.name || (guild && r.id === guild.id)) continue;
+      const rx = new RegExp(`(?:^|\\s)@${String(r.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$|[.,!?])`, 'i');
+      if (rx.test(draft)) out.push({ key: `r-${r.id}`, label: `@${r.name}`, kind: 'role', role: r });
+    }
+    return out.slice(0, 8);
+  }, [draft, members, roles, guild]);
 
   useEffect(() => {
     atBottomRef.current = true;
@@ -1648,6 +1880,9 @@ function Chat({
     setSlowLeft(0);
     setSpoilerRevealed(storageGet(`spoiler:${channel.id}`) === '1');
     setTimeSuggest(false);
+    setVoiceOpen(false);
+    setMentionQuery(null);
+    setEveryoneConfirm(null);
     lastTypingRef.current = 0;
   }, [channel.id]);
 
@@ -1882,13 +2117,51 @@ function Chat({
     const value = e.target.value;
     setDraft(value);
     autoResize();
-    detectEmojiQuery(value, e.target.selectionStart ?? value.length);
+    const caret = e.target.selectionStart ?? value.length;
+    detectEmojiQuery(value, caret);
+    const mm = /(?:^|\s)@([A-Za-z0-9_.\-]{0,32})$/.exec(value.slice(0, caret));
+    if (mm) {
+      setMentionQuery({ query: mm[1], start: caret - mm[1].length - 1, end: caret });
+      setMentionIndex(0);
+    } else {
+      setMentionQuery(null);
+    }
     setTimeSuggest(/(?:^|\s)@time\s*$/i.test(value));
     const now = Date.now();
     if (value.trim() && now - lastTypingRef.current > 2500) {
       lastTypingRef.current = now;
       onTyping(channel.id);
     }
+  }
+
+  function insertMention(insert, start, end) {
+    const s = typeof start === 'number' ? start : draft.length;
+    const en = typeof end === 'number' ? end : s;
+    const next = draft.slice(0, s) + insert + draft.slice(en);
+    setDraft(next);
+    setMentionQuery(null);
+    requestAnimationFrame(() => {
+      if (!taRef.current) return;
+      taRef.current.focus();
+      const pos = s + insert.length;
+      taRef.current.setSelectionRange(pos, pos);
+      autoResize();
+    });
+  }
+
+  function chooseMention(item) {
+    if (!item || !mentionQuery) return;
+    if (item.disabled) {
+      onToast && onToast(`You don't have permission to mention ${item.label}.`);
+      return;
+    }
+    const { start, end } = mentionQuery;
+    if (item.kind === 'everyone' || item.kind === 'here') {
+      setEveryoneConfirm({ kind: item.kind, insert: `@${item.kind} `, start, end });
+      return;
+    }
+    const insert = item.kind === 'user' ? `<@${item.id}> ` : `<@&${item.id}> `;
+    insertMention(insert, start, end);
   }
 
   function insertAtCursor(text, replaceLen = 0) {
@@ -2060,6 +2333,28 @@ function Chat({
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
+    if (mentionQuery && mentionItems.length) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setMentionIndex((i) => (i + 1) % mentionItems.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setMentionIndex((i) => (i - 1 + mentionItems.length) % mentionItems.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        chooseMention(mentionItems[mentionIndex] || mentionItems[0]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMentionQuery(null);
+        return;
+      }
+    }
     if (cmdList.length) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -2307,6 +2602,8 @@ function Chat({
         onPollVote={onPollVote}
         onPollRetract={onPollRetract}
         onPollClose={onPollClose}
+        onRetry={onRetryMessage}
+        onRemoveLocal={onRemoveLocal}
       />
     );
     prev = m;
@@ -2501,6 +2798,7 @@ function Chat({
                   No messages yet — say something.
                   {channel.topic ? ` ${channel.topic}` : ''}
                 </p>
+                <GettingStarted hasServer />
               </div>
             )
           ) : (
@@ -2553,6 +2851,34 @@ function Chat({
         {slowLeft > 0 && !canBypassSlowmode ? (
           <div className="slowmode-note" data-testid="slowmode-note" role="status">
             Slowmode: wait {slowLeft}s
+          </div>
+        ) : null}
+        {mentionQuery && mentionItems.length ? (
+          <div className="command-menu mention-menu" role="listbox" aria-label="Mention suggestions" data-testid="mention-menu">
+            {mentionItems.map((it, i) => (
+              <button
+                key={`${it.kind}-${it.id || it.label}`}
+                type="button"
+                role="option"
+                aria-selected={i === mentionIndex}
+                className={`command-item mention-item ${i === mentionIndex ? 'active' : ''} ${it.disabled ? 'disabled' : ''}`}
+                onMouseEnter={() => setMentionIndex(i)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => chooseMention(it)}
+              >
+                {it.kind === 'user' ? (
+                  <Avatar user={it.user} size={22} />
+                ) : it.kind === 'role' && it.role && it.role.icon ? (
+                  <RoleIcon role={it.role} size={16} />
+                ) : (
+                  <span className="mention-hash" aria-hidden="true">
+                    @
+                  </span>
+                )}
+                <span className="command-name">{it.label}</span>
+                <span className="command-desc">{it.sub}</span>
+              </button>
+            ))}
           </div>
         ) : null}
         {emojiOpen ? (
@@ -2716,6 +3042,48 @@ function Chat({
           </div>
         ) : null}
         <ComposerAttachments items={attachments} onRemove={removeAttachment} onRetry={retryAttachment} />
+        {draftMentions.length ? (
+          <div className="composer-mention-preview" data-testid="mention-preview" aria-label="Mentions in message">
+            <span className="cmp-label">Mentioning</span>
+            {draftMentions.map((dm) => (
+              <span key={dm.key} className={`mention-chip ${dm.kind}`}>
+                {dm.kind === 'role' && dm.role && dm.role.icon ? <RoleIcon role={dm.role} size={13} /> : null}
+                {dm.label}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {voiceOpen ? (
+          <VoiceRecorder
+            onCancel={() => setVoiceOpen(false)}
+            onToast={onToast}
+            onSend={async (res) => {
+              const mime = res.blob.type || 'audio/webm';
+              const ext = /ogg/i.test(mime) ? 'ogg' : /mp4/i.test(mime) ? 'm4a' : 'webm';
+              const file = new File([res.blob], `voice-message.${ext}`, { type: mime });
+              const up = await uploadFileWithProgress(file, { channelId: channel.id });
+              if (!up || !up.id) throw new Error('Could not upload the voice message');
+              let localUrl = '';
+              try {
+                localUrl = URL.createObjectURL(res.blob);
+              } catch {
+                localUrl = '';
+              }
+              const replyId = replyTarget ? replyTarget.id : null;
+              await onSend('', replyId, {
+                attachmentIds: [up.id],
+                voiceDurationMs: res.durationMs,
+                waveform: res.waveform,
+                voiceLocalUrl: localUrl,
+                voiceLocalMime: mime,
+                voiceLocalName: `voice-message.${ext}`,
+              });
+              setVoiceOpen(false);
+              setReplyTarget(null);
+              return true;
+            }}
+          />
+        ) : null}
         <div className="composer">
           {dragOver ? (
             <div className="attach-drop" aria-hidden="true">
@@ -2818,9 +3186,33 @@ function Chat({
             placeholder={postingDisabled ? 'Accept the server rules to chat' : composerPlaceholder}
             aria-label={composerPlaceholder}
             disabled={postingDisabled}
-            maxLength={2000}
+            maxLength={4000}
           />
+          {draft.length > 0 ? (
+            <span
+              className={`composer-char-count ${draft.length >= 4000 ? 'limit' : draft.length > 3500 ? 'warn' : ''}`}
+              data-testid="char-counter"
+              aria-live="polite"
+            >
+              {draft.length >= 3500 || draft.length === 0 ? `${draft.length}/4000` : ''}
+            </span>
+          ) : null}
           <div className="composer-right">
+            <button
+              type="button"
+              className="composer-icon composer-mic"
+              aria-label="Voice message"
+              title="Voice message"
+              data-testid="voice-mic-btn"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                if (postingDisabled) return;
+                setVoiceOpen((v) => !v);
+                setEmojiOpen(false);
+              }}
+            >
+              <MicIcon size={22} />
+            </button>
             <button
               className="composer-icon"
               aria-label="Emoji"
@@ -2856,6 +3248,34 @@ function Chat({
         </div>
       </div>
 
+      {everyoneConfirm ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setEveryoneConfirm(null)}>
+          <div className="modal confirm-modal" role="alertdialog" aria-modal="true" data-testid="everyone-confirm">
+            <h2 className="modal-title">Mention @{everyoneConfirm.kind}?</h2>
+            <p className="modal-subtitle">
+              {everyoneConfirm.kind === 'here'
+                ? 'This will notify everyone currently online in this channel.'
+                : 'This will notify everyone in this channel.'}
+            </p>
+            <div className="modal-actions">
+              <button className="btn btn-ghost" onClick={() => setEveryoneConfirm(null)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                data-testid="everyone-confirm-yes"
+                onClick={() => {
+                  const c = everyoneConfirm;
+                  setEveryoneConfirm(null);
+                  insertMention(c.insert, c.start, c.end);
+                }}
+              >
+                Mention
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {lightbox ? <Lightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} /> : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} header={menu.header} onClose={() => setMenu(null)} /> : null}
       {deleteConfirm ? (
@@ -3544,6 +3964,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [customStickers, setCustomStickers] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [typing, setTyping] = useState({});
   const [modal, setModal] = useState(null);
@@ -3562,6 +3984,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
   const [rulesGate, setRulesGate] = useState(null);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
+  const [guildTheme, setGuildTheme] = useState(null);
   const [reportTarget, setReportTarget] = useState(null);
   const [attachmentMeta, setAttachmentMeta] = useState(null);
   const [channelInfo, setChannelInfo] = useState(null);
@@ -3569,6 +3992,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [lastEvent, setLastEvent] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [threadPanel, setThreadPanel] = useState(null);
+  const [threadsInboxOpen, setThreadsInboxOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [forwardTarget, setForwardTarget] = useState(null);
   const [memberAdmin, setMemberAdmin] = useState(null);
@@ -3944,16 +4368,106 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     };
   }, []);
 
-  // Global shortcuts: Ctrl/Cmd+K quick switcher, Ctrl+/ shortcuts sheet.
+  // Global shortcuts driven by the user's saved keybinds (I9).
   useEffect(() => {
+    function isTypingTarget(el) {
+      if (!el) return false;
+      const tag = String(el.tagName || '').toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+    }
+    function comboOf(e) {
+      const mods = [];
+      if (e.ctrlKey || e.metaKey) mods.push('ctrl');
+      if (e.altKey) mods.push('alt');
+      if (e.shiftKey) mods.push('shift');
+      const key = String(e.key || '').toLowerCase();
+      return [...mods, key].join('+');
+    }
+    function normalizeBinding(binding) {
+      const keyAlias = (p) => {
+        if (p === 'esc') return 'escape';
+        if (p === 'space' || p === 'spacebar') return ' ';
+        if (p === 'del') return 'delete';
+        return p;
+      };
+      const parts = String(binding || '')
+        .split('+')
+        .map((p) => p.trim().toLowerCase())
+        .filter(Boolean)
+        .map((p) => (p === 'meta' ? 'ctrl' : keyAlias(p)));
+      const mods = parts.filter((p) => ['ctrl', 'alt', 'shift'].includes(p)).sort();
+      const key = parts.find((p) => !['ctrl', 'alt', 'shift'].includes(p)) || '';
+      return [...mods, key].join('+');
+    }
+    function readBindings() {
+      const defaults = {
+        'quick-switcher': 'Ctrl+K',
+        shortcuts: 'Ctrl+/',
+        mute: 'M',
+        deafen: 'D',
+        search: 'Ctrl+F',
+        'mark-read': 'Shift+Esc',
+      };
+      try {
+        return { ...defaults, ...JSON.parse(storageGet('keybinds') || '{}') };
+      } catch {
+        return defaults;
+      }
+    }
     const onKey = (e) => {
-      const mod = e.ctrlKey || e.metaKey;
-      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setQuickOpen(true);
-      } else if (mod && !e.altKey && e.key === '/') {
-        e.preventDefault();
-        setShortcutsOpen(true);
+      // PTT handling lives in its own effect; don't double-handle plain keys while typing.
+      const typing = isTypingTarget(e.target);
+      const combo = comboOf(e);
+      const bindings = readBindings();
+      for (const [action, binding] of Object.entries(bindings)) {
+        if (!binding || normalizeBinding(binding) !== combo) continue;
+        const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+        if (typing && plain) continue;
+        if (action === 'quick-switcher') {
+          e.preventDefault();
+          setQuickOpen(true);
+          return;
+        }
+        if (action === 'shortcuts') {
+          e.preventDefault();
+          setShortcutsOpen(true);
+          return;
+        }
+        if (action === 'mute') {
+          e.preventDefault();
+          voiceRef.current?.toggleMute?.();
+          return;
+        }
+        if (action === 'deafen') {
+          e.preventDefault();
+          voiceRef.current?.toggleDeaf?.();
+          return;
+        }
+        if (action === 'search') {
+          const mod = e.ctrlKey || e.metaKey;
+          if (mod) {
+            e.preventDefault();
+            setSearchOpen(true);
+            return;
+          }
+        }
+        if (action === 'mark-read') {
+          e.preventDefault();
+          if (channelRef.current) {
+            ackChannel(channelRef.current)
+              .then((state) => {
+                if (state) setReadStates((prev) => ({ ...prev, [channelRef.current]: state }));
+              })
+              .catch(() => {});
+          }
+          return;
+        }
+        if (action === 'camera') {
+          e.preventDefault();
+          const snap = voiceRef.current?.getSnapshot?.();
+          if (snap && snap.joined) voiceRef.current?.setVideo?.(!snap.video);
+          return;
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -4362,7 +4876,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           }
           break;
         }
-        setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data]));
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === data.id)) return prev;
+          if (data.nonce) {
+            const idx = prev.findIndex((m) => String(m.id).startsWith('temp-') && m.nonce === data.nonce);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = data;
+              return next;
+            }
+          }
+          return [...prev, data];
+        });
         storageSet(`lastread:${data.channelId}`, data.id);
         setTyping((prev) => {
           const users = prev[data.channelId];
@@ -4485,6 +5010,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             ? { ...prev, members: (prev.members || []).filter((m) => m.user.id !== data.userId) }
             : prev
         );
+        break;
+      }
+      case 'GUILD_THEME_UPDATE': {
+        if (data && data.guildId && String(data.guildId) === String(guildRef.current)) {
+          setGuildTheme(data.accent || data.gradient ? data : null);
+        }
         break;
       }
       case 'GUILD_UPDATE': {
@@ -5040,6 +5571,40 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         icon: <SearchIcon size={16} />,
         onClick: () => setChannelInfo(c),
       });
+      const cats = (channels || []).filter((x) => x.type === 4);
+      if (cats.length) {
+        for (const cat of cats) {
+          if (String(cat.id) === String(c.parentId)) continue;
+          items.push({
+            label: `Move to ${cat.name}`,
+            icon: <ChevronIcon size={14} />,
+            onClick: async () => {
+              try {
+                const updated = await updateChannel(c.id, { parentId: cat.id });
+                applyChannelUpdate(updated || { id: c.id, parentId: cat.id });
+                showToast(`Moved #${c.name} to ${cat.name}`, 'success');
+              } catch (err) {
+                showToast(err.message || 'Could not move that channel');
+              }
+            },
+          });
+        }
+        if (c.parentId) {
+          items.push({
+            label: 'Move to No Category',
+            icon: <ChevronIcon size={14} />,
+            onClick: async () => {
+              try {
+                const updated = await updateChannel(c.id, { parentId: null });
+                applyChannelUpdate(updated || { id: c.id, parentId: null });
+                showToast(`Removed #${c.name} from its category`, 'success');
+              } catch (err) {
+                showToast(err.message || 'Could not move that channel');
+              }
+            },
+          });
+        }
+      }
       items.push({ divider: true });
     }
     if (c.type !== 4 && c.type !== 11 && c.type !== 12) {
@@ -5179,6 +5744,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               guildId: g.id,
             }),
         },
+        ...(railPrefsRef.current.folders || []).map((folder) => ({
+          label: `Move to Folder: ${folder.name}`,
+          icon: <ChevronIcon size={14} />,
+          disabled: folderOfGuild(railPrefsRef.current, g.id) === folder.id,
+          onClick: () => applyRailPrefs(addGuildToFolder(railPrefsRef.current, g.id, folder.id)),
+        })),
         ...(folderOfGuild(railPrefsRef.current, g.id)
           ? [
               {
@@ -5295,21 +5866,127 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       if (!cid) return;
       const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const attachmentIds = Array.isArray(opts.attachmentIds) ? opts.attachmentIds.filter(Boolean) : [];
-      const msg =
-        opts.tts || attachmentIds.length || opts.stickerId
-          ? await sendMessageFull(cid, {
-              content,
-              nonce,
-              ...(replyTo ? { replyTo } : {}),
-              ...(opts.tts ? { tts: true } : {}),
-              ...(attachmentIds.length ? { attachmentIds } : {}),
-              ...(opts.stickerId ? { stickerId: opts.stickerId } : {}),
-            })
-          : await sendMessage(cid, content, nonce, replyTo);
-      setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+      const tempId = `temp-${nonce}`;
+      const replyMsg = replyTo ? messagesRef.current.find((m) => m.id === replyTo) : null;
+      const voiceMeta = opts.voiceDurationMs
+        ? { durationMs: opts.voiceDurationMs, waveform: opts.waveform || null }
+        : null;
+      const temp = {
+        id: tempId,
+        nonce,
+        channelId: cid,
+        content: content || '',
+        author: {
+          id: user.id,
+          username: user.username,
+          displayName: user.displayName,
+          avatar: user.avatar || null,
+        },
+        createdAt: Date.now(),
+        pending: true,
+        ...(opts.tts ? { tts: true } : {}),
+        ...(replyTo
+          ? {
+              replyTo: replyMsg
+                ? {
+                    id: replyMsg.id,
+                    author: replyMsg.author,
+                    content: replyMsg.content || '',
+                  }
+                : { id: replyTo, author: { displayName: 'message', username: 'message' }, content: '' },
+            }
+          : {}),
+        ...(voiceMeta
+          ? {
+              voiceMessage: {
+                ...voiceMeta,
+                ...(opts.voiceLocalUrl ? { localUrl: opts.voiceLocalUrl } : {}),
+              },
+              attachments: opts.voiceLocalUrl
+                ? [
+                    {
+                      id: 'local-voice',
+                      url: opts.voiceLocalUrl,
+                      filename: opts.voiceLocalName || 'voice-message.webm',
+                      contentType: opts.voiceLocalMime || 'audio/webm',
+                    },
+                  ]
+                : [],
+            }
+          : {}),
+      };
+      const buildPayload = () => ({
+        content,
+        nonce,
+        ...(replyTo ? { replyTo } : {}),
+        ...(opts.tts ? { tts: true } : {}),
+        ...(attachmentIds.length ? { attachmentIds } : {}),
+        ...(opts.stickerId ? { stickerId: opts.stickerId } : {}),
+        ...(voiceMeta ? { voiceDurationMs: voiceMeta.durationMs, ...(voiceMeta.waveform ? { waveform: voiceMeta.waveform } : {}) } : {}),
+      });
+      // Optimistic append: the bubble appears immediately and is reconciled
+      // with the API/WS message by nonce (or marked failed with retry/delete).
+      setMessages((prev) => [...prev, temp]);
+      try {
+        const msg =
+          opts.tts || attachmentIds.length || opts.stickerId
+            ? await sendMessageFull(cid, buildPayload())
+            : await sendMessage(cid, content, nonce, replyTo);
+        setMessages((prev) => {
+          const cleaned = prev.filter(
+            (m) => m.id !== tempId && !(String(m.id).startsWith('temp-') && m.nonce === nonce)
+          );
+          return cleaned.some((m) => m.id === msg.id) ? cleaned : [...cleaned, msg];
+        });
+      } catch (err) {
+        if (err && (err.code === 'RULES_NOT_ACCEPTED' || err.status === 429)) {
+          setMessages((prev) => prev.filter((m) => m.id !== tempId));
+          throw err;
+        }
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === tempId
+              ? {
+                  ...m,
+                  pending: false,
+                  failed: true,
+                  error: (err && err.message) || 'Could not send',
+                  _payload: { cid, payload: buildPayload(), tempId, simple: !(opts.tts || attachmentIds.length || opts.stickerId), content },
+                }
+              : m
+          )
+        );
+      }
     },
-    []
+    [user]
   );
+
+  const handleRetryMessage = useCallback(async (message) => {
+    if (!message || !message._payload) return;
+    const { cid, payload, tempId, simple } = message._payload;
+    setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...m, pending: true, failed: false, error: null } : m)));
+    try {
+      const msg = simple
+        ? await sendMessage(cid, payload.content, payload.nonce, payload.replyTo)
+        : await sendMessageFull(cid, payload);
+      setMessages((prev) => {
+        const cleaned = prev.filter((m) => m.id !== tempId && !(String(m.id).startsWith('temp-') && m.nonce === payload.nonce));
+        return cleaned.some((m) => m.id === msg.id) ? cleaned : [...cleaned, msg];
+      });
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === tempId
+            ? { ...m, pending: false, failed: true, error: (err && err.message) || 'Could not send' }
+            : m
+        )
+      );
+    }
+  }, []);
+
+  const handleRemoveLocalMessage = useCallback((id) => {
+    setMessages((prev) => prev.filter((m) => m.id !== id));
+  }, []);
 
   const handleToggleReaction = useCallback(
     async (message, emoji) => {
@@ -6345,11 +7022,40 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           : null
       : null;
 
+  // Apply the active server's accent / gradient theme to client chrome (C10).
+  useEffect(() => {
+    if (!guildId) {
+      setGuildTheme(null);
+      return undefined;
+    }
+    let alive = true;
+    fetchGuildTheme(guildId)
+      .then((t) => {
+        if (alive) setGuildTheme(t && (t.accent || t.gradient) ? t : null);
+      })
+      .catch(() => {
+        if (alive) setGuildTheme(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [guildId]);
+
+  const guildThemeStyle = useMemo(() => {
+    if (!guildTheme) return undefined;
+    const style = {};
+    if (guildTheme.accent) style['--guild-accent'] = guildTheme.accent;
+    if (guildTheme.gradient) style['--guild-gradient'] = guildTheme.gradient;
+    return style;
+  }, [guildTheme]);
+
   return (
     <div
       className={`app ${isMobile ? 'is-mobile' : ''} ${keyboardOpen ? 'keyboard-open' : ''} ${
         drawerOpen ? 'drawer-open' : ''
-      }`}
+      } ${guildTheme ? 'has-guild-theme' : ''}`}
+      style={guildThemeStyle}
+      data-guild-theme={guildTheme ? '1' : '0'}
     >
       {isMobile ? (
         <MobileTopBar
@@ -6479,6 +7185,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onChannelContextMenu={openChannelContextMenu}
                 onInvite={openInvite}
                 onOpenSettings={() => setGuildSettingsOpen(true)}
+                onEditChannel={(c) => setChannelSettings({ channel: c, guildId })}
                 upcomingEvents={upcomingEvents.filter((e) => e && e.guildId === guildId).sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0))}
                 onOpenEvents={() => setEventsOpen(true)}
                 onUserMenu={() => setSettingsOpen(true)}
@@ -6598,6 +7305,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               stickers={customStickers}
               onEdit={handleEdit}
               onDelete={handleDelete}
+              onRetryMessage={handleRetryMessage}
+              onRemoveLocal={handleRemoveLocalMessage}
               onTyping={onTyping}
               onToggleReaction={handleToggleReaction}
               onTogglePin={handleTogglePin}
@@ -6793,6 +7502,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               stickers={customStickers}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
+                  onRetryMessage={handleRetryMessage}
+                  onRemoveLocal={handleRemoveLocalMessage}
                   onTyping={onTyping}
                   onInvite={openInvite}
                   onToggleMembers={() => (isMobile ? setMobileMembersOpen((v) => !v) : setMembersOpen((v) => !v))}
@@ -6936,8 +7647,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onSelectThread={(t) => setThreadPanel((prev) => (prev ? { ...prev, thread: t } : prev))}
           onOpenNotification={(t) => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } })}
           notifNonce={notifNonce}
+          onOpenInbox={() => setThreadsInboxOpen(true)}
           onThreadsChanged={(t) => {
             setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
+          }}
+        />
+      ) : null}
+      {threadsInboxOpen ? (
+        <ThreadsInbox
+          guilds={guilds}
+          user={user}
+          onClose={() => setThreadsInboxOpen(false)}
+          onOpenThread={(gid, info) => {
+            const g = guilds.find((x) => String(x.id) === String(gid));
+            const ch =
+              (g && (g.channels || []).find((c) => String(c.id) === String(info.channelId))) ||
+              (guildDetail && guildDetail.channels ? guildDetail.channels.find((c) => String(c.id) === String(info.channelId)) : null) ||
+              { id: info.channelId, name: 'thread', type: 0, guildId: gid };
+            setThreadsInboxOpen(false);
+            navigate(`/channels/${gid}/${info.channelId}`);
+            setThreadPanel({ channel: ch, thread: info.thread, guildId: gid });
           }}
         />
       ) : null}

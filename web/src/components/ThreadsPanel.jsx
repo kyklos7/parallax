@@ -460,6 +460,7 @@ export default function ThreadsPanel({
   onThreadsChanged,
   onOpenNotification,
   notifNonce,
+  onOpenInbox,
 }) {
   const [threads, setThreads] = useState([]);
   const [archived, setArchived] = useState(false);
@@ -515,6 +516,16 @@ export default function ThreadsPanel({
         <>
           <div className="thread-panel-head">
             <span>Threads in #{channel.name}</span>
+            {onOpenInbox ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-small thread-inbox-open"
+                data-testid="open-threads-inbox"
+                onClick={onOpenInbox}
+              >
+                All threads
+              </button>
+            ) : null}
             <button type="button" className="icon-btn" aria-label="Close threads" onClick={onClose}>
               <CloseIcon size={18} />
             </button>

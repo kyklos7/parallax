@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
- * Generic Discord-style context menu.
+ * Generic Discord-style context menu with keyboard navigation.
  * items: [{ label, icon?, hint?, onClick, danger?, disabled? } | { divider: true }]
  */
 export default function ContextMenu({ x, y, items, onClose, header = null }) {
@@ -20,12 +20,50 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
     setPos({ left, top });
   }, [x, y]);
 
+  // Focus the first enabled item so the menu is immediately keyboard-operable.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const first = el.querySelector('.context-menu-item:not(:disabled)');
+    if (first) {
+      try {
+        first.focus({ preventScroll: true });
+      } catch {
+        first.focus();
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const onDown = (e) => {
       if (ref.current && !ref.current.contains(e.target)) onClose?.();
     };
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (e.key === 'Escape') {
+        onClose?.();
+        return;
+      }
+      if (!ref.current) return;
+      const nodes = Array.from(ref.current.querySelectorAll('.context-menu-item:not(:disabled)'));
+      if (!nodes.length) return;
+      const idx = nodes.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        nodes[(idx + 1 + nodes.length) % nodes.length].focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        nodes[(idx - 1 + nodes.length) % nodes.length].focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        nodes[0].focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        nodes[nodes.length - 1].focus();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const dir = e.shiftKey ? -1 : 1;
+        nodes[(idx + dir + nodes.length) % nodes.length].focus();
+      }
     };
     document.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);

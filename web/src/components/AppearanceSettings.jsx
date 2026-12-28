@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { CheckIcon } from '../icons.jsx';
 import { THEMES } from '../lib/theme.js';
 import {
+  APP_ICONS,
   COLOR_KEYS,
   DENSITIES,
   FONT_STACKS,
@@ -231,6 +232,32 @@ export default function AppearanceSection({
         />
       </div>
 
+      <div className="settings-subhead">App Icon</div>
+      <div className="app-icon-grid" role="radiogroup" aria-label="App icon">
+        {APP_ICONS.map((icon) => (
+          <button
+            key={icon.id}
+            type="button"
+            role="radio"
+            aria-checked={(draft.appIcon || 'default') === icon.id}
+            aria-label={icon.label}
+            title={icon.label}
+            data-testid={`app-icon-${icon.id}`}
+            className={`app-icon-option ${(draft.appIcon || 'default') === icon.id ? 'active' : ''}`}
+            style={{ background: `linear-gradient(135deg, ${icon.from}, ${icon.to})` }}
+            onClick={() => {
+              set({ appIcon: icon.id });
+              toast?.(`App icon: ${icon.label} — save to keep it`, 'success');
+            }}
+          >
+            <span className="app-icon-glyph">
+              <i />
+              <i />
+            </span>
+            <span className="app-icon-label">{icon.label}</span>
+          </button>
+        ))}
+      </div>
       <div className="settings-subhead">Custom Colours</div>
       <div className="theme-presets">
         {THEME_PRESETS.map((preset) => (

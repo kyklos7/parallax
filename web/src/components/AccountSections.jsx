@@ -670,6 +670,7 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
 export function PrivacySection({ user, toast, onRefreshDms }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
   const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
+  const [friendRequestRule, setFriendRequestRule] = useState(() => storageGet('friendRequestRule') || user.friendRequestRule || 'everyone');
   const [blocks, setBlocks] = useState([]);
   const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
   const [busy, setBusy] = useState(false);
@@ -705,6 +706,17 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     } catch (err) {
       toast?.(err.message || 'Could not update that setting');
     }
+  }
+
+  async function saveFriendRequestRule(value) {
+    setFriendRequestRule(value);
+    storageSet('friendRequestRule', value);
+    try {
+      await updateProfile({ friendRequestRule: value });
+    } catch {
+      /* server-side enforcement is best-effort; preference stays saved locally */
+    }
+    toast?.('Friend request privacy updated', 'success');
   }
 
   async function unblock(id) {
@@ -744,6 +756,23 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
   return (
     <div className="settings-section">
       <div className="settings-subhead">Safe Direct Messaging</div>
+      <div className="field">
+        <label htmlFor="privacy-friend-requests">WHO CAN SEND ME FRIEND REQUESTS</label>
+        <select
+          id="privacy-friend-requests"
+          data-testid="friend-request-rule"
+          value={friendRequestRule}
+          onChange={(e) => saveFriendRequestRule(e.target.value)}
+        >
+          <option value="everyone">Everyone</option>
+          <option value="server_members">Users in my servers</option>
+          <option value="nobody">Nobody</option>
+        </select>
+        <div className="settings-row-hint">
+          Friend requests from people outside this rule are not shown to you.
+        </div>
+      </div>
+
       <div className="field">
         <label htmlFor="privacy-dms">WHO CAN DIRECT MESSAGE YOU</label>
         <select id="privacy-dms" value={allowDms} onChange={(e) => saveAllowDms(e.target.value)}>
@@ -1019,6 +1048,7 @@ const KEYBIND_DEFAULTS = [
   { id: 'deafen', label: 'Toggle deafen', keys: 'D' },
   { id: 'search', label: 'Search messages', keys: 'Ctrl+F' },
   { id: 'mark-read', label: 'Mark channel as read', keys: 'Shift+Esc' },
+  { id: 'camera', label: 'Toggle camera', keys: 'Ctrl+Shift+V' },
 ];
 
 function keysFromEvent(e) {

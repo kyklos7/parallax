@@ -15,6 +15,7 @@ import { broadcastChannel, broadcastGuild, broadcastMessageEvent } from '../hub.
 import { requireChannelAccess, requireChannelPerm, requireGuildMember } from '../helpers.js';
 import { PERMS, canChannel, canGuild, guildBasePermissions, requireGuildPerm } from '../perms.js';
 import { getChannelOr404 } from '../helpers.js';
+import { enforceRateLimit } from '../ratelimit.js';
 
 const router = express.Router();
 
@@ -46,10 +47,13 @@ function canManageTarget(userId, target) {
 // ---------------------------------------------------------------------------
 
 router.post('/api/guilds/:gid/follow/:channelId', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'follow', 30, 60000)) return;
   const guild = requireGuildMember(req.params.gid, req.user.id);
   const source = getChannelOr404(req.params.channelId);
   if (source.guild_id !== guild.id) throw httpError(404, 'Unknown Channel');
   if (source.type !== 5) throw httpError(400, 'Only announcement channels can be followed');
+  // Viewers-only: cannot follow (or add followers for) a channel you cannot see.
+  requireChannelPerm(source, req.user.id, PERMS.VIEW_CHANNEL, 'Missing Access');
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
   const targetId = String((req.body || {}).targetChannelId || '');
   if (!targetId) throw httpError(400, 'targetChannelId is required');
@@ -93,7 +97,8 @@ function removeFollower(req, res, filter) {
   const source = getChannelRow(row.source_channel_id);
   const target = getChannelRow(row.target_channel_id);
   if (!source) throw httpError(404, 'Unknown Channel');
-  if (!isMember(row.guild_id, req.user.id) || !canGuild(row.guild_id, req.user.id, PERMS.MANAGE_GUILD)) {
+  const srcView = isMember(row.guild_id, req.user.id) && canChannel(source, req.user.id, PERMS.VIEW_CHANNEL);
+  if (!srcView || !canGuild(row.guild_id, req.user.id, PERMS.MANAGE_GUILD)) {
     if (!target || !canManageTarget(req.user.id, target)) throw httpError(403, 'Missing Permissions');
   }
   db.prepare('DELETE FROM channel_followers WHERE id = ?').run(row.id);
@@ -137,6 +142,7 @@ router.delete('/api/channels/:id/followers/:followerId', authRequired, (req, res
 // ---------------------------------------------------------------------------
 
 router.post('/api/channels/:id/messages/:mid/crosspost', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'crosspost', 30, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   if (channel.type !== 5) throw httpError(400, 'Only announcement channels can crosspost');
   requireChannelPerm(channel, req.user.id, PERMS.MANAGE_MESSAGES, 'Missing Permissions');
@@ -157,6 +163,8 @@ router.post('/api/channels/:id/messages/:mid/crosspost', authRequired, (req, res
   for (const link of links) {
     const target = getChannelRow(link.target_channel_id);
     if (!target) continue;
+    // Re-check at crosspost time: never deliver to a follower who can no longer view the source channel.
+    if (!isMember(channel.guild_id, link.created_by) || !canChannel(channel, link.created_by, PERMS.VIEW_CHANNEL)) continue;
     const id = snowflake();
     const now = Date.now();
     const tx = db.transaction(() => {

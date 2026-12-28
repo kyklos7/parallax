@@ -7,7 +7,7 @@ import { channelPublic, messagePublic } from '../serialize.js';
 import { broadcastChannel, broadcastMessageEvent } from '../hub.js';
 import { insertSystemishMessage, validateEmbeds } from '../interactions.js';
 import { requireChannelAccess } from '../helpers.js';
-import { bumpThreadActivity } from '../threads.js';
+import { bumpThreadActivity, parseThreadMeta } from '../threads.js';
 import { PERMS, canChannel, guildBasePermissions } from '../perms.js';
 
 const router = express.Router();
@@ -138,7 +138,9 @@ router.post('/api/webhooks/:id/:token', (req, res) => {
   if (!channel) throw httpError(404, 'Unknown Channel');
   if (body.threadId) {
     const th = getChannelRow(String(body.threadId));
-    if (!th || th.parent_id !== channel.id || ![11, 12].includes(th.type)) throw httpError(400, 'Invalid threadId');
+    // Webhooks may only post into public threads (type 11) of their own channel; private threads are rejected.
+    if (!th || th.parent_id !== wh.channel_id || th.type !== 11) throw httpError(400, 'Invalid threadId');
+    if (parseThreadMeta(th).locked) throw httpError(400, 'Thread is locked');
     channel = th;
   }
   const username = typeof body.username === 'string' ? body.username.trim().slice(0, 80) || null : null;
@@ -146,6 +148,11 @@ router.post('/api/webhooks/:id/:token', (req, res) => {
   for (const aid of attachmentIds) {
     const att = db.prepare('SELECT * FROM attachments WHERE id = ?').get(aid);
     if (!att) throw httpError(400, 'Invalid attachment id');
+    if (att.message_id) throw httpError(400, 'Attachment already used');
+    if (att.uploader_id !== wh.creator_id) throw httpError(403, 'Attachment is not owned by the webhook creator');
+    if (att.channel_id && att.channel_id !== channel.id && att.channel_id !== wh.channel_id) {
+      throw httpError(400, 'Attachment belongs to another channel');
+    }
   }
   const row = insertSystemishMessage({
     channel,

@@ -55,14 +55,21 @@ export function totpCode(secret, forTime = Date.now(), step = 30, digits = 6) {
   return String(bin % 10 ** digits).padStart(digits, '0');
 }
 
-/** Verify a TOTP code with ±1 step window. */
-export function verifyTotp(secret, code) {
+/** Verify a TOTP code with ±1 step window; returns the matched counter step or null. */
+export function verifyTotpStep(secret, code) {
   const clean = String(code || '').replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean)) return false;
+  if (!/^\d{6}$/.test(clean)) return null;
+  const counter = Math.floor(Date.now() / 30000);
   for (const delta of [-1, 0, 1]) {
-    if (totpCode(secret, Date.now() + delta * 30000) === clean) return true;
+    const step = counter + delta;
+    if (totpCode(secret, step * 30000) === clean) return step;
   }
-  return false;
+  return null;
+}
+
+/** Verify a TOTP code with ±1 step window (no replay tracking). */
+export function verifyTotp(secret, code) {
+  return verifyTotpStep(secret, code) !== null;
 }
 
 export function otpauthUrl({ secret, username, issuer = 'Parallax' }) {

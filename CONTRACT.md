@@ -661,6 +661,17 @@ System rows are not editable (`PATCH /api/messages/:id` → `403 System messages
 ### Attachment cap (L21)
 Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniffing/allowlist and server-derived extensions still apply.
 
+## Security audit 2 fixes (phases 3–6 surface)
+
+- **P1 passkeys**: `credential_id`/`public_key` are always stored and returned as base64url strings (v9 `registrationInfo.credentialID`/`credentialPublicKey` encoded); `allowCredentials`/`excludeCredentials` are passed as byte arrays so options contain valid ids; bad comma-byte-list or empty rows are converted/dropped at boot; registration + login require `userVerification:"required"` and reject UV=false; challenges remain single-use.
+- **A1 announcement privacy**: follow requires `VIEW_CHANNEL` on the source announcement channel in addition to MANAGE_GUILD; unfollow/follower endpoints require source VIEW or target manage rights; crosspost re-checks each follower's creator still has VIEW on the source at send time and skips stale followers.
+- **A2/A9 interactions**: the interaction `token` is never returned to the invoking user — it is delivered only to the bot via `INTERACTION_CREATE` (WS); `callback`/`followup`/`GET` reject a Bearer JWT or bot token that does not belong to the interaction's application (`403 Interaction token is bound to the application`), tokens expire after **15 minutes** (`410`), callback only while `PENDING` (`409` after), and `followup` is only allowed after an ack (type 4/5; PENDING → `409`).
+- **A3 anonymous polls**: `voters` is always `null` for anonymous polls, including after close/expiry.
+- **A4 TOTP replay**: `users.totp_last_step` records the last accepted 30s step; login/2FA completion, 2FA enable/disable and backup-code regeneration all reject a code at or below that step (`401`).
+- **A5/A7 webhooks**: execute only accepts `threadId` for **public** threads (type 11) whose parent is the webhook's channel and that are not locked (private/locked → `400`); `attachmentIds` must be unused, uploaded by the webhook creator, and belong to the webhook/target channel (else `400/403`).
+- **A6 voice/stage moderation + persistence**: `PATCH/DELETE /api/guilds/:gid/voice-states/:uid` and stage approve/promote/demote apply the same strict role hierarchy as kick/ban (`canModerateTarget`: actor highest > target highest; owner exempt; self-protected) → `403`. `serverMute`/`serverDeaf` are persisted in `voice_moderation` per user+guild and restored on rejoin until explicitly cleared.
+- **A8 rate limits added**: forwards share the 120/min message bucket; poll create 30/min; poll votes 120/min; app creation 20/min; interaction invoke 60/min; passkey registration options 30/min (per user) and auth passkey options 120/min (per IP, `auth:options`); crosspost 30/min; follow 30/min; stage mutations 60/min; voice moderation 60/min; ownership transfer 5/min; activities 60/min per WS client (plus existing 400 msgs/10s socket limit).
+
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).
 

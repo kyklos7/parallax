@@ -19,7 +19,8 @@ import {
 } from '../auth.js';
 import { cleanText, httpError, publicUser, snowflake } from '../util.js';
 import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
-import { generateTotpSecret, verifyTotp, otpauthUrl } from '../totp.js';
+import { generateTotpSecret, verifyTotpStep, otpauthUrl } from '../totp.js';
+import { enforceRateLimit } from '../ratelimit.js';
 import { getNotificationSettings, getHighlights } from '../notify.js';
 import { kickSessions } from '../hub.js';
 
@@ -88,8 +89,9 @@ router.post('/api/users/@me/2fa/setup', authRequired, (req, res) => {
 router.post('/api/users/@me/2fa/enable', authRequired, (req, res) => {
   if (req.user.totp_enabled) throw httpError(409, '2FA is already enabled');
   if (!req.user.totp_secret) throw httpError(400, 'Call /2fa/setup first');
-  if (!verifyTotp(req.user.totp_secret, (req.body || {}).code)) throw httpError(401, 'Invalid code');
-  db.prepare('UPDATE users SET totp_enabled = 1 WHERE id = ?').run(req.user.id);
+  const step = verifyTotpStep(req.user.totp_secret, (req.body || {}).code);
+  if (step === null || step <= (req.user.totp_last_step || 0)) throw httpError(401, 'Invalid code');
+  db.prepare('UPDATE users SET totp_enabled = 1, totp_last_step = ? WHERE id = ?').run(step, req.user.id);
   const backupCodes = makeBackupCodes();
   storeBackupCodes(req.user.id, backupCodes);
   res.json({ enabled: true, backupCodes });
@@ -99,9 +101,17 @@ router.post('/api/users/@me/2fa/disable', authRequired, (req, res) => {
   if (!req.user.totp_enabled) throw httpError(400, '2FA is not enabled');
   const body = req.body || {};
   let ok = false;
+  let usedStep = null;
   if (typeof body.password === 'string' && verifyPassword(body.password, req.user.password_hash)) ok = true;
-  if (!ok && typeof body.code === 'string' && verifyTotp(req.user.totp_secret, body.code)) ok = true;
+  if (!ok && typeof body.code === 'string') {
+    const step = verifyTotpStep(req.user.totp_secret, body.code);
+    if (step !== null && step > (req.user.totp_last_step || 0)) {
+      ok = true;
+      usedStep = step;
+    }
+  }
   if (!ok) throw httpError(401, 'Invalid code or password');
+  if (usedStep !== null) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(usedStep, req.user.id);
   db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?').run(req.user.id);
   db.prepare('DELETE FROM backup_codes WHERE user_id = ?').run(req.user.id);
   res.json({ enabled: false });
@@ -110,9 +120,18 @@ router.post('/api/users/@me/2fa/disable', authRequired, (req, res) => {
 router.post('/api/users/@me/2fa/backup-codes', authRequired, (req, res) => {
   if (!req.user.totp_enabled) throw httpError(400, '2FA is not enabled');
   const body = req.body || {};
-  let ok = typeof body.code === 'string' && verifyTotp(req.user.totp_secret, body.code);
+  let ok = false;
+  let usedStep = null;
+  if (typeof body.code === 'string') {
+    const step = verifyTotpStep(req.user.totp_secret, body.code);
+    if (step !== null && step > (req.user.totp_last_step || 0)) {
+      ok = true;
+      usedStep = step;
+    }
+  }
   if (!ok && typeof body.password === 'string' && verifyPassword(body.password, req.user.password_hash)) ok = true;
   if (!ok) throw httpError(401, 'Invalid code or password');
+  if (usedStep !== null) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(usedStep, req.user.id);
   const backupCodes = makeBackupCodes();
   storeBackupCodes(req.user.id, backupCodes);
   res.json({ backupCodes });
@@ -562,11 +581,14 @@ function passkeyPublic(row) {
 }
 
 router.get('/api/users/@me/passkeys', authRequired, (req, res) => {
-  const rows = db.prepare('SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at ASC').all(req.user.id);
+  const rows = db
+    .prepare("SELECT * FROM passkeys WHERE user_id = ? AND credential_id != '' AND credential_id NOT LIKE '%,%' ORDER BY created_at ASC")
+    .all(req.user.id);
   res.json(rows.map(passkeyPublic));
 });
 
 router.post('/api/users/@me/passkeys/options', authRequired, async (req, res, next) => {
+  if (enforceRateLimit(req, res, 'passkey-options', 30, 60000)) return;
   try {
     const { origin, rpID } = rpFromReq(req);
     const existing = db.prepare('SELECT credential_id FROM passkeys WHERE user_id = ?').all(req.user.id);
@@ -576,8 +598,8 @@ router.post('/api/users/@me/passkeys/options', authRequired, async (req, res, ne
       userName: req.user.username,
       userID: new Uint8Array(Buffer.from(req.user.id)),
       attestationType: 'none',
-      excludeCredentials: existing.map((e) => ({ id: e.credential_id, type: 'public-key' })),
-      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      excludeCredentials: existing.filter((e) => e.credential_id && !e.credential_id.includes(',')).map((e) => ({ id: fromBase64url(e.credential_id), type: 'public-key' })),
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
     });
     db.prepare('DELETE FROM passkey_challenges WHERE user_id = ? AND kind = ?').run(req.user.id, 'reg');
     db.prepare('INSERT INTO passkey_challenges (challenge, kind, user_id, expires_at) VALUES (?, ?, ?, ?)').run(
@@ -607,25 +629,28 @@ router.post('/api/users/@me/passkeys', authRequired, async (req, res, next) => {
       expectedChallenge: challenge,
       expectedOrigin: origin,
       expectedRPID: rpID,
-      requireUserVerification: false,
+      requireUserVerification: true,
     });
     if (!verification.verified || !verification.registrationInfo) throw httpError(400, 'Passkey verification failed');
     const info = verification.registrationInfo;
-    const credential = info.credential || info;
-    const credentialId = credential.id || credential.credentialID;
-    const publicKey = credential.publicKey || credential.credentialPublicKey;
-    const counter = credential.counter ?? info.counter ?? 0;
-    const transports = body.response?.response?.transports || JSON.stringify(credential.transports || []);
+    const credRaw = info.credentialID ?? info.credential?.id;
+    const pubRaw = info.credentialPublicKey ?? info.credential?.publicKey;
+    if (!credRaw || !pubRaw) throw httpError(400, 'Passkey verification failed');
+    const credentialId = typeof credRaw === 'string' ? credRaw : base64url(credRaw);
+    const publicKey = typeof pubRaw === 'string' ? pubRaw : base64url(pubRaw);
+    const counter = info.counter ?? info.credential?.counter ?? 0;
+    const transportsRaw = info.transports || body.response?.response?.transports || [];
+    const transports = Array.isArray(transportsRaw) ? transportsRaw : [];
     const id = snowflake();
     db.prepare(
       'INSERT INTO passkeys (id, user_id, credential_id, public_key, counter, transports, name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(
       id,
       req.user.id,
-      String(credentialId),
-      base64url(publicKey),
+      credentialId,
+      publicKey,
       Number(counter) || 0,
-      JSON.stringify(typeof transports === 'string' && transports.startsWith('[') ? JSON.parse(transports) : transports),
+      JSON.stringify(transports),
       typeof body.name === 'string' ? body.name.trim().slice(0, 60) || 'Passkey' : 'Passkey',
       Date.now()
     );
@@ -656,11 +681,13 @@ router.post('/api/auth/passkeys/options', async (req, res, next) => {
     const username = String((req.body || {}).username || '').trim();
     const user = username ? getUserByUsername(username) : null;
     const { origin, rpID } = rpFromReq(req);
-    const creds = user ? db.prepare('SELECT credential_id, transports FROM passkeys WHERE user_id = ?').all(user.id) : [];
+    const creds = user
+      ? db.prepare("SELECT credential_id, transports FROM passkeys WHERE user_id = ? AND credential_id != '' AND credential_id NOT LIKE '%,%'").all(user.id)
+      : [];
     const options = await generateAuthenticationOptions({
       rpID,
-      allowCredentials: creds.map((c) => ({ id: c.credential_id, type: 'public-key' })),
-      userVerification: 'preferred',
+      allowCredentials: creds.map((c) => ({ id: fromBase64url(c.credential_id), type: 'public-key' })),
+      userVerification: 'required',
     });
     db.prepare('INSERT INTO passkey_challenges (challenge, kind, user_id, expires_at) VALUES (?, ?, ?, ?)').run(
       options.challenge,
@@ -698,7 +725,7 @@ router.post('/api/auth/passkeys/login', async (req, res, next) => {
         credentialPublicKey: new Uint8Array(Buffer.from(pk.public_key, 'base64url')),
         counter: pk.counter || 0,
       },
-      requireUserVerification: false,
+      requireUserVerification: true,
     });
     if (!verification.verified) throw httpError(401, 'Passkey verification failed');
     db.prepare('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?').run(

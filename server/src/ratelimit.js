@@ -84,6 +84,10 @@ export function clearLoginFailures(key) {
 export function authRateLimit(req, res, next) {
   const path = req.path;
   if (!path.startsWith('/api/auth/')) return next();
+  if (/^\/api\/auth\/passkeys\/options$/.test(path)) {
+    if (enforceRateLimit(req, res, 'auth:options', 120, 60000)) return;
+    return next();
+  }
   if (req.method === 'GET' && /^\/api\/auth\/(qr|passkeys\/options)/.test(path)) {
     // light limit on option/poll endpoints
     if (enforceRateLimit(req, res, 'auth:options', 120, 60000)) return;

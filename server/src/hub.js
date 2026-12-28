@@ -291,6 +291,18 @@ export function moderateVoiceState(guildId, targetUserId, patch = {}) {
   const oldChannel = st.channelId;
   if (typeof patch.mute === 'boolean') st.serverMute = patch.mute;
   if (typeof patch.deaf === 'boolean') st.serverDeaf = patch.deaf;
+  if (typeof patch.mute === 'boolean' || typeof patch.deaf === 'boolean') {
+    const curMod = db
+      .prepare('SELECT server_mute, server_deaf FROM voice_moderation WHERE user_id = ? AND guild_id = ?')
+      .get(targetUserId, guildId);
+    const sm = typeof patch.mute === 'boolean' ? (patch.mute ? 1 : 0) : curMod?.server_mute || 0;
+    const sd = typeof patch.deaf === 'boolean' ? (patch.deaf ? 1 : 0) : curMod?.server_deaf || 0;
+    db.prepare(
+      `INSERT INTO voice_moderation (user_id, guild_id, server_mute, server_deaf, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET guild_id = excluded.guild_id, server_mute = excluded.server_mute,
+         server_deaf = excluded.server_deaf, updated_at = excluded.updated_at`
+    ).run(targetUserId, guildId, sm, sd, Date.now());
+  }
   let moved = false;
   if (patch.channelId !== undefined && patch.channelId !== null && patch.channelId !== oldChannel) {
     const dest = getChannelRow(String(patch.channelId));
@@ -630,6 +642,9 @@ export function initHub(server) {
         const prev = voiceStates.get(user.id);
         if (prev && prev.channelId !== channel.id) clearVoice(client, { announce: true });
         const wasEmptyDmCall = dmVoice && ![...voiceStates.values()].some((x) => x.channelId === channel.id);
+        const vmRow = channel.guild_id
+          ? db.prepare('SELECT server_mute, server_deaf FROM voice_moderation WHERE user_id = ? AND guild_id = ?').get(user.id, channel.guild_id)
+          : null;
         const existing = voiceStates.get(user.id);
         const state = {
           userId: user.id,
@@ -637,8 +652,8 @@ export function initHub(server) {
           channelId: channel.id,
           selfMute: !!data.selfMute,
           selfDeaf: !!data.selfDeaf,
-          serverMute: existing && existing.channelId === channel.id ? !!existing.serverMute : false,
-          serverDeaf: existing && existing.channelId === channel.id ? !!existing.serverDeaf : false,
+          serverMute: !!(vmRow && vmRow.server_mute),
+          serverDeaf: !!(vmRow && vmRow.server_deaf),
           suppress: channel.type === 13,
           video: !!data.video,
           streaming: !!data.streaming,
@@ -751,6 +766,15 @@ export function initHub(server) {
       }
 
       if (type === 'ACTIVITY_START' || type === 'ACTIVITY_UPDATE' || type === 'ACTIVITY_STOP') {
+        const nowAct = Date.now();
+        if (!client.activityWindow || client.activityWindow.resetAt <= nowAct) {
+          client.activityWindow = { count: 0, resetAt: nowAct + 60000 };
+        }
+        client.activityWindow.count += 1;
+        if (client.activityWindow.count > 60) {
+          sendErr('Rate limited', 4029);
+          return;
+        }
         const channelId = String(data.channelId || '');
         const channel = getChannelRow(channelId);
         if (!channel) {

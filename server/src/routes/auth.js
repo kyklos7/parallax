@@ -7,7 +7,7 @@ import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js'
 import { uploadImage, saveUploadedFile } from '../storage.js';
 import { broadcastPresenceForUser } from '../hub.js';
 import { setStatus, VALID_STATUS, getStatus } from '../presence.js';
-import { verifyTotp } from '../totp.js';
+import { verifyTotpStep } from '../totp.js';
 import { clearLoginFailures, loginFailureBlocked, recordLoginFailure } from '../ratelimit.js';
 
 const router = express.Router();
@@ -108,7 +108,14 @@ router.post('/api/auth/login/2fa', (req, res) => {
   const failKey = `acct2fa:${user.id}`;
   if (loginFailureBlocked(failKey, res)) return;
   let ok = false;
-  if (typeof body.code === 'string' && verifyTotp(user.totp_secret, body.code)) ok = true;
+  let usedStep = null;
+  if (typeof body.code === 'string') {
+    const step = verifyTotpStep(user.totp_secret, body.code);
+    if (step !== null && step > (user.totp_last_step || 0)) {
+      ok = true;
+      usedStep = step;
+    }
+  }
   if (!ok && typeof body.backupCode === 'string' && body.backupCode.trim()) {
     const hash = hashToken(body.backupCode.trim().toUpperCase());
     const row = db
@@ -124,6 +131,7 @@ router.post('/api/auth/login/2fa', (req, res) => {
     throw httpError(401, 'Invalid code');
   }
   clearLoginFailures(failKey);
+  if (usedStep !== null) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(usedStep, user.id);
   db.prepare('UPDATE login_challenges SET used = 1 WHERE id = ?').run(ch.id);
   const auth = issueAuth(user, req);
   res.json({ token: auth.token, user: selfUser(auth.user) });

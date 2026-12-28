@@ -26,6 +26,7 @@ import {
 } from '../serialize.js';
 import { applyChannelViewDiffs, broadcastChannel, broadcastGuild, broadcastMessageEvent, sendToUser, snapshotGuildChannelViewers } from '../hub.js';
 import { insertSystemMessage, resolveSystemChannel, usernameOf } from '../system.js';
+import { enforceRateLimit } from '../ratelimit.js';
 import { requireGuildMember } from '../helpers.js';
 import {
   PERMS,
@@ -720,6 +721,7 @@ router.delete('/api/invites/:code', authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.post('/api/guilds/:id/transfer-ownership', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'transfer', 5, 60000)) return;
   const guild = getGuildRow(req.params.id);
   if (!guild) throw httpError(404, 'Unknown Guild');
   if (guild.owner_id !== req.user.id) throw httpError(403, 'Only the server owner can transfer ownership');

@@ -7,6 +7,7 @@ import { broadcastChannel, broadcastMessageEvent, broadcastUsers, sendToUser } f
 import { requireChannelAccess, requireChannelPerm, requireMessageWithAccess } from '../helpers.js';
 import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
+import { enforceRateLimit } from '../ratelimit.js';
 import { addThreadMember, bumpThreadActivity, isThreadMember } from '../threads.js';
 
 const router = express.Router();
@@ -47,6 +48,7 @@ router.get('/api/commands', (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.post('/api/messages/:id/forward', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'msg', 120, 60000)) return;
   const { row, channel: source } = requireMessageWithAccess(req.params.id, req.user.id);
   const targetId = String((req.body || {}).targetChannelId || '');
   if (!targetId) throw httpError(400, 'targetChannelId is required');
@@ -101,6 +103,7 @@ function emitPoll(pollRow) {
 }
 
 router.post('/api/channels/:id/polls', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'poll', 30, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   if (channel.guild_id) requireChannelPerm(channel, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
   const body = req.body || {};
@@ -162,6 +165,7 @@ router.get('/api/polls/:pollId', authRequired, (req, res) => {
 });
 
 router.put('/api/polls/:pollId/votes', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'pollvote', 120, 60000)) return;
   const { poll } = requirePollAccess(req.params.pollId, req.user.id);
   if (poll.ended_at || (poll.expires_at && poll.expires_at <= Date.now())) throw httpError(400, 'Poll has ended');
   let answers = JSON.parse(poll.answers || '[]').map((a) => String(a.id));
@@ -182,6 +186,7 @@ router.put('/api/polls/:pollId/votes', authRequired, (req, res) => {
 });
 
 router.delete('/api/polls/:pollId/votes', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'pollvote', 120, 60000)) return;
   const { poll } = requirePollAccess(req.params.pollId, req.user.id);
   if (poll.ended_at || (poll.expires_at && poll.expires_at <= Date.now())) throw httpError(400, 'Poll has ended');
   db.prepare('DELETE FROM poll_votes WHERE poll_id = ? AND user_id = ?').run(poll.id, req.user.id);

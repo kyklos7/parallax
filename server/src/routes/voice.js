@@ -3,7 +3,8 @@ import { getChannelRow, getGuildRow, getUserRow, isMember, writeAudit } from '..
 import { authRequired } from '../auth.js';
 import { httpError } from '../util.js';
 import { requireChannelAccess, requireChannelPerm, requireGuildMember } from '../helpers.js';
-import { PERMS, guildBasePermissions, requireGuildPerm } from '../perms.js';
+import { PERMS, canModerateTarget, guildBasePermissions, requireGuildPerm } from '../perms.js';
+import { enforceRateLimit } from '../ratelimit.js';
 import {
   addStageRequest,
   addStageSpeaker,
@@ -32,6 +33,7 @@ function canStageModerate(guildId, userId) {
 // ---------------------------------------------------------------------------
 
 router.patch('/api/guilds/:gid/voice-states/:uid', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'voice-mod', 60, 60000)) return;
   const guild = requireGuildMember(req.params.gid, req.user.id);
   const targetId = req.params.uid;
   const body = req.body || {};
@@ -44,6 +46,7 @@ router.patch('/api/guilds/:gid/voice-states/:uid', authRequired, (req, res) => {
   if (hasMove) requireGuildPerm(guild.id, req.user.id, PERMS.MOVE_MEMBERS);
   const cur = getVoiceState(targetId);
   if (!cur || cur.guildId !== guild.id) throw httpError(404, 'User not in voice');
+  if (!canModerateTarget(req.user.id, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
 
   if (hasMove && body.channelId === null) {
     disconnectVoiceUser(guild.id, targetId);
@@ -65,11 +68,13 @@ router.patch('/api/guilds/:gid/voice-states/:uid', authRequired, (req, res) => {
 });
 
 router.delete('/api/guilds/:gid/voice-states/:uid', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'voice-mod', 60, 60000)) return;
   const guild = requireGuildMember(req.params.gid, req.user.id);
   requireGuildPerm(guild.id, req.user.id, PERMS.MOVE_MEMBERS);
   const targetId = req.params.uid;
   const cur = getVoiceState(targetId);
   if (!cur || cur.guildId !== guild.id) throw httpError(404, 'User not in voice');
+  if (!canModerateTarget(req.user.id, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
   disconnectVoiceUser(guild.id, targetId);
   writeAudit(guild.id, req.user.id, 'VOICE_DISCONNECT', targetId, 'member', { channelId: cur.channelId });
   res.status(204).end();
@@ -86,6 +91,7 @@ router.get('/api/channels/:id/stage', authRequired, (req, res) => {
 });
 
 router.post('/api/channels/:id/stage/request', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'stage', 60, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   requireStage(channel);
   requireChannelPerm(channel, req.user.id, PERMS.REQUEST_TO_SPEAK, 'Missing Permissions');
@@ -102,11 +108,13 @@ router.delete('/api/channels/:id/stage/request', authRequired, (req, res) => {
 });
 
 router.patch('/api/channels/:id/stage/requests/:uid', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'stage', 60, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   requireStage(channel);
   if (!channel.guild_id) throw httpError(400, 'Stage channels are guild-only');
   if (!canStageModerate(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Permissions');
   const targetId = req.params.uid;
+  if (!canModerateTarget(req.user.id, channel.guild_id, targetId)) throw httpError(403, 'Missing Permissions');
   const approve = (req.body || {}).approve !== false && (req.body || {}).approve !== 0;
   const state = getStageState(channel.id);
   if (!state.requests.some((r) => r.userId === targetId) && approve) {
@@ -124,10 +132,12 @@ router.patch('/api/channels/:id/stage/requests/:uid', authRequired, (req, res) =
 });
 
 router.post('/api/channels/:id/stage/speakers/:uid', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'stage', 60, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   requireStage(channel);
   if (!channel.guild_id) throw httpError(400, 'Stage channels are guild-only');
   if (!canStageModerate(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Permissions');
+  if (!canModerateTarget(req.user.id, channel.guild_id, req.params.uid)) throw httpError(403, 'Missing Permissions');
   const out = addStageSpeaker(channel.id, req.params.uid);
   if (!out.ok) throw httpError(400, out.reason);
   writeAudit(channel.guild_id, req.user.id, 'STAGE_SPEAKER_ADD', req.params.uid, 'member', { channelId: channel.id });
@@ -135,10 +145,12 @@ router.post('/api/channels/:id/stage/speakers/:uid', authRequired, (req, res) =>
 });
 
 router.delete('/api/channels/:id/stage/speakers/:uid', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'stage', 60, 60000)) return;
   const channel = requireChannelAccess(req.params.id, req.user.id);
   requireStage(channel);
   if (!channel.guild_id) throw httpError(400, 'Stage channels are guild-only');
   if (!canStageModerate(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Permissions');
+  if (!canModerateTarget(req.user.id, channel.guild_id, req.params.uid)) throw httpError(403, 'Missing Permissions');
   const out = removeStageSpeaker(channel.id, req.params.uid);
   if (!out.ok) throw httpError(400, out.reason);
   writeAudit(channel.guild_id, req.user.id, 'STAGE_SPEAKER_REMOVE', req.params.uid, 'member', { channelId: channel.id });

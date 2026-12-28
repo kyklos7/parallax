@@ -804,6 +804,38 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 15) {
+  const migrate = db.transaction(() => {
+    addColumn('users', 'totp_last_step', 'totp_last_step INTEGER NOT NULL DEFAULT 0');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS voice_moderation (
+        user_id TEXT PRIMARY KEY,
+        guild_id TEXT NOT NULL,
+        server_mute INTEGER NOT NULL DEFAULT 0,
+        server_deaf INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    // P1 migration: repair passkey rows stored as comma-separated byte lists -> base64url
+    const fixBytes = (val) => {
+      if (typeof val !== 'string' || !val.includes(',')) return val;
+      const nums = val.split(',').map((n) => Number(n.trim()));
+      if (!nums.length || nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return val;
+      return Buffer.from(nums).toString('base64url');
+    };
+    const rows = db.prepare("SELECT id, credential_id, public_key FROM passkeys WHERE credential_id LIKE '%,%' OR public_key LIKE '%,%'").all();
+    for (const r of rows) {
+      db.prepare('UPDATE passkeys SET credential_id = ?, public_key = ? WHERE id = ?').run(
+        fixBytes(r.credential_id),
+        fixBytes(r.public_key),
+        r.id
+      );
+    }
+    db.pragma('user_version = 15');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 14) {
   const migrate = db.transaction(() => {
     addColumn('bookmarks', 'reminder_at', 'reminder_at INTEGER');
@@ -907,6 +939,28 @@ export function dmRequestBlocks(channelId, userId) {
   }
   return true;
 }
+// Recurring passkey hygiene: normalize byte-list ids to base64url and drop unusable rows.
+{
+  const rows = db.prepare('SELECT id, credential_id, public_key FROM passkeys').all();
+  const fix = (v) => {
+    if (typeof v !== 'string' || !v) return '';
+    if (!v.includes(',')) return /^[A-Za-z0-9_-]+$/.test(v) ? v : '';
+    const nums = v.split(',').map((x) => Number(x.trim()));
+    if (nums.length && nums.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)) {
+      return Buffer.from(nums).toString('base64url');
+    }
+    return '';
+  };
+  for (const r of rows) {
+    const cid = fix(r.credential_id);
+    const pub = fix(r.public_key);
+    if (!cid || !pub) db.prepare('DELETE FROM passkeys WHERE id = ?').run(r.id);
+    else if (cid !== r.credential_id || pub !== r.public_key) {
+      db.prepare('UPDATE passkeys SET credential_id = ?, public_key = ? WHERE id = ?').run(cid, pub, r.id);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 
 export function isMember(guildId, userId) {

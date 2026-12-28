@@ -396,7 +396,7 @@ export function pollPublic(row, viewerId = null) {
     creatorId: row.creator_id,
     totalVotes: votes.length,
     userVotes: myVotes,
-    voters: row.anonymous && !ended ? null : votes.map((v) => ({ userId: v.user_id, answerId: v.answer_id })),
+    voters: row.anonymous ? null : votes.map((v) => ({ userId: v.user_id, answerId: v.answer_id })),
     createdAt: row.created_at,
   };
 }

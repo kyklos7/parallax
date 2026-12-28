@@ -1,7 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { db, getChannelRow, getGuildRow, getUserRow, isMember, writeAudit } from '../db.js';
-import { authRequired, hashPassword } from '../auth.js';
+import { authRequired, hashPassword, verifyToken } from '../auth.js';
+import { enforceRateLimit } from '../ratelimit.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { userWithLivePresence, messagePublic } from '../serialize.js';
 import { broadcastGuild, broadcastMessageEvent, sendToUser } from '../hub.js';
@@ -120,6 +121,7 @@ router.get('/api/apps', (req, res) => {
 });
 
 router.post('/api/apps', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'appcreate', 20, 60000)) return;
   if (req.bot) throw httpError(403, 'Bots cannot create applications');
   const body = req.body || {};
   const name = cleanText(body.name, { min: 2, max: 50, field: 'name' });
@@ -292,6 +294,7 @@ router.delete('/api/apps/@me/commands/:id', authRequired, (req, res) => {
 // ---------------------------------------------------------------------------
 
 router.post('/api/interactions', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'interaction', 60, 60000)) return;
   if (req.bot) throw httpError(403, 'Bots cannot invoke interactions');
   const body = req.body || {};
   let guildId = body.guildId ? String(body.guildId) : null;
@@ -348,16 +351,38 @@ router.post('/api/interactions', authRequired, (req, res) => {
   const payload = interactionPublic(row);
   const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(command.application_id);
   if (bot) sendToUser(bot.user_id, { type: 'INTERACTION_CREATE', data: payload });
-  res.status(201).json(payload);
+  // The interaction token is a bot-only secret: never return it to the invoking user.
+  const safe = { ...payload };
+  delete safe.token;
+  res.status(201).json(safe);
 });
+
+function assertInteractionCaller(req, row) {
+  const authz = req.headers.authorization || '';
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(row.application_id);
+  if (authz.startsWith('Bearer ')) {
+    const payload = verifyToken(authz.slice(7).trim());
+    if (!payload || !bot || payload.sub !== bot.user_id) {
+      throw httpError(403, 'Interaction token is bound to the application');
+    }
+  } else if (authz.startsWith('Bot ')) {
+    const hash = hashToken(authz.slice(4).trim());
+    if (!bot || bot.token_hash !== hash) throw httpError(403, 'Interaction token is bound to the application');
+  }
+  if (Date.now() - row.created_at > 15 * 60 * 1000) throw httpError(410, 'Interaction expired');
+}
 
 router.get('/api/interactions/:id/:token', (req, res) => {
   const row = interactionByToken(req.params.id, req.params.token);
-  res.json(interactionPublic(row));
+  assertInteractionCaller(req, row);
+  const payload = interactionPublic(row);
+  delete payload.token;
+  res.json(payload);
 });
 
 router.post('/api/interactions/:id/:token/callback', (req, res) => {
   const row = interactionByToken(req.params.id, req.params.token);
+  assertInteractionCaller(req, row);
   const result = respondInteraction(row, req.body || {});
   if (result.messageRow && result.channel) {
     broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
@@ -367,6 +392,8 @@ router.post('/api/interactions/:id/:token/callback', (req, res) => {
 
 router.post('/api/interactions/:id/:token/followup', (req, res) => {
   const row = interactionByToken(req.params.id, req.params.token);
+  assertInteractionCaller(req, row);
+  if (row.status === 'PENDING') throw httpError(409, 'Interaction must be acknowledged before followup');
   const result = followupInteraction(row, req.body || {});
   broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
   res.status(201).json({ interaction: interactionPublic(result.interaction), messageId: result.messageRow.id });

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Avatar from '../Avatar.jsx';
+import RoleIcon from '../RoleIcon.jsx';
 import { CloseIcon } from '../icons.jsx';
 import { banMember, kickMember, patchMember } from '../api.js';
 import { hasPerm, memberPermissions, permColor } from '../lib/constants.js';
@@ -156,6 +157,7 @@ export default function MemberAdminModal({ guild, member, currentUser, onClose, 
                 disabled={!canRoles}
                 onChange={() => toggleRole(r.id)}
               />
+              <RoleIcon role={r} size={16} />
               <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
               <span>{r.name}</span>
             </label>

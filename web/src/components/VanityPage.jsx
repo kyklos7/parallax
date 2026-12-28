@@ -29,11 +29,7 @@ export default function VanityPage({ code, user, navigate, toast }) {
       toast?.(`Joined ${state.guild.name}`, 'success');
       navigate(res && res.id ? `/channels/${res.id}` : '/');
     } catch (err) {
-      toast?.(
-        err.status === 404 || err.status === 405
-          ? 'This server is not accepting public joins yet — ask a member for an invite.'
-          : err.message || 'Could not join that server'
-      );
+      toast?.(err.message || 'Could not join that server');
     } finally {
       setBusy(false);
     }
@@ -64,6 +60,13 @@ export default function VanityPage({ code, user, navigate, toast }) {
           </div>
         ) : (
           <>
+            {g.banner ? (
+              <div
+                className="public-preview-banner"
+                data-testid="public-preview-banner"
+                style={{ backgroundImage: `url(${mediaUrl(g.banner)})` }}
+              />
+            ) : null}
             <div className="public-preview-head">
               <span className="discover-icon" style={{ width: 80, height: 80 }}>
                 {g.icon ? <img src={mediaUrl(g.icon)} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}

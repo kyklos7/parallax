@@ -7,6 +7,8 @@ import {
   confirmPasswordReset,
   createQrLogin,
   denyQrLogin,
+  fetchDiscoveryGuild,
+  fetchGuild,
   fetchMe,
   fetchInvite,
   getToken,
@@ -853,9 +855,40 @@ function NotFound({ navigate }) {
 
 function InviteLandingPage({ code, token, user, navigate }) {
   const [invite, setInvite] = useState(null);
+  const [banner, setBanner] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!invite || !invite.guild || !invite.guild.id) return undefined;
+    if (invite.guild.banner) {
+      setBanner(invite.guild.banner);
+      return undefined;
+    }
+    let alive = true;
+    (async () => {
+      let found = null;
+      try {
+        const card = await fetchDiscoveryGuild(invite.guild.id);
+        if (card && card.banner) found = card.banner;
+      } catch {
+        /* not discoverable / no public banner */
+      }
+      if (!found && token) {
+        try {
+          const full = await fetchGuild(invite.guild.id);
+          if (full && full.banner) found = full.banner;
+        } catch {
+          /* not a member yet */
+        }
+      }
+      if (alive) setBanner(found);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [invite, token]);
 
   useEffect(() => {
     let alive = true;
@@ -916,6 +949,13 @@ function InviteLandingPage({ code, token, user, navigate }) {
           </div>
         ) : (
           <>
+            {banner ? (
+              <div
+                className="invite-landing-banner"
+                data-testid="invite-landing-banner"
+                style={{ backgroundImage: `url(${mediaUrl(banner)})` }}
+              />
+            ) : null}
             <div className="invite-landing-kicker">You've been invited to join</div>
             <div className="invite-landing-guild">
               <div className="invite-landing-icon">
@@ -933,6 +973,11 @@ function InviteLandingPage({ code, token, user, navigate }) {
                 </p>
               </div>
             </div>
+            {invite.temporary ? (
+              <div className="invite-temporary-note" data-testid="invite-temporary-note">
+                This is a temporary invite — members without a role are removed when they go offline.
+              </div>
+            ) : null}
             <div className="invite-landing-actions">
               {token && user ? (
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={join}>

@@ -77,8 +77,11 @@ export const fetchChannels = (guildId) => api(`/api/guilds/${guildId}/channels`)
 export const createChannel = (guildId, name, type = 0) =>
   api(`/api/guilds/${guildId}/channels`, { method: 'POST', body: { name, type } });
 
-export const createInvite = (guildId, channelId) =>
-  api(`/api/guilds/${guildId}/invites`, { method: 'POST', body: { channelId } });
+export const createInvite = (guildId, opts) => {
+  const body = typeof opts === 'string' ? { channelId: opts } : { ...(opts || {}) };
+  if (body.channelId === undefined) delete body.channelId;
+  return api(`/api/guilds/${guildId}/invites`, { method: 'POST', body });
+};
 export const fetchInvite = (code) => api(`/api/invites/${encodeURIComponent(code)}`, { token: '' });
 export const joinInvite = (code) => api(`/api/invites/${encodeURIComponent(code)}`, { method: 'POST', body: {} });
 
@@ -596,6 +599,10 @@ export const deleteWebhook = (id) => api(`/api/webhooks/${id}`, { method: 'DELET
 export const invokeInteraction = (payload) => api('/api/interactions', { method: 'POST', body: payload });
 export const interactionCallback = (id, token, payload) =>
   api(`/api/interactions/${id}/${encodeURIComponent(token)}/callback`, { method: 'POST', body: payload, token: '' });
+// Clicking a message component (button / select). The token is never returned;
+// the bot's UPDATE_MESSAGE response arrives over the gateway as MESSAGE_UPDATE.
+export const invokeComponent = (payload) =>
+  api('/api/interactions/components', { method: 'POST', body: payload });
 
 // ---------------------------------------------------------------------------
 // Attachment metadata

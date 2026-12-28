@@ -70,11 +70,7 @@ export default function DiscoveryView({ navigate, user, toast }) {
       if (res && res.id) navigate(`/channels/${res.id}`);
       else navigate('/');
     } catch (err) {
-      toast?.(
-        err.status === 404 || err.status === 405
-          ? 'That server is browsable but not accepting public joins yet — ask a member for an invite.'
-          : err.message || 'Could not join that server'
-      );
+      toast?.(err.message || 'Could not join that server');
     } finally {
       setBusyId(null);
     }
@@ -198,6 +194,13 @@ export default function DiscoveryView({ navigate, user, toast }) {
             <button type="button" className="modal-close" aria-label="Close" onClick={() => setDetail(null)}>
               ×
             </button>
+            {detail.banner ? (
+              <div
+                className="discover-detail-banner"
+                data-testid="discover-detail-banner"
+                style={{ backgroundImage: `url(${mediaUrl(detail.banner)})` }}
+              />
+            ) : null}
             <div className="discover-detail-head">
               <GuildIcon guild={detail} size={72} />
               <div>

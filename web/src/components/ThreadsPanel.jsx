@@ -7,6 +7,7 @@ import {
   fetchChannelThreads,
   fetchMessages,
   fetchThreadMembers,
+  fetchNotificationSettings,
   joinThread,
   leaveThread,
   patchThread,
@@ -139,11 +140,25 @@ function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, on
   );
 }
 
-function ThreadChat({ thread, parentChannel, guild, user, members, onBack, onCloseThread, toast, lastEvent, onThreadUpdated }) {
+function ThreadChat({
+  thread,
+  parentChannel,
+  guild,
+  user,
+  members,
+  onBack,
+  onCloseThread,
+  toast,
+  lastEvent,
+  onThreadUpdated,
+  onOpenNotification,
+  notifNonce,
+}) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [joined, setJoined] = useState(false);
+  const [notifLevel, setNotifLevel] = useState('all');
   const [memberCount, setMemberCount] = useState(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(thread.name || '');
@@ -188,6 +203,20 @@ function ThreadChat({ thread, parentChannel, guild, user, members, onBack, onClo
       })
       .catch(() => {});
   }, [thread.id, parentChannel.id]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchNotificationSettings()
+      .then((res) => {
+        if (!alive || !res) return;
+        const found = (res.channels || []).find((c) => String(c.id) === String(thread.id));
+        setNotifLevel((found && found.level) || 'all');
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [thread.id, notifNonce]);
 
   useEffect(() => {
     if (bottomRef.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -296,6 +325,11 @@ function ThreadChat({ thread, parentChannel, guild, user, members, onBack, onClo
                 {thread.name}
               </h3>
               <span className="thread-chat-sub">
+                {joined ? (
+                  <span className="thread-joined-badge" data-testid="thread-joined-badge">
+                    Joined
+                  </span>
+                ) : null}
                 Thread in #{parentChannel.name}
                 {memberCount != null ? ` · ${memberCount} member${memberCount === 1 ? '' : 's'}` : ''}
                 {archived ? ' · archived' : ''}
@@ -311,6 +345,16 @@ function ThreadChat({ thread, parentChannel, guild, user, members, onBack, onClo
       <div className="thread-chat-actions">
         <button type="button" className="btn btn-ghost btn-small" onClick={toggleMembership}>
           {joined ? 'Leave Thread' : 'Join Thread'}
+        </button>
+        <button
+          type="button"
+          className={`thread-notif-chip ${notifLevel === 'none' ? 'muted' : notifLevel === 'mentions' ? 'mentions' : ''}`}
+          data-testid="thread-notif-level"
+          title="Notification settings for this thread"
+          onClick={() => onOpenNotification && onOpenNotification(thread)}
+        >
+          <span className="thread-notif-dot" aria-hidden="true" />
+          {notifLevel === 'none' ? 'Muted' : notifLevel === 'mentions' ? '@mentions only' : 'All messages'}
         </button>
         {canManage || onThreadUpdated ? (
           <>
@@ -400,7 +444,21 @@ function ThreadChat({ thread, parentChannel, guild, user, members, onBack, onClo
   );
 }
 
-export default function ThreadsPanel({ guild, channel, user, members, thread, onSelectThread, onCloseThread, onClose, toast, lastEvent, onThreadsChanged }) {
+export default function ThreadsPanel({
+  guild,
+  channel,
+  user,
+  members,
+  thread,
+  onSelectThread,
+  onCloseThread,
+  onClose,
+  toast,
+  lastEvent,
+  onThreadsChanged,
+  onOpenNotification,
+  notifNonce,
+}) {
   const [threads, setThreads] = useState([]);
   const [archived, setArchived] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -441,6 +499,8 @@ export default function ThreadsPanel({ guild, channel, user, members, thread, on
           members={members}
           toast={toast}
           lastEvent={lastEvent}
+          onOpenNotification={onOpenNotification}
+          notifNonce={notifNonce}
           onBack={onCloseThread}
           onCloseThread={onCloseThread}
           onThreadUpdated={(t) => {

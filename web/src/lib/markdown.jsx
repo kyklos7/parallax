@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckIcon, CopyIcon } from '../icons.jsx';
 import { emojiForShortcode } from './emoji.js';
 import { mediaUrl } from '../api.js';
+import RoleIcon from '../RoleIcon.jsx';
 
 // Formatting tokens may not span angle brackets, so literal HTML-ish text is
 // preserved verbatim (and never re-interpreted).
@@ -128,6 +129,7 @@ function renderInline(text, ctx, depth = 0) {
       const role = ctx.rolesById && ctx.rolesById[id];
       out.push(
         <span key={k} className="mention role">
+          {role && role.icon ? <RoleIcon role={role} size={14} /> : null}
           @{role ? role.name : 'role'}
         </span>
       );

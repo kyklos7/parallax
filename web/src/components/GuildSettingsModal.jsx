@@ -57,6 +57,7 @@ import {
   uploadSound,
   updateGuildTheme,
 } from '../api.js';
+import RoleIcon, { roleIconKind } from '../RoleIcon.jsx';
 import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import {
@@ -140,6 +141,8 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
   const [verificationLevel, setVerificationLevel] = useState(guild.verificationLevel ?? 0);
   const [explicitContentFilter, setExplicitContentFilter] = useState(guild.explicitContentFilter ?? 0);
   const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
+  const [banner, setBanner] = useState(guild.banner || null);
+  const [splash, setSplash] = useState(guild.splash || null);
   const [accent, setAccent] = useState('#5865F2');
   const [gradient, setGradient] = useState('');
   const [busy, setBusy] = useState(false);
@@ -156,7 +159,14 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
     setVerificationLevel(guild.verificationLevel ?? 0);
     setExplicitContentFilter(guild.explicitContentFilter ?? 0);
     setMfaModeration(!!guild.mfaModeration);
+    setBanner(guild.banner || null);
+    setSplash(guild.splash || null);
   }, [guild.id]);
+
+  useEffect(() => {
+    setBanner(guild.banner || null);
+    setSplash(guild.splash || null);
+  }, [guild.banner, guild.splash]);
 
   useEffect(() => {
     fetchGuildTheme(guild.id)
@@ -219,6 +229,35 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
     }
   }
 
+  async function uploadBrandImage(kind, file) {
+    if (!file || !canManage) return;
+    setError('');
+    try {
+      const att = await uploadImage(file);
+      await patchGuild(guild.id, { [kind]: att.url });
+      if (kind === 'banner') setBanner(att.url);
+      else setSplash(att.url);
+      await reloadGuild();
+      toast(kind === 'banner' ? 'Server banner updated' : 'Server splash updated', 'success');
+    } catch (err) {
+      setError(err.message || `Could not upload the ${kind}`);
+    }
+  }
+
+  async function clearBrandImage(kind) {
+    if (!canManage) return;
+    setError('');
+    try {
+      await patchGuild(guild.id, { [kind]: null });
+      if (kind === 'banner') setBanner(null);
+      else setSplash(null);
+      await reloadGuild();
+      toast(kind === 'banner' ? 'Server banner removed' : 'Server splash removed', 'success');
+    } catch (err) {
+      setError(err.message || `Could not remove the ${kind}`);
+    }
+  }
+
   const boost = boostState.data;
   const insights = insightsState.data;
 
@@ -245,6 +284,73 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
             />
           </label>
           <span className="settings-muted">PNG, JPG, GIF or WebP. Recommended 512×512.</span>
+        </div>
+      </div>
+
+      <div className="gs-brand-row">
+        <div className="gs-brand-field">
+          <span className="gs-brand-label">SERVER BANNER</span>
+          <div
+            className="gs-banner-preview"
+            data-testid="gs-banner-preview"
+            style={banner ? { backgroundImage: `url(${mediaUrl(banner)})` } : undefined}
+          >
+            {banner ? null : <span className="gs-brand-empty">No banner</span>}
+          </div>
+          <div className="gs-icon-actions">
+            <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
+              {banner ? 'Change Banner' : 'Upload Banner'}
+              <input
+                type="file"
+                hidden
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                disabled={!canManage}
+                aria-label="Upload server banner"
+                onChange={(e) => {
+                  const f = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  uploadBrandImage('banner', f);
+                }}
+              />
+            </label>
+            {banner ? (
+              <button type="button" className="btn btn-ghost btn-small" disabled={!canManage} onClick={() => clearBrandImage('banner')}>
+                Remove
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="gs-brand-field">
+          <span className="gs-brand-label">SERVER SPLASH</span>
+          <div
+            className="gs-banner-preview gs-splash-preview"
+            data-testid="gs-splash-preview"
+            style={splash ? { backgroundImage: `url(${mediaUrl(splash)})` } : undefined}
+          >
+            {splash ? null : <span className="gs-brand-empty">No splash</span>}
+          </div>
+          <div className="gs-icon-actions">
+            <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
+              {splash ? 'Change Splash' : 'Upload Splash'}
+              <input
+                type="file"
+                hidden
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                disabled={!canManage}
+                aria-label="Upload server splash"
+                onChange={(e) => {
+                  const f = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  uploadBrandImage('splash', f);
+                }}
+              />
+            </label>
+            {splash ? (
+              <button type="button" className="btn btn-ghost btn-small" disabled={!canManage} onClick={() => clearBrandImage('splash')}>
+                Remove
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -505,6 +611,8 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
     setDraft({
       name: selected.name,
       color: permColor(selected.color),
+      icon: selected.icon || null,
+      iconDraft: selected.icon && roleIconKind(selected.icon) === 'emoji' ? selected.icon : '',
       hoist: !!selected.hoist,
       mentionable: !!selected.mentionable,
       permissions: String(selected.permissions || '0'),
@@ -533,6 +641,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
       const payload = {
         name: draft.name.trim() || selected.name,
         color: parseInt(String(draft.color).replace('#', ''), 16) || 0,
+        icon: draft.icon || null,
         hoist: !!draft.hoist,
         mentionable: !!draft.mentionable,
         permissions: draft.permissions,
@@ -568,6 +677,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
       const copy = await createRole(guild.id, {
         name: `${role.name} copy`.slice(0, 100),
         color: role.color || 0,
+        icon: role.icon || null,
         hoist: !!role.hoist,
         mentionable: !!role.mentionable,
         permissions: String(role.permissions || '0'),
@@ -675,6 +785,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
               }}
             >
               <button type="button" className="gs-role-main" onClick={() => setSelectedId(r.id)}>
+                <RoleIcon role={r} size={16} />
                 <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
                 <span className="gs-role-name">{r.name}</span>
                 {isEveryone ? <span className="gs-role-tag">default</span> : null}
@@ -707,6 +818,59 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
                 disabled={!canManage || selected.id === guild.id}
                 onChange={(e) => setDraft({ ...draft, name: e.target.value })}
               />
+            </div>
+            <div className="field">
+              <label>ROLE ICON</label>
+              <div className="gs-role-icon-row">
+                <span className="gs-role-icon-preview" data-testid="role-icon-preview">
+                  {draft.icon ? <RoleIcon icon={draft.icon} size={22} /> : <span className="gs-role-icon-none">—</span>}
+                </span>
+                <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
+                  Upload Image
+                  <input
+                    type="file"
+                    hidden
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={!canManage}
+                    aria-label="Upload role icon"
+                    onChange={async (e) => {
+                      const f = e.target.files && e.target.files[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      try {
+                        const att = await uploadImage(f);
+                        setDraft((d) => ({ ...d, icon: att.url, iconDraft: '' }));
+                      } catch (err) {
+                        setError(err.message || 'Could not upload the role icon');
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  className="gs-role-icon-input"
+                  aria-label="Role icon emoji"
+                  placeholder="Emoji or text"
+                  maxLength={32}
+                  disabled={!canManage}
+                  value={draft.iconDraft || ''}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.includes(':') || v.includes('/')) return;
+                    setDraft((d) => ({ ...d, iconDraft: v, icon: v.trim() ? v.trim() : null }));
+                  }}
+                />
+                {draft.icon ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    disabled={!canManage}
+                    onClick={() => setDraft((d) => ({ ...d, icon: null, iconDraft: '' }))}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <div className="settings-row-hint">Upload a PNG/JPG/GIF/WebP, or use an emoji (up to 32 characters).</div>
             </div>
             <div className="field">
               <label>ROLE COLOR</label>
@@ -1003,6 +1167,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                         disabled={!canManageRoles}
                         onChange={() => toggleRole(r.id)}
                       />
+                      <RoleIcon role={r} size={16} />
                       <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
                       <span>{r.name}</span>
                     </label>
@@ -1131,13 +1296,18 @@ function InvitesTab({ guild, toast }) {
   const [channelId, setChannelId] = useState(textChannels[0]?.id || '');
   const [maxUses, setMaxUses] = useState('0');
   const [expiry, setExpiry] = useState('0');
+  const [temporary, setTemporary] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function create() {
     if (busy) return;
     setBusy(true);
     try {
-      const payload = { channelId: channelId || undefined, maxUses: Number(maxUses) || 0 };
+      const payload = {
+        channelId: channelId || undefined,
+        maxUses: Number(maxUses) || 0,
+        temporary: !!temporary,
+      };
       const hours = Number(expiry);
       if (hours > 0) payload.expiresAt = Date.now() + hours * 3600 * 1000;
       await createGuildInvite(guild.id, payload);
@@ -1199,6 +1369,13 @@ function InvitesTab({ guild, toast }) {
         <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={create}>
           Create Invite
         </button>
+        <label className="gs-invite-temp">
+          <Toggle label="Temporary membership" checked={temporary} onChange={setTemporary} />
+          <span>Temporary</span>
+        </label>
+      </div>
+      <div className="settings-row-hint">
+        Temporary members are removed when they go offline, unless they were given a role.
       </div>
       <div className="settings-subhead">Active invites</div>
       {state.loading ? (
@@ -1215,6 +1392,7 @@ function InvitesTab({ guild, toast }) {
                 <span className="settings-muted">
                   {inv.uses || 0} / {inv.maxUses ? inv.maxUses : '∞'} uses ·{' '}
                   {inv.expiresAt ? `expires ${fmtDate(inv.expiresAt)}` : 'never expires'}
+                  {inv.temporary ? ' · temporary' : ''}
                 </span>
               </span>
               <span className="settings-muted">{inv.inviter ? inv.inviter.username : ''}</span>

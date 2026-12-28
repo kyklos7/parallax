@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Avatar, { colorFor, textColorFor } from './Avatar.jsx';
+import RoleIcon from './RoleIcon.jsx';
 import {
   BellIcon,
   CheckIcon,
@@ -33,6 +34,7 @@ import {
   VolumeIcon,
 } from './icons.jsx';
 import EmojiPicker from './components/EmojiPicker.jsx';
+import MessageComponents from './components/MessageComponents.jsx';
 import Lightbox from './components/Lightbox.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
 import QuickSwitcher from './components/QuickSwitcher.jsx';
@@ -1321,6 +1323,7 @@ function MessageRow({
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
               <MessageEmbeds embeds={message.embeds} />
+              <MessageComponents message={message} components={message.components} ctx={ctx} />
               <LinkPreviewCards content={message.content} ctx={ctx} />
               {message.tts ? (
                 <button
@@ -1503,6 +1506,7 @@ function Chat({
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [scrollMarks, setScrollMarks] = useState([]);
   const [timeSuggest, setTimeSuggest] = useState(false);
   const [slowUntil, setSlowUntil] = useState(0);
   const [slowLeft, setSlowLeft] = useState(0);
@@ -1567,11 +1571,22 @@ function Chat({
       rolesById[r.id] = r;
     });
     const customEmoji = {};
+    const emojiById = {};
     (customEmojis || []).forEach((e) => {
       if (e && e.name) customEmoji[e.name] = e;
+      if (e && e.id) emojiById[e.id] = e;
     });
-    return { usersById, channelsById, rolesById, customEmoji };
-  }, [members, channels, roles, user, customEmojis]);
+    return {
+      usersById,
+      channelsById,
+      rolesById,
+      customEmoji,
+      emojiById,
+      guildId: guild && guild.id,
+      channelId: channel && channel.id,
+      toast: onToast,
+    };
+  }, [members, channels, roles, user, customEmojis, guild, channel, onToast]);
 
   useEffect(() => {
     atBottomRef.current = true;
@@ -2163,6 +2178,54 @@ function Chat({
     if (target) await onDelete(target.id);
   }
 
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return undefined;
+    let raf = 0;
+    const compute = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const root = scrollRef.current;
+        if (!root) return;
+        const rect = root.getBoundingClientRect();
+        const total = root.scrollHeight || 1;
+        const newIdx = newDividerId ? messages.findIndex((m) => m.id === newDividerId) : -1;
+        const marks = [];
+        for (let i = 0; i < messages.length; i++) {
+          const m = messages[i];
+          if (!m || !m.author) continue;
+          const isMention = Array.isArray(m.mentions) && m.mentions.some((u) => u && u.id === user.id);
+          const isUnread = newIdx >= 0 && i >= newIdx;
+          if (!isMention && !isUnread) continue;
+          let node = null;
+          try {
+            node = root.querySelector(`[data-message-id="${m.id}"]`);
+          } catch {
+            node = null;
+          }
+          if (!node) continue;
+          const r = node.getBoundingClientRect();
+          const top = Math.max(0, Math.min(1, (r.top - rect.top + root.scrollTop) / total));
+          marks.push({ id: m.id, top, kind: isMention ? 'mention' : 'unread' });
+        }
+        setScrollMarks(marks);
+      });
+    };
+    compute();
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(compute);
+      const inner = el.querySelector('.messages-inner');
+      if (inner) ro.observe(inner);
+    }
+    window.addEventListener('resize', compute);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', compute);
+      if (ro) ro.disconnect();
+    };
+  }, [messages, newDividerId, user.id]);
+
   const rendered = [];
   let prev = null;
   for (let i = 0; i < messages.length; i++) {
@@ -2355,9 +2418,12 @@ function Chat({
         </div>
       ) : null}
 
+      <div className="messages-wrap">
       <div
         className={`messages ${display === 'compact' ? 'compact' : ''}`}
         ref={scrollRef}
+        tabIndex={0}
+        aria-label={`Messages in ${isDm ? dmName : `#${channel.name}`}`}
         {...dropProps}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -2406,6 +2472,21 @@ function Chat({
             rendered
           )}
         </div>
+      </div>
+      {scrollMarks.length ? (
+        <div className="ping-markers" aria-hidden="true">
+          {scrollMarks.map((mk) => (
+            <button
+              key={mk.id}
+              type="button"
+              tabIndex={-1}
+              className={`ping-marker ${mk.kind}`}
+              style={{ top: `${mk.top * 100}%` }}
+              onClick={() => jumpTo(mk.id)}
+            />
+          ))}
+        </div>
+      ) : null}
       </div>
       {showJump ? (
         <button
@@ -2793,6 +2874,11 @@ function memberRoleColor(member, guild) {
   return top ? roleColorHex(top.color) : null;
 }
 
+function memberRoleWithIcon(member, guild) {
+  const roles = (guild.roles || []).filter((r) => r && r.id !== guild.id && (member.roles || []).includes(r.id));
+  return roles.sort((a, b) => (b.position || 0) - (a.position || 0)).find((r) => r.icon) || null;
+}
+
 function memberActivityText(member) {
   const act = member.user && member.user.activity;
   if (act && act.name) {
@@ -2813,6 +2899,7 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
   const color = memberRoleColor(member, guild);
+  const iconRole = memberRoleWithIcon(member, guild);
   const line = memberActivityText(member);
   const lp = useLongPress(
     ({ clientX, clientY }) =>
@@ -2834,6 +2921,7 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
       <Avatar user={{ ...member.user, displayName: name }} size={32} status={member.status} />
       <span className="member-row-text">
         <span className="member-name" style={color ? { color } : undefined}>
+          {iconRole ? <RoleIcon role={iconRole} size={14} /> : null}
           {name}
         </span>
         {line ? <span className="member-subline">{line}</span> : null}
@@ -2884,7 +2972,13 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
     });
     if (!membersForRole.length) continue;
     membersForRole.forEach((m) => assigned.add(m.user.id));
-    groups.push({ key: role.id, label: role.name, color: roleColorHex(role.color), members: membersForRole });
+    groups.push({
+      key: role.id,
+      label: role.name,
+      color: roleColorHex(role.color),
+      icon: role.icon || null,
+      members: membersForRole,
+    });
   }
   const restOnline = online.filter((m) => !assigned.has(m.user.id));
   if (restOnline.length) groups.push({ key: 'online', label: `Online — ${restOnline.length}`, members: restOnline });
@@ -2907,7 +3001,7 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
           groups.map((g) => (
             <div key={g.key} className="member-section">
               <div className="member-group" style={g.color ? { color: g.color } : undefined}>
-                {g.color ? <span className="member-group-dot" style={{ background: g.color }} /> : null}
+                {g.icon ? <RoleIcon icon={g.icon} size={14} /> : g.color ? <span className="member-group-dot" style={{ background: g.color }} /> : null}
                 {g.label}
               </div>
               {g.members.map(row)}
@@ -3191,9 +3285,19 @@ function CreateChannelModal({ onClose, onSubmit, initialType = 0, initialParentI
   );
 }
 
-function InviteModal({ invite, guild, onClose }) {
+function InviteModal({ invite, guild, onClose, onCreate }) {
+  const [current, setCurrent] = useState(invite);
   const [copied, setCopied] = useState(false);
-  const url = `${window.location.origin}/invite/${invite.code}`;
+  const [expiry, setExpiry] = useState('0');
+  const [maxUses, setMaxUses] = useState('0');
+  const [temporary, setTemporary] = useState(!!(invite && invite.temporary));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const url = `${window.location.origin}/invite/${current.code}`;
+
+  useEffect(() => {
+    if (invite) setCurrent(invite);
+  }, [invite]);
 
   async function copy() {
     try {
@@ -3215,11 +3319,30 @@ function InviteModal({ invite, guild, onClose }) {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  async function generate() {
+    if (busy || !onCreate) return;
+    setBusy(true);
+    setError('');
+    try {
+      const hours = Number(expiry);
+      const next = await onCreate({
+        maxUses: Number(maxUses) || 0,
+        temporary: !!temporary,
+        ...(hours > 0 ? { expiresAt: Date.now() + hours * 3600 * 1000 } : {}),
+      });
+      if (next) setCurrent(next);
+    } catch (err) {
+      setError(err.message || 'Could not create an invite');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Modal title={`Invite friends to ${guild.name}`} subtitle="Send them this link or code. They can join from the “Add a server” menu too." onClose={onClose}>
       <div className="invite-code-box">
         <span className="invite-code" id="invite-code">
-          {invite.code}
+          {current.code}
         </span>
         <button className="btn btn-primary btn-small" onClick={copy}>
           {copied ? 'Copied!' : 'Copy'}
@@ -3229,8 +3352,46 @@ function InviteModal({ invite, guild, onClose }) {
         <label htmlFor="invite-url">INVITE LINK</label>
         <input id="invite-url" readOnly value={url} onFocus={(e) => e.target.select()} />
       </div>
+      {onCreate ? (
+        <div className="invite-options">
+          <div className="invite-options-row">
+            <div className="field">
+              <label htmlFor="invite-expiry">EXPIRE AFTER</label>
+              <select id="invite-expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+                <option value="0">Never</option>
+                <option value="1">1 hour</option>
+                <option value="24">1 day</option>
+                <option value="168">7 days</option>
+                <option value="720">30 days</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="invite-max-uses">MAX NUMBER OF USES</label>
+              <select id="invite-max-uses" value={maxUses} onChange={(e) => setMaxUses(e.target.value)}>
+                <option value="0">No limit</option>
+                <option value="1">1 use</option>
+                <option value="5">5 uses</option>
+                <option value="10">10 uses</option>
+                <option value="25">25 uses</option>
+              </select>
+            </div>
+          </div>
+          <label className="invite-temp-toggle">
+            <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
+            <span>
+              <strong>Grant temporary membership</strong>
+              <small>Temporary members are removed when they go offline, unless they were given a role.</small>
+            </span>
+          </label>
+          {error ? <div className="auth-error">{error}</div> : null}
+          <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={generate}>
+            {busy ? 'Generating…' : 'Generate New Link'}
+          </button>
+        </div>
+      ) : null}
       <p className="invite-hint">
-        Share this link with anyone. Invites never expire in this build.
+        Share this link with anyone. {current.expiresAt ? `This link expires ${new Date(current.expiresAt).toLocaleString()}.` : 'This link does not expire.'}
+        {current.temporary ? ' Temporary membership is on.' : ''}
       </p>
     </Modal>
   );
@@ -3405,6 +3566,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [dmModal, setDmModal] = useState(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [notifModal, setNotifModal] = useState(null);
+  const [notifNonce, setNotifNonce] = useState(0);
   const isMobile = useIsMobile();
   const keyboardOpen = useVisualViewport(isMobile);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -6693,6 +6855,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onClose={() => setThreadPanel(null)}
           onCloseThread={() => setThreadPanel((prev) => (prev ? { ...prev, thread: null } : prev))}
           onSelectThread={(t) => setThreadPanel((prev) => (prev ? { ...prev, thread: t } : prev))}
+          onOpenNotification={(t) => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } })}
+          notifNonce={notifNonce}
           onThreadsChanged={(t) => {
             setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
           }}
@@ -6802,7 +6966,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           categories={(channels || []).filter((c) => c.type === 4)}
         />
       ) : null}
-      {modal === 'invite' && invite ? <InviteModal invite={invite} guild={activeGuild || { name: 'your server' }} onClose={() => setModal(null)} /> : null}
+      {modal === 'invite' && invite ? (
+        <InviteModal
+          invite={invite}
+          guild={activeGuild || { name: 'your server' }}
+          onClose={() => setModal(null)}
+          onCreate={async (opts) => {
+            const channelId = (activeChannel && activeChannel.id) || invite.channelId || undefined;
+            const next = await createInvite(guildId, { ...opts, channelId });
+            setInvite(next);
+            showToast('Invite created', 'success');
+            return next;
+          }}
+        />
+      ) : null}
       {modal === 'user' ? <UserModal user={user} onClose={() => setModal(null)} onLogout={onLogout} /> : null}
 
       {dmModal && dmModal.type === 'createGroup' ? (
@@ -6830,6 +7007,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           scope={notifModal.scope}
           target={notifModal.target}
           onClose={() => setNotifModal(null)}
+          onSaved={() => setNotifNonce((n) => n + 1)}
           onToast={showToast}
         />
       ) : null}

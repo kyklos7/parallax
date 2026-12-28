@@ -7268,3 +7268,87 @@ html[data-streamer='true'] .no-guild-user span {
   .badge-dir-row{flex-wrap:wrap}
   .integration-head{align-items:flex-start}
 }
+
+/* ------------------------------------------------------------------ */
+/* Phase 8 — guild branding, role icons, temp invites, components      */
+/* ------------------------------------------------------------------ */
+
+.messages-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.messages-wrap > .messages { flex: 1; }
+.ping-markers { position: absolute; top: 0; right: 2px; bottom: 0; width: 10px; pointer-events: none; z-index: 3; }
+.ping-marker { position: absolute; right: 0; width: 8px; height: 8px; transform: translateY(-50%); border-radius: 50%; border: none; padding: 0; cursor: pointer; pointer-events: auto; background: var(--text-strong); box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.ping-marker.mention { background: var(--red); }
+.ping-marker:hover { width: 12px; height: 12px; right: -1px; }
+
+.gs-brand-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 4px; }
+.gs-brand-field { display: flex; flex-direction: column; gap: 8px; }
+.gs-brand-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.gs-banner-preview { width: 100%; height: 84px; border-radius: 8px; background-size: cover; background-position: center; background-color: var(--input-bg); border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.gs-splash-preview { height: 64px; }
+.gs-brand-empty { font-size: 12px; color: var(--muted); }
+@media (max-width: 720px) { .gs-brand-row { grid-template-columns: 1fr; } }
+
+.role-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; vertical-align: middle; }
+.role-icon-img { border-radius: 50%; object-fit: cover; }
+.role-icon-emoji { line-height: 1; }
+.gs-role-icon-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gs-role-icon-preview { width: 36px; height: 36px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.gs-role-icon-none { color: var(--muted); font-size: 13px; }
+.gs-role-icon-input { flex: 1 1 120px; min-width: 100px; }
+.member-name .role-icon { margin-right: 4px; }
+.member-group .role-icon { margin-right: 6px; }
+.mention .role-icon { margin-right: 3px; vertical-align: -2px; }
+
+.gs-invite-temp { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-2); margin-left: 4px; }
+.gs-invite-temp .gs-switch { margin: 0; }
+.invite-options { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+.invite-options-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.invite-temp-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.invite-temp-toggle input { margin-top: 3px; accent-color: var(--blurple); }
+.invite-temp-toggle span { display: flex; flex-direction: column; gap: 2px; }
+.invite-temp-toggle strong { font-size: 14px; font-weight: 600; color: var(--text-strong); }
+.invite-temp-toggle small { font-size: 12px; color: var(--muted); line-height: 16px; }
+.invite-temporary-note { font-size: 12px; line-height: 17px; color: #f0b232; background: rgba(240,178,50,.12); border: 1px solid rgba(240,178,50,.3); border-radius: 8px; padding: 8px 10px; }
+@media (max-width: 720px) { .invite-options-row { grid-template-columns: 1fr; } }
+
+.invite-landing-banner { height: 116px; margin: -26px -24px 0; border-radius: 16px 16px 0 0; background-size: cover; background-position: center; }
+.invite-landing-card:has(.invite-landing-banner) { padding-top: 0; }
+.public-preview-banner { height: 150px; margin: -24px -24px 16px; border-radius: 16px 16px 0 0; background-size: cover; background-position: center; }
+.discover-detail-banner { height: 128px; margin: -24px -24px 14px; border-radius: 14px 14px 0 0; background-size: cover; background-position: center; }
+
+/* Message components (bot buttons / selects) */
+.msg-components { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.mc-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mc-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; padding: 0 16px; border: none; border-radius: 3px; font-family: inherit; font-size: 14px; font-weight: 500; line-height: 16px; color: #fff; background: #4e5058; cursor: pointer; text-decoration: none; }
+.mc-btn:hover { background: #6d6f78; }
+.mc-btn:disabled { opacity: .5; cursor: not-allowed; }
+.mc-primary { background: #5865f2; }
+.mc-primary:hover { background: #4752c4; }
+.mc-secondary { background: #4e5058; }
+.mc-success { background: #248046; }
+.mc-success:hover { background: #1a6334; }
+.mc-danger { background: #da373c; }
+.mc-danger:hover { background: #a12828; }
+.mc-link { background: transparent; color: #00a8fc; padding: 0 4px; }
+.mc-link:hover { background: transparent; text-decoration: underline; }
+.mc-select { min-height: 32px; min-width: 180px; max-width: 100%; padding: 0 10px; border-radius: 3px; border: 1px solid rgba(151,151,159,.2); background: #1e1f22; color: var(--text); font-family: inherit; font-size: 13px; }
+.mc-text { font-size: 14px; color: var(--muted-2); }
+.mc-emoji { font-size: 15px; line-height: 1; }
+.mc-emoji-img { width: 16px; height: 16px; object-fit: contain; }
+.mc-spinner { width: 12px; height: 12px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: mc-spin .8s linear infinite; }
+@keyframes mc-spin { to { transform: rotate(360deg); } }
+.mc-error { font-size: 12px; color: #f23f43; }
+
+/* Thread membership + notification level */
+.thread-joined-badge { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: rgba(88,101,242,.9); border-radius: 5px; padding: 1px 6px; margin-right: 6px; vertical-align: 1px; }
+.thread-notif-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--input-bg); color: var(--muted-2); font-family: inherit; font-size: 12px; cursor: pointer; }
+.thread-notif-chip:hover { background: var(--hover); color: var(--text-strong); }
+.thread-notif-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.thread-notif-chip.mentions .thread-notif-dot { background: var(--yellow); }
+.thread-notif-chip.muted .thread-notif-dot { background: var(--muted); }
+
+@media (max-width: 480px) {
+  .invite-landing-banner { height: 92px; }
+  .mc-select { min-width: 140px; }
+  .gs-banner-preview { height: 72px; }
+}

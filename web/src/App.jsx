@@ -1018,7 +1018,21 @@ export default function App() {
   const [checking, setChecking] = useState(() => !!getToken());
   const [notice, setNotice] = useState('');
   const [inviteCode, setInviteCode] = useState(null);
+  const [toast, setToast] = useState(null);
   const [theme, setThemeState] = useState(() => loadTheme());
+  const toastTimer = React.useRef(null);
+  const showToast = useCallback((msg, kind) => {
+    if (!msg) return;
+    setToast({ msg: String(msg), kind: kind || 'info' });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }, []);
+  useEffect(() => () => toastTimer.current && clearTimeout(toastTimer.current), []);
+  const toastEl = toast ? (
+    <div className={`toast ${toast.kind || 'info'}`} role="status">
+      {toast.msg}
+    </div>
+  ) : null;
 
   useEffect(() => {
     applyTheme(theme);
@@ -1147,13 +1161,28 @@ export default function App() {
 
   if (route.name === 'forgot') return <ForgotPasswordPage navigate={navigate} />;
   if (route.name === 'discover') {
-    return <DiscoveryView navigate={navigate} user={user} toast={(t) => setNotice(t)} />;
+    return (
+      <>
+        <DiscoveryView navigate={navigate} user={user} toast={showToast} />
+        {toastEl}
+      </>
+    );
   }
   if (route.name === 'template') {
-    return <TemplatePage code={route.code} user={user} navigate={navigate} toast={(t) => setNotice(t)} />;
+    return (
+      <>
+        <TemplatePage code={route.code} user={user} navigate={navigate} toast={showToast} />
+        {toastEl}
+      </>
+    );
   }
   if (route.name === 'vanity') {
-    return <VanityPage code={route.code} user={user} navigate={navigate} toast={(t) => setNotice(t)} />;
+    return (
+      <>
+        <VanityPage code={route.code} user={user} navigate={navigate} toast={showToast} />
+        {toastEl}
+      </>
+    );
   }
   if (route.name === 'join') {
     return <InviteLandingPage code={route.code} token={token} user={user} navigate={navigate} />;
@@ -1183,23 +1212,26 @@ export default function App() {
   }
 
   return (
-    <AppShell
-      token={token}
-      user={user}
-      onUserUpdate={setUser}
-      view={route.view || null}
-      friendsTab={route.friendsTab || null}
-      dmId={route.dmId || null}
-      guildId={route.guildId}
-      channelId={route.channelId}
-      messageId={route.messageId}
-      navigate={navigate}
-      onLogout={onLogout}
-      onUnauthorized={onUnauthorized}
-      pendingInvite={inviteCode}
-      onInviteConsumed={() => setInviteCode(null)}
-      theme={theme}
-      onThemeChange={setTheme}
-    />
+    <>
+      <AppShell
+        token={token}
+        user={user}
+        onUserUpdate={setUser}
+        view={route.view || null}
+        friendsTab={route.friendsTab || null}
+        dmId={route.dmId || null}
+        guildId={route.guildId}
+        channelId={route.channelId}
+        messageId={route.messageId}
+        navigate={navigate}
+        onLogout={onLogout}
+        onUnauthorized={onUnauthorized}
+        pendingInvite={inviteCode}
+        onInviteConsumed={() => setInviteCode(null)}
+        theme={theme}
+        onThemeChange={setTheme}
+      />
+      {toastEl}
+    </>
   );
 }

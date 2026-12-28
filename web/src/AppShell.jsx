@@ -2761,12 +2761,20 @@ function Chat({
     const rect = e.currentTarget.getBoundingClientRect();
     const items = [
       {
+        kind: 'quickreact',
+        emojis: ['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥'],
+        onPick: (em) => reactWithPop(m, em),
+      },
+      {
         label: 'Add Reaction',
         icon: <SmileIcon size={16} />,
         onClick: () => {
-          setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) });
+          setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 510, rect.bottom + 6) });
         },
       },
+      ...(m.author && m.author.id === user.id
+        ? [{ label: 'Edit Message', icon: <EditIcon size={16} />, onClick: () => startEdit(m) }]
+        : []),
       { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
       ...(!isDm && onCreateThread
         ? [{ label: 'Create Thread', icon: <GiftIcon size={16} />, onClick: () => onCreateThread(m) }]
@@ -2858,12 +2866,31 @@ function Chat({
         items.push({ divider: true }, { label: 'Apps', icon: <SparkleIcon size={16} />, children: appChildren });
       }
     }
+    items.push(
+      { divider: true },
+      {
+        label: 'Mark Unread',
+        icon: <CheckIcon size={16} />,
+        onClick: () => {
+          if (!m.channelId) return;
+          setUnreadLocal((prev) => ({ ...prev, [m.channelId]: Math.max(1, prev[m.channelId] || 0) }));
+          setNewDividerId(m.id);
+          setReadStates((prev) => {
+            if (!prev[m.channelId]) return prev;
+            const next = { ...prev };
+            next[m.channelId] = { ...next[m.channelId], lastMessageId: null };
+            return next;
+          });
+        },
+      }
+    );
     if (m.author && m.author.id === user.id) {
-      items.push(
-        { divider: true },
-        { label: 'Edit Message', icon: <EditIcon size={16} />, onClick: () => startEdit(m) },
-        { label: 'Delete Message', icon: <TrashIcon size={16} />, danger: true, onClick: () => setDeleteConfirm(m) }
-      );
+      items.push({
+        label: 'Delete Message',
+        icon: <TrashIcon size={16} />,
+        danger: true,
+        onClick: () => setDeleteConfirm(m),
+      });
     }
     setMenu({ x: rect.left, y: rect.bottom + 4, items });
   }
@@ -2968,7 +2995,7 @@ function Chat({
           setReactionPicker({
             messageId: m.id,
             x: Math.max(8, Math.min(window.innerWidth - 330, rect.left + 24)),
-            y: Math.max(8, rect.top - 52),
+            y: Math.max(8, Math.min(window.innerHeight - 500, rect.top - 6)),
           });
         }}
         onReply={(m) => {
@@ -3431,39 +3458,26 @@ function Chat({
         ) : null}
         {reactionPicker ? (
           <div
-            className="reaction-quickbar"
+            className="reaction-quickbar reaction-popout-anchor"
             style={{
-              left: Math.min(window.innerWidth - 300, Math.max(8, reactionPicker.x)),
-              top: Math.min(window.innerHeight - 56, reactionPicker.y),
+              left: Math.max(8, Math.min(window.innerWidth - 440, reactionPicker.x)),
+              top: Math.max(8, Math.min(window.innerHeight - 48, reactionPicker.y)),
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥'].map((e) => (
-              <button
-                key={e}
-                type="button"
-                onClick={() => {
+            <div className="reaction-popout" aria-label="Add reaction">
+              <EmojiPicker
+                reactionMode
+                customEmojis={customEmojis}
+                currentUser={user}
+                onPick={(char) => {
                   const target = messages.find((m) => m.id === reactionPicker.messageId);
-                  if (target) reactWithPop(target, e);
+                  if (target) reactWithPop(target, char);
                   setReactionPicker(null);
                 }}
-              >
-                {e}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="reaction-more"
-              aria-label="More emoji"
-              title="More emoji"
-              onClick={() => {
-                setReactionFor(reactionPicker.messageId);
-                setReactionPicker(null);
-                setEmojiOpen(true);
-              }}
-            >
-              <SmileIcon size={16} />
-            </button>
+                onClose={() => setReactionPicker(null)}
+              />
+            </div>
           </div>
         ) : null}
         <ComposerAttachments

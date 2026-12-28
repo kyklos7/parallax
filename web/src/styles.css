@@ -3953,6 +3953,94 @@ a:hover {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
+.reaction-quickbar.reaction-popout-anchor {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.reaction-popout {
+  width: 424px;
+  max-width: calc(100vw - 24px);
+}
+
+.emoji-picker-reaction {
+  width: 424px;
+  height: 486px;
+}
+
+.emoji-body-reaction {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  gap: 4px;
+}
+
+.emoji-body-reaction .emoji-scroll {
+  min-width: 0;
+}
+
+.emoji-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 40px;
+  flex: 0 0 40px;
+  padding: 2px 4px 4px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.emoji-rail-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 6px;
+  font-size: 15px;
+  opacity: 0.65;
+  font-family: 'Noto Color Emoji', 'Inter', sans-serif;
+}
+
+.emoji-rail-btn:hover {
+  background: var(--hover);
+  opacity: 1;
+}
+
+.emoji-rail-btn.active {
+  background: var(--hover-strong);
+  opacity: 1;
+}
+
+.emoji-picker-foot-reaction {
+  display: flex;
+  align-items: center;
+  text-align: left;
+}
+
+.emoji-foot-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--lower);
+}
+
+.emoji-foot-char {
+  font-size: 17px;
+  line-height: 1;
+  font-family: 'Noto Color Emoji', 'Inter', sans-serif;
+}
+
+.emoji-foot-name {
+  font-size: 12px;
+  color: var(--text-normal);
+}
+
 .reaction-quickbar button {
   width: 34px;
   height: 34px;

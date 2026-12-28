@@ -4,6 +4,7 @@ import {
   EMOJI_CATEGORIES,
   SKIN_TONES,
   emojiCategories,
+  emojiItemForChar,
   loadRecents,
   saveRecent,
   searchEmojis,
@@ -96,6 +97,7 @@ export default function EmojiPicker({
   initialQuery = '',
   currentUser = null,
   gifAvailable = false,
+  reactionMode = false,
 }) {
   const [query, setQuery] = useState(() => initialQuery || '');
   const [tab, setTab] = useState(() => {
@@ -105,6 +107,7 @@ export default function EmojiPicker({
   const [tone, setTone] = useState(() => Number(storageGet('emoji_tone')) || 0);
   const [toneOpen, setToneOpen] = useState(false);
   const [recents, setRecents] = useState(() => loadRecents());
+  const [hoverItem, setHoverItem] = useState(null);
   const ref = useRef(null);
 
   // GIF tab state (all requests go through the Parallax API, see lib/klipy.js).
@@ -259,6 +262,8 @@ export default function EmojiPicker({
           className="emoji-cell"
           title={`:${item.n}:`}
           aria-label={item.n}
+          onMouseEnter={() => setHoverItem(item)}
+          onFocus={() => setHoverItem(item)}
           onClick={() => pick(item)}
         >
           {withSkin(item, tone)}
@@ -287,16 +292,28 @@ export default function EmojiPicker({
 
   const searching = !!query.trim();
   const isCategory = typeof tab === 'number';
+  const reactionResults = reactionMode && searching ? searchEmojis(query, 180) : [];
+  const reactionFrequent = recents.length
+    ? recents
+    : ['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥', '🥳']
+        .map((ch) => emojiItemForChar(ch))
+        .filter(Boolean);
+  const reactionPreview = hoverItem || (reactionResults.length ? reactionResults[0] : (recents[0] || null));
 
   return (
-    <div className="emoji-picker" ref={ref} role="dialog" aria-label="Emoji picker">
+    <div
+      className={`emoji-picker ${reactionMode ? 'emoji-picker-reaction' : ''}`}
+      ref={ref}
+      role="dialog"
+      aria-label={reactionMode ? 'Reaction picker' : 'Emoji picker'}
+    >
       <div className="emoji-picker-head">
         <div className="emoji-search">
           <SearchIcon size={16} />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={tab === 'gif' ? 'Search KLIPY' : 'Search emoji'}
+            placeholder={tab === 'gif' ? 'Search KLIPY' : reactionMode ? 'Find the perfect reaction' : 'Search emoji'}
             aria-label={tab === 'gif' ? 'Search GIFs' : 'Search emoji'}
             autoFocus
           />
@@ -333,7 +350,7 @@ export default function EmojiPicker({
         </div>
       </div>
 
-      <div className="emoji-tabs" role="tablist">
+      <div className="emoji-tabs" role="tablist" style={reactionMode ? { display: 'none' } : undefined}>
         {CATEGORY_ICONS.map((icon, idx) => (
           <button
             key={EMOJI_CATEGORIES[idx]}
@@ -366,8 +383,60 @@ export default function EmojiPicker({
         </button>
       </div>
 
-      <div className="emoji-scroll">
-        {tab === 'stickers' ? (
+      <div className={`emoji-body ${reactionMode ? 'emoji-body-reaction' : ''}`}>
+        {reactionMode ? (
+          <div className="emoji-rail" role="tablist" aria-label="Emoji categories">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!searching && tab === 0}
+              className={`emoji-rail-btn ${!searching && tab === 0 ? 'active' : ''}`}
+              title="Frequently Used"
+              onClick={() => {
+                setQuery('');
+                setTab(0);
+              }}
+            >
+              <span aria-hidden="true">🕘</span>
+            </button>
+            {CATEGORY_ICONS.map((icon, idx) => (
+              <button
+                key={EMOJI_CATEGORIES[idx]}
+                type="button"
+                role="tab"
+                aria-selected={!searching && tab === idx}
+                className={`emoji-rail-btn ${!searching && tab === idx ? 'active' : ''}`}
+                title={EMOJI_CATEGORIES[idx]}
+                onClick={() => {
+                  setQuery('');
+                  setTab(idx);
+                }}
+              >
+                <span aria-hidden="true">{icon}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="emoji-scroll">
+        {reactionMode ? (
+          searching ? (
+            reactionResults.length ? (
+              <>
+                <div className="emoji-section-title">Search results</div>
+                {grid(reactionResults)}
+              </>
+            ) : (
+              <div className="emoji-empty">No emoji matched “{query}”.</div>
+            )
+          ) : (
+            <>
+              <div className="emoji-section-title">
+                {tab === 0 ? 'Frequently Used' : EMOJI_CATEGORIES[tab]}
+              </div>
+              {grid(tab === 0 ? reactionFrequent : results)}
+            </>
+          )
+        ) : tab === 'stickers' ? (
           stickers.length ? (
             <>
               <div className="emoji-section-title">Stickers</div>
@@ -536,9 +605,22 @@ export default function EmojiPicker({
             {grid(results)}
           </>
         )}
+        </div>
       </div>
 
-      <div className="emoji-picker-foot">
+      <div className={`emoji-picker-foot ${reactionMode ? 'emoji-picker-foot-reaction' : ''}`}>
+        {reactionMode ? (
+          <span className="emoji-foot-preview">
+            {reactionPreview ? (
+              <>
+                <span className="emoji-foot-char">{withSkin(reactionPreview, tone)}</span>
+                <span className="emoji-foot-name">:{reactionPreview.n}:</span>
+              </>
+            ) : (
+              <span className="emoji-foot-name">Pick a reaction</span>
+            )}
+          </span>
+        ) : null}
         {tab === 'gif' ? (
           <a
             className="gif-attribution"

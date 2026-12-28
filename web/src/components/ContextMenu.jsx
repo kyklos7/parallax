@@ -85,6 +85,27 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
 
   const renderSubItem = (item, key) => {
     if (item.divider) return <div className="context-menu-divider" key={key} />;
+    if (item.kind === 'quickreact') {
+      return (
+        <div className="context-menu-quickreact" key={key} role="group" aria-label="Quick reactions">
+          {item.emojis.map((em) => (
+            <button
+              key={em}
+              type="button"
+              className="context-menu-quickreact-btn"
+              aria-label={`React with ${em}`}
+              title={`React with ${em}`}
+              onClick={() => {
+                onClose?.();
+                item.onPick?.(em);
+              }}
+            >
+              {em}
+            </button>
+          ))}
+        </div>
+      );
+    }
     return (
       <button
         key={key}
@@ -109,6 +130,27 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
       {header ? <div className="context-menu-header">{header}</div> : null}
       {visible.map((item, i) => {
         if (item.divider) return <div className="context-menu-divider" key={`d${i}`} />;
+        if (item.kind === 'quickreact') {
+          return (
+            <div className="context-menu-quickreact" key={`q${i}`} role="group" aria-label="Quick reactions">
+              {item.emojis.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  className="context-menu-quickreact-btn"
+                  aria-label={`React with ${em}`}
+                  title={`React with ${em}`}
+                  onClick={() => {
+                    onClose?.();
+                    item.onPick?.(em);
+                  }}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          );
+        }
         if (item.kind === 'volume') {
           return (
             <div className="context-menu-volume" key={`v${i}`} onMouseDown={(e) => e.stopPropagation()}>

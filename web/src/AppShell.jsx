@@ -9645,6 +9645,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             onOpenDm={openDmWithUser}
             onRefresh={() => setFriendsNonce((n) => n + 1)}
             onToast={showToast}
+            navigateDiscover={() => navigate('/discover')}
           />
         ) : activeDm ? (
           <main className="chat dm-chat">

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchHighlights, pushTest, saveHighlights } from '../api.js';
+import { fetchHighlights, pushTest, saveHighlights, updateProfile } from '../api.js';
 import { loadSoundSettings, playSound, saveSoundSettings } from '../lib/sounds.js';
 import {
   desktopEnabledPref,
@@ -38,6 +38,23 @@ export default function NotificationsSettingsSection({ user, toast }) {
   const [words, setWords] = useState([]);
   const [wordInput, setWordInput] = useState('');
   const [wordsBusy, setWordsBusy] = useState(false);
+  const [friendNotify, setFriendNotify] = useState(() => ({
+    enabled: true,
+    frequency: 'all',
+    fromFriends: true,
+    ...(user && user.friendOnlineNotify ? user.friendOnlineNotify : {}),
+  }));
+
+  async function saveFriendNotify(patch) {
+    const next = { ...friendNotify, ...patch };
+    setFriendNotify(next);
+    try {
+      await updateProfile({ friendOnlineNotify: next });
+      toast?.('Friend online notifications updated', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not update friend online notifications', 'error');
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -202,6 +219,36 @@ export default function NotificationsSettingsSection({ user, toast }) {
             Send Test
           </button>
         </div>
+      </div>
+
+      <div className="settings-subhead">Friend Online Notifications</div>
+      <div className="sec-block">
+        <ToggleRow
+          label="Notify me when a friend comes online"
+          hint="Plays a soft chime and shows a desktop notification when a friend appears online."
+          checked={!!friendNotify.enabled}
+          onChange={(v) => saveFriendNotify({ enabled: v })}
+        />
+        <div className="field">
+          <label htmlFor="friend-notify-freq">WHO TO NOTIFY ABOUT</label>
+          <select
+            id="friend-notify-freq"
+            value={friendNotify.frequency || 'all'}
+            disabled={!friendNotify.enabled}
+            onChange={(e) => saveFriendNotify({ frequency: e.target.value })}
+          >
+            <option value="all">All friends</option>
+            <option value="friends_only">Friends only</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+        <ToggleRow
+          label="Include friends from servers"
+          hint="Notify when a friend I've added from a server comes online."
+          checked={!!friendNotify.fromFriends}
+          disabled={!friendNotify.enabled}
+          onChange={(v) => saveFriendNotify({ fromFriends: v })}
+        />
       </div>
 
       <div className="settings-subhead">Sounds</div>

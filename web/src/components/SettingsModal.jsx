@@ -21,6 +21,8 @@ import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
+import BadgesSection from './BadgesSection.jsx';
+import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
@@ -40,6 +42,8 @@ const SECTIONS = [
   { id: 'security', label: 'Account Security', icon: <KeyboardIcon size={18} /> },
   { id: 'profiles', label: 'Profiles', icon: <EditIcon size={18} /> },
   { id: 'privacy', label: 'Privacy & Safety', icon: <PinIcon size={18} /> },
+  { id: 'badges', label: 'Badges', icon: <GiftIcon size={18} /> },
+  { id: 'reports', label: 'My Reports', icon: <PinIcon size={18} /> },
   { id: 'apps', label: 'Authorized Apps', icon: <LinkIcon size={18} /> },
   { id: 'devices', label: 'Devices', icon: <HeadphonesIcon size={18} /> },
   { id: 'connections', label: 'Connections', icon: <GiftIcon size={18} /> },
@@ -547,6 +551,10 @@ export default function SettingsModal({
         onRefreshUser={onRefreshUser}
       />
     );
+  } else if (section === 'badges') {
+    content = <BadgesSection toast={onLogoutLegacyToast} />;
+  } else if (section === 'reports') {
+    content = <ReportsSection />;
   } else if (section === 'notifications') {
     content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;
   } else {

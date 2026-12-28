@@ -1,0 +1,250 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { fetchDiscoveryGuild, joinDiscoveredGuild, mediaUrl, searchDiscovery } from '../api.js';
+import { ParallaxMark, Spinner } from '../icons.jsx';
+import { colorFor } from '../Avatar.jsx';
+
+const CATEGORIES = ['Gaming', 'Music', 'Tech', 'Art', 'Anime', 'Education', 'Science', 'Community', 'Other'];
+
+function GuildIcon({ guild, size = 56 }) {
+  const bg = colorFor(guild.id);
+  return (
+    <span className="discover-icon" style={{ width: size, height: size, background: guild.icon ? undefined : bg }}>
+      {guild.icon ? <img src={mediaUrl(guild.icon)} alt="" /> : (guild.name || '?').slice(0, 2).toUpperCase()}
+    </span>
+  );
+}
+
+export default function DiscoveryView({ navigate, user, toast }) {
+  const [q, setQ] = useState('');
+  const [category, setCategory] = useState('');
+  const [tag, setTag] = useState('');
+  const [state, setState] = useState({ loading: true, guilds: [], total: 0, error: '' });
+  const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(async (params) => {
+    setState((prev) => ({ ...prev, loading: true, error: '' }));
+    try {
+      const data = await searchDiscovery({ q: params.q, category: params.category, tag: params.tag, limit: 48 });
+      setState({ loading: false, guilds: data.guilds || [], total: data.total || 0, error: '' });
+    } catch (err) {
+      setState({ loading: false, guilds: [], total: 0, error: err.message || 'Could not load the directory' });
+    }
+  }, []);
+
+  useEffect(() => {
+    load({ q, category, tag });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [load, category]);
+
+  function submitSearch(e) {
+    e.preventDefault();
+    load({ q, category, tag });
+  }
+
+  async function openDetail(guild) {
+    setDetail({ ...guild, channels: [] });
+    setDetailLoading(true);
+    try {
+      const full = await fetchDiscoveryGuild(guild.id);
+      setDetail((prev) => (prev && prev.id === guild.id ? { ...prev, ...full } : prev));
+    } catch {
+      /* keep card data */
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
+  async function join(guild) {
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    if (busyId) return;
+    setBusyId(guild.id);
+    try {
+      const res = await joinDiscoveredGuild(guild.id);
+      toast?.(`Joined ${guild.name}`, 'success');
+      setDetail(null);
+      if (res && res.id) navigate(`/channels/${res.id}`);
+      else navigate('/');
+    } catch (err) {
+      toast?.(
+        err.status === 404 || err.status === 405
+          ? 'That server is browsable but not accepting public joins yet — ask a member for an invite.'
+          : err.message || 'Could not join that server'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="discover-page" data-testid="discovery-page">
+      <header className="discover-head">
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => navigate(user ? '/' : '/login')}>
+          ← Back
+        </button>
+        <div className="discover-brand">
+          <ParallaxMark size={28} />
+          <span>Discover</span>
+        </div>
+        <span className="discover-head-spacer" />
+        {user ? (
+          <span className="discover-user">{user.displayName || user.username}</span>
+        ) : (
+          <button type="button" className="btn btn-primary btn-small" onClick={() => navigate('/login')}>
+            Log In
+          </button>
+        )}
+      </header>
+
+      <section className="discover-hero">
+        <h1>Find your people.</h1>
+        <p>Public servers you can browse, preview and join.</p>
+        <form className="discover-search" onSubmit={submitSearch}>
+          <input
+            aria-label="Search public servers"
+            placeholder="Search servers by name or description"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <input
+            aria-label="Filter by tag"
+            placeholder="Tag"
+            className="discover-tag-input"
+            value={tag}
+            onChange={(e) => setTag(e.target.value)}
+          />
+          <button type="submit" className="btn btn-primary">
+            Search
+          </button>
+        </form>
+        <div className="discover-cats" role="tablist" aria-label="Categories">
+          <button
+            type="button"
+            className={`discover-cat ${category === '' ? 'active' : ''}`}
+            onClick={() => setCategory('')}
+          >
+            All
+          </button>
+          {CATEGORIES.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`discover-cat ${category.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
+              onClick={() => setCategory(c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <main className="discover-grid-wrap">
+        {state.error ? <div className="auth-error">{state.error}</div> : null}
+        {state.loading ? (
+          <div className="discover-loading">
+            <Spinner size={30} />
+          </div>
+        ) : state.guilds.length === 0 ? (
+          <div className="discover-empty">
+            <p>No public servers match that yet.</p>
+            <span>Try another search or category.</span>
+          </div>
+        ) : (
+          <>
+            <div className="discover-count">
+              {state.total} public server{state.total === 1 ? '' : 's'}
+            </div>
+            <div className="discover-grid">
+              {state.guilds.map((g) => (
+                <button
+                  type="button"
+                  key={g.id}
+                  className="discover-card"
+                  data-testid={`discover-card-${g.id}`}
+                  onClick={() => openDetail(g)}
+                >
+                  <GuildIcon guild={g} />
+                  <span className="discover-card-body">
+                    <span className="discover-card-name">{g.name}</span>
+                    <span className="discover-card-desc">{g.description || 'A public place to hang out.'}</span>
+                    <span className="discover-card-meta">
+                      {g.memberCount || 0} member{g.memberCount === 1 ? '' : 's'}
+                      {g.category ? ` · ${g.category}` : ''}
+                    </span>
+                    {g.tags && g.tags.length ? (
+                      <span className="discover-tags">
+                        {g.tags.slice(0, 4).map((t) => (
+                          <span className="discover-tag" key={t}>
+                            {t}
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </main>
+
+      {detail ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setDetail(null)}>
+          <div className="modal discover-detail" role="dialog" aria-modal="true" aria-label={detail.name}>
+            <button type="button" className="modal-close" aria-label="Close" onClick={() => setDetail(null)}>
+              ×
+            </button>
+            <div className="discover-detail-head">
+              <GuildIcon guild={detail} size={72} />
+              <div>
+                <h2 className="modal-title">{detail.name}</h2>
+                <p className="modal-subtitle">{detail.memberCount || 0} members{detail.category ? ` · ${detail.category}` : ''}</p>
+              </div>
+            </div>
+            {detail.description ? <p className="discover-detail-desc">{detail.description}</p> : null}
+            {detail.tags && detail.tags.length ? (
+              <div className="discover-tags">
+                {detail.tags.map((t) => (
+                  <span className="discover-tag" key={t}>
+                    {t}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            <div className="settings-subhead">Channels</div>
+            {detailLoading ? (
+              <Spinner size={20} />
+            ) : detail.channels && detail.channels.length ? (
+              <div className="discover-channels">
+                {detail.channels.map((c) => (
+                  <span key={c.id} className="discover-channel">
+                    {c.type === 2 || c.type === 13 ? '🔊' : '#'} {c.name}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="settings-muted">No preview channels.</p>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setDetail(null)}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busyId === detail.id}
+                onClick={() => join(detail)}
+              >
+                {busyId === detail.id ? 'Joining…' : user ? 'Join Server' : 'Log in to Join'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

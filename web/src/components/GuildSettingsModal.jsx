@@ -57,6 +57,8 @@ import {
   uploadSound,
   updateGuildTheme,
 } from '../api.js';
+import AutoModTab from './AutoModTab.jsx';
+import IntegrationsTab from './IntegrationsTab.jsx';
 import {
   AUDIT_ACTIONS,
   PERMISSION_GROUPS,
@@ -135,6 +137,9 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
   const [category, setCategory] = useState(guild.category || '');
   const [vanity, setVanity] = useState(guild.vanityCode || '');
   const [discoverable, setDiscoverable] = useState(!!guild.discoverable);
+  const [verificationLevel, setVerificationLevel] = useState(guild.verificationLevel ?? 0);
+  const [explicitContentFilter, setExplicitContentFilter] = useState(guild.explicitContentFilter ?? 0);
+  const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
   const [accent, setAccent] = useState('#5865F2');
   const [gradient, setGradient] = useState('');
   const [busy, setBusy] = useState(false);
@@ -148,6 +153,9 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
     setCategory(guild.category || '');
     setVanity(guild.vanityCode || '');
     setDiscoverable(!!guild.discoverable);
+    setVerificationLevel(guild.verificationLevel ?? 0);
+    setExplicitContentFilter(guild.explicitContentFilter ?? 0);
+    setMfaModeration(!!guild.mfaModeration);
   }, [guild.id]);
 
   useEffect(() => {
@@ -178,6 +186,9 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
         category: category.trim() || null,
         discoverable,
+        verificationLevel: Number(verificationLevel) || 0,
+        explicitContentFilter: Number(explicitContentFilter) || 0,
+        mfaModeration: !!mfaModeration,
       };
       const v = vanity.trim().toLowerCase();
       if (v !== (guild.vanityCode || '')) payload.vanityCode = v || null;
@@ -322,6 +333,47 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
         </div>
       </div>
 
+      <div className="settings-subhead">Safety Setup</div>
+      <div className="gs-grid-2">
+        <div className="field">
+          <label htmlFor="gs-verification">VERIFICATION LEVEL</label>
+          <select
+            id="gs-verification"
+            value={verificationLevel}
+            disabled={!canManage}
+            onChange={(e) => setVerificationLevel(Number(e.target.value))}
+          >
+            <option value={0}>None — no restrictions</option>
+            <option value={1}>Low — verified email</option>
+            <option value={2}>Medium — registered for 5+ minutes</option>
+            <option value={3}>High — member for 10+ minutes</option>
+            <option value={4}>Highest — verified phone</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="gs-explicit">EXPLICIT CONTENT FILTER</label>
+          <select
+            id="gs-explicit"
+            value={explicitContentFilter}
+            disabled={!canManage}
+            onChange={(e) => setExplicitContentFilter(Number(e.target.value))}
+          >
+            <option value={0}>Don't scan any media content</option>
+            <option value={1}>Scan media content from members without a role</option>
+            <option value={2}>Scan all media content</option>
+          </select>
+        </div>
+      </div>
+      <div className="gs-toggle-line">
+        <div>
+          <div className="gs-row-title">Require 2FA for moderation</div>
+          <div className="settings-row-hint">
+            Warn moderators who act without two-factor authentication. Advisory in Parallax.
+          </div>
+        </div>
+        <Toggle label="MFA moderation" checked={mfaModeration} disabled={!canManage} onChange={setMfaModeration} />
+      </div>
+
       <div className="gs-grid-2">
         <div className="gs-card">
           <div className="gs-card-head">
@@ -418,6 +470,8 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [permQuery, setPermQuery] = useState('');
+  const [dragRoleId, setDragRoleId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -508,6 +562,50 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
     }
   }
 
+  async function duplicateRole(role) {
+    if (!canManage) return;
+    try {
+      const copy = await createRole(guild.id, {
+        name: `${role.name} copy`.slice(0, 100),
+        color: role.color || 0,
+        hoist: !!role.hoist,
+        mentionable: !!role.mentionable,
+        permissions: String(role.permissions || '0'),
+        position: role.position,
+      });
+      await load();
+      setSelectedId(copy.id);
+      toast('Role duplicated', 'success');
+      reloadGuild?.();
+    } catch (err) {
+      toast(err.message || 'Could not duplicate role');
+    }
+  }
+
+  async function reorderRole(dragId, targetId) {
+    if (!canManage || !dragId || dragId === targetId) return;
+    const base = ordered.filter((r) => r.id !== guild.id);
+    const from = base.findIndex((r) => r.id === dragId);
+    const to = base.findIndex((r) => r.id === targetId);
+    if (from < 0 || to < 0) return;
+    const next = base.slice();
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    try {
+      await Promise.all(
+        next.map((r, i) => {
+          const pos = next.length - i;
+          return r.position === pos ? null : patchRole(guild.id, r.id, { position: pos });
+        })
+      );
+      await load();
+      reloadGuild?.();
+    } catch (err) {
+      toast(err.message || 'Could not reorder roles');
+      await load();
+    }
+  }
+
   async function moveRole(role, dir) {
     if (!canManage) return;
     const list = ordered.filter((r) => r.id !== guild.id);
@@ -552,7 +650,30 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
           const isEveryone = r.id === guild.id;
           const idx = ordered.filter((x) => x.id !== guild.id).findIndex((x) => x.id === r.id);
           return (
-            <div key={r.id} className={`gs-role-row ${r.id === selectedId ? 'active' : ''}`}>
+            <div
+              key={r.id}
+              className={`gs-role-row ${r.id === selectedId ? 'active' : ''} ${dragRoleId === r.id ? 'dragging' : ''}`}
+              draggable={!isEveryone && canManage}
+              onDragStart={(e) => {
+                if (isEveryone || !canManage) return;
+                setDragRoleId(r.id);
+                try {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', r.id);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              onDragEnd={() => setDragRoleId(null)}
+              onDragOver={(e) => {
+                if (dragRoleId && dragRoleId !== r.id && !isEveryone) e.preventDefault();
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragRoleId && !isEveryone) reorderRole(dragRoleId, r.id);
+                setDragRoleId(null);
+              }}
+            >
               <button type="button" className="gs-role-main" onClick={() => setSelectedId(r.id)}>
                 <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
                 <span className="gs-role-name">{r.name}</span>
@@ -625,28 +746,48 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
             </div>
 
             <div className="settings-subhead">Permissions</div>
+            <input
+              className="gs-perm-search"
+              aria-label="Search permissions"
+              placeholder="Search permissions…"
+              value={permQuery}
+              onChange={(e) => setPermQuery(e.target.value)}
+            />
             <div className="gs-perms">
-              {PERMISSION_GROUPS.map((group) => (
-                <div key={group.name} className="gs-perm-group">
-                  <div className="gs-perm-group-title">{group.name}</div>
-                  {group.perms.map(([bit, label]) => (
-                    <div className="gs-perm-row" key={bit}>
-                      <span>{label}</span>
-                      <Toggle
-                        label={label}
-                        checked={hasPerm(draft.permissions, bit)}
-                        disabled={!canManage}
-                        onChange={(v) => setDraft({ ...draft, permissions: setPerm(draft.permissions, bit, v) })}
-                      />
-                    </div>
-                  ))}
-                </div>
-              ))}
+              {PERMISSION_GROUPS.map((group) => {
+                const q = permQuery.trim().toLowerCase();
+                const perms = group.perms.filter(([, label]) => !q || label.toLowerCase().includes(q));
+                if (!perms.length) return null;
+                return (
+                  <div key={group.name} className="gs-perm-group">
+                    <div className="gs-perm-group-title">{group.name}</div>
+                    {perms.map(([bit, label]) => (
+                      <div className="gs-perm-row" key={bit}>
+                        <span>{label}</span>
+                        <Toggle
+                          label={label}
+                          checked={hasPerm(draft.permissions, bit)}
+                          disabled={!canManage}
+                          onChange={(v) => setDraft({ ...draft, permissions: setPerm(draft.permissions, bit, v) })}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="gs-save-row gs-save-split">
               <button type="button" className="btn btn-danger btn-small" disabled={!canManage || selected.id === guild.id} onClick={removeRole}>
                 Delete Role
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                disabled={!canManage || selected.id === guild.id}
+                onClick={() => duplicateRole(selected)}
+              >
+                Duplicate Role
               </button>
               <button type="button" className="btn btn-primary" disabled={!canManage || busy} onClick={saveRole}>
                 {busy ? 'Saving…' : 'Save Changes'}
@@ -1099,17 +1240,41 @@ function AuditTab({ guild, toast }) {
   const [action, setAction] = useState('');
   const [userId, setUserId] = useState('');
   const [range, setRange] = useState('');
-  const [state, reload] = useAsync(
-    () =>
-      fetchAuditLogs(guild.id, {
-        limit: 50,
-        actionType: action || undefined,
-        userId: userId.trim() || undefined,
-        from: range === '24h' ? Date.now() - 86400000 : range === '7d' ? Date.now() - 7 * 86400000 : undefined,
-      }),
+  const [list, setList] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState('');
+  const [hasMore, setHasMore] = useState(false);
+
+  const load = useCallback(
+    async (before) => {
+      if (before) setLoadingMore(true);
+      else setLoading(true);
+      setError('');
+      try {
+        const page = await fetchAuditLogs(guild.id, {
+          limit: 50,
+          before: before || undefined,
+          actionType: action || undefined,
+          userId: userId.trim() || undefined,
+          from: range === '24h' ? Date.now() - 86400000 : range === '7d' ? Date.now() - 7 * 86400000 : undefined,
+        });
+        const rows = Array.isArray(page) ? page : [];
+        setList((prev) => (before ? [...prev, ...rows] : rows));
+        setHasMore(rows.length === 50);
+      } catch (err) {
+        setError(err.message || 'Could not load the audit log');
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
     [guild.id, action, range, userId]
   );
-  const list = Array.isArray(state.data) ? state.data : [];
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   return (
     <div className="gs-pane">
@@ -1126,46 +1291,60 @@ function AuditTab({ guild, toast }) {
           <option value="24h">Last 24 hours</option>
           <option value="7d">Last 7 days</option>
         </select>
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => reload()}>
+        <button type="button" className="btn btn-ghost btn-small" onClick={() => load()}>
           Refresh
         </button>
       </div>
       <div className="settings-subhead">Audit Log</div>
-      {state.loading ? (
+      {loading ? (
         <Spinner size={22} />
-      ) : state.error ? (
-        <div className="auth-error">{state.error}</div>
+      ) : error ? (
+        <div className="auth-error">{error}</div>
       ) : list.length === 0 ? (
         <div className="gs-empty">No audit entries match those filters.</div>
       ) : (
-        <div className="gs-audit-list">
-          {list.map((e) => {
-            const changes = e.changes || {};
-            const keys = Object.keys(changes);
-            return (
-              <div className="gs-audit-row" key={e.id}>
-                <div className="gs-audit-head">
-                  <strong>{auditActionLabel(e.actionType)}</strong>
-                  <span className="settings-muted">by {e.actorId || 'system'}</span>
-                  <span className="settings-muted">{fmtDate(e.createdAt)}</span>
-                </div>
-                <div className="gs-audit-meta">
-                  {e.targetType ? `${e.targetType} ${e.targetId || ''}` : e.targetId || ''}
-                  {e.reason ? ` · reason: ${e.reason}` : ''}
-                </div>
-                {keys.length ? (
-                  <div className="gs-audit-changes">
-                    {keys.slice(0, 4).map((k) => (
-                      <code key={k}>
-                        {k}: {JSON.stringify(changes[k])}
-                      </code>
-                    ))}
+        <>
+          <div className="gs-audit-list">
+            {list.map((e) => {
+              const changes = e.changes || {};
+              const keys = Object.keys(changes);
+              return (
+                <div className="gs-audit-row" key={e.id}>
+                  <div className="gs-audit-head">
+                    <strong>{auditActionLabel(e.actionType)}</strong>
+                    <span className="settings-muted">by {e.actorId || 'system'}</span>
+                    <span className="settings-muted">{fmtDate(e.createdAt)}</span>
                   </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
+                  <div className="gs-audit-meta">
+                    {e.targetType ? `${e.targetType} ${e.targetId || ''}` : e.targetId || ''}
+                    {e.reason ? ` · reason: ${e.reason}` : ''}
+                  </div>
+                  {keys.length ? (
+                    <div className="gs-audit-changes">
+                      {keys.slice(0, 4).map((k) => (
+                        <code key={k}>
+                          {k}: {JSON.stringify(changes[k])}
+                        </code>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+          {hasMore ? (
+            <div className="gs-load-more">
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                disabled={loadingMore}
+                onClick={() => load(list[list.length - 1]?.id)}
+              >
+                {loadingMore ? 'Loading…' : 'Load more'}
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   );
@@ -1582,6 +1761,8 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'bans', label: 'Bans', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
     { id: 'invites', label: 'Invites', icon: <LinkIcon size={18} />, show: hasPerm(myPerms, 0) || hasPerm(myPerms, 5) },
     { id: 'audit', label: 'Audit Log', icon: <EditIcon size={18} />, show: hasPerm(myPerms, 7) },
+    { id: 'automod', label: 'AutoMod', icon: <CheckIcon size={18} />, show: canManage },
+    { id: 'integrations', label: 'Integrations', icon: <LinkIcon size={18} />, show: true },
     { id: 'expressions', label: 'Expressions', icon: <SmileIcon size={18} />, show: true },
     { id: 'onboarding', label: 'Onboarding', icon: <CheckIcon size={18} />, show: canManage },
     { id: 'templates', label: 'Templates', icon: <CopyIcon size={18} />, show: canManage },
@@ -1608,6 +1789,10 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
       content = <InvitesTab guild={g} toast={toast} />;
     } else if (section === 'audit') {
       content = <AuditTab guild={g} toast={toast} />;
+    } else if (section === 'automod') {
+      content = <AutoModTab guild={g} toast={toast} reloadGuild={reload} />;
+    } else if (section === 'integrations') {
+      content = <IntegrationsTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'expressions') {
       content = <ExpressionsTab guild={g} myPerms={myPerms} toast={toast} />;
     } else if (section === 'onboarding') {

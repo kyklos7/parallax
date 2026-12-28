@@ -84,6 +84,11 @@ import PollModal from './components/PollModal.jsx';
 import PollCard from './components/PollCard.jsx';
 import SoundboardModal from './components/SoundboardModal.jsx';
 import ForumView from './components/ForumView.jsx';
+import BrowseChannelsModal from './components/BrowseChannelsModal.jsx';
+import RulesGate from './components/RulesGate.jsx';
+import ReportModal from './components/ReportModal.jsx';
+import AttachmentMetaModal from './components/AttachmentMetaModal.jsx';
+import ChannelInfoModal from './components/ChannelInfoModal.jsx';
 import SavedPanel, { ReminderModal, ScheduleModal } from './components/SavedPanel.jsx';
 import AnnouncementPanel from './components/AnnouncementPanel.jsx';
 import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
@@ -139,6 +144,11 @@ import {
   fetchPins,
   fetchReadStates,
   fetchMutual,
+  fetchGuildThreads,
+  fetchRules,
+  fetchOnboarding,
+  patchAttachmentMeta,
+  invokeInteraction,
   getToken,
   joinInvite,
   leaveGuild,
@@ -344,8 +354,12 @@ function ChannelSidebar({
   unreadLocal,
   pinnedChannels = [],
   onOpenSaved,
+  onBrowseChannels,
+  onOpenThread,
+  onThreadContextMenu,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [threads, setThreads] = useState([]);
   const [drag, setDrag] = useState(null);
   const dragRef = useRef(null);
   const [collapsed, setCollapsed] = useState(() => {
@@ -363,6 +377,21 @@ function ChannelSidebar({
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [menuOpen]);
+
+  useEffect(() => {
+    let alive = true;
+    const loadThreads = () => {
+      fetchGuildThreads(guild.id, { filter: 'active' })
+        .then((list) => alive && setThreads(Array.isArray(list) ? list : []))
+        .catch(() => {});
+    };
+    loadThreads();
+    const timer = setInterval(loadThreads, 20000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [guild.id, channels.length]);
 
   const byPos = (a, b) => (a.position || 0) - (b.position || 0) || String(a.id).localeCompare(String(b.id));
   const allChannels = channels.filter((c) => c.type !== 11 && c.type !== 12);
@@ -600,6 +629,17 @@ function ChannelSidebar({
           >
             Add a Server
           </button>
+          {onBrowseChannels ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onBrowseChannels();
+              }}
+            >
+              Browse Channels
+            </button>
+          ) : null}
           {onOpenSaved ? (
             <button
               className="guild-menu-item"
@@ -696,6 +736,28 @@ function ChannelSidebar({
             </div>
             {uncategorized.filter((c) => c.type === 2 || c.type === 13).map((c) => renderChannel(c))}
           </>
+        ) : null}
+        {threads.length ? (
+          <div className="sidebar-threads">
+            <div className="category">
+              <span className="category-name">
+                <ChevronIcon size={12} /> Threads
+              </span>
+            </div>
+            {threads.slice(0, 14).map((t) => (
+              <SidebarChannelButton
+                key={t.id}
+                channel={t}
+                className="channel-row sidebar-thread-row"
+                onSelect={() => onOpenThread && onOpenThread(t)}
+                onContextMenu={onThreadContextMenu}
+              >
+                <HashIcon size={18} className="channel-icon" />
+                <span className="channel-name">{t.name}</span>
+                {t.threadMetadata && t.threadMetadata.pinned ? <PinIcon size={12} /> : null}
+              </SidebarChannelButton>
+            ))}
+          </div>
         ) : null}
         <div className="channels-spacer" />
       </div>
@@ -804,6 +866,7 @@ function FileAttachmentCard({ url, name, size, contentType }) {
 }
 
 function MessageAttachments({ message, onOpenImage }) {
+  const [revealed, setRevealed] = useState({});
   const attachments = (message.attachments || []).map((a) =>
     typeof a === 'string' ? { url: a, filename: String(a).split('/').pop(), contentType: '' } : a
   );
@@ -818,9 +881,24 @@ function MessageAttachments({ message, onOpenImage }) {
             const ct = a.contentType || a.content_type || '';
             const name = a.filename || 'attachment';
             if (ct.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(url)) {
+              const spoiler = !!a.spoiler && !revealed[i];
               return (
-                <button type="button" key={i} className="msg-image-btn" onClick={() => onOpenImage(url, name)}>
-                  <img src={url} alt={name} loading="lazy" draggable="false" />
+                <button
+                  type="button"
+                  key={i}
+                  className={`msg-image-btn ${spoiler ? 'spoiler' : ''}`}
+                  data-testid="attachment-image"
+                  title={a.altText || (spoiler ? 'Spoiler image — click to reveal' : name)}
+                  onClick={() => {
+                    if (spoiler) {
+                      setRevealed((prev) => ({ ...prev, [i]: true }));
+                      return;
+                    }
+                    onOpenImage(url, a.altText || name);
+                  }}
+                >
+                  <img src={url} alt={a.altText || (spoiler ? 'Spoiler image' : name)} loading="lazy" draggable="false" />
+                  {spoiler ? <span className="attachment-spoiler-cover">SPOILER</span> : null}
                 </button>
               );
             }
@@ -866,6 +944,45 @@ function MessageAttachments({ message, onOpenImage }) {
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function MessageEmbeds({ embeds }) {
+  if (!Array.isArray(embeds) || !embeds.length) return null;
+  return (
+    <div className="msg-bot-embeds">
+      {embeds.slice(0, 10).map((e, i) => {
+        if (!e || typeof e !== 'object') return null;
+        const color = typeof e.color === 'number' ? `#${(e.color & 0xffffff).toString(16).padStart(6, '0')}` : null;
+        return (
+          <div className="bot-embed" key={i} style={color ? { borderLeftColor: color } : undefined}>
+            {e.author?.name ? <div className="bot-embed-author">{e.author.name}</div> : null}
+            {e.title ? (
+              e.url ? (
+                <a className="bot-embed-title" href={e.url} target="_blank" rel="noreferrer noopener">
+                  {e.title}
+                </a>
+              ) : (
+                <div className="bot-embed-title">{e.title}</div>
+              )
+            ) : null}
+            {e.description ? <div className="bot-embed-desc">{e.description}</div> : null}
+            {Array.isArray(e.fields) && e.fields.length ? (
+              <div className="bot-embed-fields">
+                {e.fields.map((f, j) => (
+                  <div className="bot-embed-field" key={j}>
+                    <strong>{f.name}</strong>
+                    <span>{f.value}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {e.image?.url ? <img className="bot-embed-image" src={e.image.url} alt="" loading="lazy" /> : null}
+            {e.footer?.text ? <div className="bot-embed-footer">{e.footer.text}</div> : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1202,6 +1319,7 @@ function MessageRow({
                 ) : null}
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
+              <MessageEmbeds embeds={message.embeds} />
               <LinkPreviewCards content={message.content} ctx={ctx} />
               {message.tts ? (
                 <button
@@ -1358,6 +1476,10 @@ function Chat({
   onCrosspost,
   canCrosspost,
   canBypassSlowmode,
+  postingDisabled = false,
+  onAcceptRules,
+  onReportMessage,
+  onEditAttachmentMeta,
 }) {
   const [draft, setDraft] = useState('');
   const [commands, setCommands] = useState({ builtins: [], application: [] });
@@ -1882,6 +2004,10 @@ function Chat({
   }
 
   function onKeyDown(e) {
+    if (postingDisabled) {
+      if (e.key === 'Enter') e.preventDefault();
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     if (cmdList.length) {
       if (e.key === 'ArrowDown') {
@@ -2002,6 +2128,10 @@ function Chat({
       ...(channel.type === 5 && canCrosspost && m.type !== 1 && !m.forwardedFrom
         ? [{ label: 'Publish', icon: <GiftIcon size={16} />, onClick: () => onCrosspost && onCrosspost(m) }]
         : []),
+      ...(m.author && m.author.id === user.id && (m.attachments || []).length && onEditAttachmentMeta
+        ? [{ label: 'Edit Attachment Details…', icon: <EditIcon size={16} />, onClick: () => onEditAttachmentMeta(m) }]
+        : []),
+      ...(onReportMessage ? [{ label: 'Report Message', icon: <CloseIcon size={16} />, danger: true, onClick: () => onReportMessage(m) }] : []),
       { divider: true },
       { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
       {
@@ -2293,6 +2423,16 @@ function Chat({
 
       <div className={`composer-wrap ${dragOver ? 'is-dragging' : ''}`} {...dropProps}>
         <TypingIndicator users={typingUsers} />
+        {postingDisabled ? (
+          <div className="slowmode-note rules-post-note" data-testid="rules-post-note" role="status">
+            Accept the server rules to send messages.{' '}
+            {onAcceptRules ? (
+              <button type="button" className="link-btn" onClick={onAcceptRules}>
+                Read rules
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         {slowLeft > 0 && !canBypassSlowmode ? (
           <div className="slowmode-note" data-testid="slowmode-note" role="status">
             Slowmode: wait {slowLeft}s
@@ -2558,8 +2698,9 @@ function Chat({
                 addFiles(files);
               }
             }}
-            placeholder={composerPlaceholder}
+            placeholder={postingDisabled ? 'Accept the server rules to chat' : composerPlaceholder}
             aria-label={composerPlaceholder}
+            disabled={postingDisabled}
             maxLength={2000}
           />
           <div className="composer-right">
@@ -2635,9 +2776,43 @@ function Chat({
 // member list
 // ---------------------------------------------------------------------------
 
+function roleColorHex(color) {
+  const n = Number(color);
+  if (!n) return null;
+  try {
+    return `#${n.toString(16).padStart(6, '0')}`;
+  } catch {
+    return null;
+  }
+}
+
+function memberRoleColor(member, guild) {
+  const roles = (guild.roles || []).filter((r) => r && r.id !== guild.id && (member.roles || []).includes(r.id));
+  const top = roles.sort((a, b) => (b.position || 0) - (a.position || 0)).find((r) => r.color);
+  return top ? roleColorHex(top.color) : null;
+}
+
+function memberActivityText(member) {
+  const act = member.user && member.user.activity;
+  if (act && act.name) {
+    const verb = { playing: 'Playing', watching: 'Watching', listening: 'Listening to', competing: 'Competing in', streaming: 'Streaming' }[
+      String(act.type || 'playing').toLowerCase()
+    ] || 'Playing';
+    return `${verb} ${act.name}`;
+  }
+  const cs = member.user && member.user.customStatus;
+  if (cs && (cs.text || cs.emoji)) {
+    if (cs.expiresAt && cs.expiresAt < Date.now()) return '';
+    return `${cs.emoji ? `${cs.emoji} ` : ''}${cs.text || ''}`.trim();
+  }
+  return '';
+}
+
 function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
+  const color = memberRoleColor(member, guild);
+  const line = memberActivityText(member);
   const lp = useLongPress(
     ({ clientX, clientY }) =>
       onMemberContextMenu &&
@@ -2656,14 +2831,30 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu }) {
       {...lp}
     >
       <Avatar user={{ ...member.user, displayName: name }} size={32} status={member.status} />
-      <span className="member-name">{name}</span>
-      {owner ? <CrownIcon size={13} className="member-crown" /> : null}
+      <span className="member-row-text">
+        <span className="member-name" style={color ? { color } : undefined}>
+          {name}
+        </span>
+        {line ? <span className="member-subline">{line}</span> : null}
+        {owner ? <CrownIcon size={13} className="member-crown" /> : null}
+      </span>
     </div>
   );
 }
 
 function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
-  const members = guild.members || [];
+  const [query, setQuery] = useState('');
+  const members = useMemo(() => {
+    const list = (guild.members || []).filter((m) => m && m.user);
+    const q = query.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter((m) => {
+      const name = (m.nickname || m.user.displayName || m.user.username || '').toLowerCase();
+      const sub = memberActivityText(m).toLowerCase();
+      return name.includes(q) || (m.user.username || '').toLowerCase().includes(q) || sub.includes(q);
+    });
+  }, [guild.members, query]);
+
   const online = members.filter((m) => m.status !== 'offline');
   const offline = members.filter((m) => m.status === 'offline');
 
@@ -2677,21 +2868,51 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
     />
   );
 
+  const hoisted = (guild.roles || [])
+    .filter((r) => r && r.id !== guild.id && r.hoist)
+    .sort((a, b) => (b.position || 0) - (a.position || 0));
+
+  const groups = [];
+  const assigned = new Set();
+  for (const role of hoisted) {
+    const membersForRole = online.filter((m) => {
+      if (assigned.has(m.user.id)) return false;
+      if (!(m.roles || []).includes(role.id)) return false;
+      // Highest hoisted role wins.
+      return true;
+    });
+    if (!membersForRole.length) continue;
+    membersForRole.forEach((m) => assigned.add(m.user.id));
+    groups.push({ key: role.id, label: role.name, color: roleColorHex(role.color), members: membersForRole });
+  }
+  const restOnline = online.filter((m) => !assigned.has(m.user.id));
+  if (restOnline.length) groups.push({ key: 'online', label: `Online — ${restOnline.length}`, members: restOnline });
+  if (offline.length) groups.push({ key: 'offline', label: `Offline — ${offline.length}`, members: offline, dim: true });
+
   return (
     <aside className="members" aria-label="Member list">
+      <div className="members-search">
+        <input
+          aria-label="Search members"
+          placeholder="Search members"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
       <div className="members-scroll">
-        {online.length ? (
-          <>
-            <div className="member-group">Online — {online.length}</div>
-            {online.map(row)}
-          </>
-        ) : null}
-        {offline.length ? (
-          <>
-            <div className="member-group">Offline — {offline.length}</div>
-            {offline.map(row)}
-          </>
-        ) : null}
+        {groups.length === 0 ? (
+          <div className="members-empty">No members match that search.</div>
+        ) : (
+          groups.map((g) => (
+            <div key={g.key} className="member-section">
+              <div className="member-group" style={g.color ? { color: g.color } : undefined}>
+                {g.color ? <span className="member-group-dot" style={{ background: g.color }} /> : null}
+                {g.label}
+              </div>
+              {g.members.map(row)}
+            </div>
+          ))
+        )}
       </div>
     </aside>
   );
@@ -2723,7 +2944,60 @@ function AddServerModal({ onClose, goto }) {
             <small>Enter an invite code to join an existing server.</small>
           </span>
         </button>
+        <button className="server-option" onClick={() => goto('explore')}>
+          <span className="server-option-icon explore">
+            <ParallaxMark size={28} />
+          </span>
+          <span className="server-option-body">
+            <strong>Explore public servers</strong>
+            <small>Browse the Discovery directory and find a community.</small>
+          </span>
+        </button>
+        <button className="server-option" onClick={() => goto('template')}>
+          <span className="server-option-icon template">
+            <CopyIcon size={28} />
+          </span>
+          <span className="server-option-body">
+            <strong>Use a template</strong>
+            <small>Start from a shared server layout with a template code.</small>
+          </span>
+        </button>
       </div>
+    </Modal>
+  );
+}
+
+function TemplateCodeModal({ onClose, navigate }) {
+  const [code, setCode] = useState('');
+  return (
+    <Modal title="Use a template" subtitle="Enter a template code to preview its roles and channels." onClose={onClose}>
+      <form
+        className="template-code-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const c = code.trim().replace(/^.*\/template\//, '').replace(/\/+$/, '');
+          if (c) navigate(`/template/${encodeURIComponent(c)}`);
+        }}
+      >
+        <div className="field">
+          <label htmlFor="template-code">TEMPLATE CODE</label>
+          <input
+            id="template-code"
+            value={code}
+            autoFocus
+            placeholder="e.g. a1b2c3"
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={!code.trim()}>
+            Preview Template
+          </button>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -3088,6 +3362,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
+  const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
+  const [rulesGate, setRulesGate] = useState(null);
+  const [reportTarget, setReportTarget] = useState(null);
+  const [attachmentMeta, setAttachmentMeta] = useState(null);
+  const [channelInfo, setChannelInfo] = useState(null);
+  const [avatarLightbox, setAvatarLightbox] = useState(null);
   const [lastEvent, setLastEvent] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [threadPanel, setThreadPanel] = useState(null);
@@ -3148,11 +3428,54 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const channelRef = useRef(channelId);
   const guildLoadRef = useRef(null);
   const guildFailedRef = useRef(new Set());
+  const friendsPresenceRef = useRef({});
+  const rulesAcceptedRef = useRef({});
 
   guildsRef.current = guilds;
   guildDetailRef.current = guildDetail;
   guildRef.current = guildId;
   channelRef.current = conversationId;
+
+  // Welcome / rules screening: show on a member's first visit when the server
+  // has configured rules or a welcome screen.
+  useEffect(() => {
+    if (!guildId) {
+      setRulesGate(null);
+      return undefined;
+    }
+    if (rulesAcceptedRef.current[guildId]) {
+      setRulesGate(null);
+      return undefined;
+    }
+    let alive = true;
+    (async () => {
+      try {
+        const [rules, onb] = await Promise.all([
+          fetchRules(guildId).catch(() => null),
+          fetchOnboarding(guildId).catch(() => null),
+        ]);
+        if (!alive) return;
+        const rulesOn = !!(rules && rules.enabled && !rules.accepted);
+        let seenWelcome = false;
+        try {
+          seenWelcome = !!localStorage.getItem(`parallax_welcome_seen:${guildId}:${user.id}`);
+        } catch {
+          seenWelcome = false;
+        }
+        const welcomeOn = !!(onb && onb.welcome && onb.welcome.enabled && !seenWelcome);
+        if (rulesOn || welcomeOn) {
+          setRulesGate({ guildId, rules: rules || { enabled: false, items: [] }, welcome: onb?.welcome || null });
+        } else {
+          setRulesGate(null);
+        }
+      } catch {
+        if (alive) setRulesGate(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [guildId, user.id]);
 
   const railPrefsRef = useRef(railPrefs);
   railPrefsRef.current = railPrefs;
@@ -3959,6 +4282,29 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'PRESENCE_UPDATE': {
         if (!data) break;
+        {
+          const prefs = { enabled: true, frequency: 'all', fromFriends: true, ...(user.friendOnlineNotify || {}) };
+          const prevStatus = friendsPresenceRef.current[data.userId];
+          friendsPresenceRef.current[data.userId] = data.status;
+          const online = (st) => st === 'online' || st === 'idle' || st === 'dnd';
+          if (prefs.enabled && prefs.frequency !== 'off' && !online(prevStatus) && online(data.status)) {
+            const friend = (friendsData.friends || []).find((f) => f.user && f.user.id === data.userId);
+            if (friend) {
+              const fname = (friend.user.displayName || friend.user.username || 'A friend').trim();
+              try {
+                playSound('message');
+              } catch {
+                /* ignore */
+              }
+              showToast(`${fname} is now online`);
+              showDesktopNotification({
+                title: 'Friend online',
+                body: `${fname} is now online.`,
+                tag: `friend-online-${data.userId}`,
+              }).catch(() => {});
+            }
+          }
+        }
         setFriendsData((prev) => ({
           ...prev,
           friends: (prev.friends || []).map((f) =>
@@ -4385,6 +4731,41 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     e.preventDefault();
     e.stopPropagation();
     const items = [];
+    if (c.type === 4 && canManageChannels) {
+      items.push(
+        {
+          label: 'Rename Category',
+          icon: <EditIcon size={16} />,
+          onClick: async () => {
+            const next = window.prompt('Category name', c.name);
+            if (!next || !next.trim() || next.trim() === c.name) return;
+            try {
+              const updated = await updateChannel(c.id, { name: next.trim().slice(0, 100) });
+              applyChannelUpdate(updated);
+              showToast('Category renamed', 'success');
+            } catch (err) {
+              showToast(err.message || 'Could not rename that category');
+            }
+          },
+        },
+        {
+          label: 'Delete Category',
+          icon: <TrashIcon size={16} />,
+          danger: true,
+          onClick: async () => {
+            if (!window.confirm(`Delete the category "${c.name}"? Its channels stay, just uncategorized.`)) return;
+            try {
+              await removeChannel(c.id);
+              await reloadGuildDetail().catch(() => {});
+              showToast('Category deleted', 'success');
+            } catch (err) {
+              showToast(err.message || 'Could not delete that category');
+            }
+          },
+        },
+        { divider: true }
+      );
+    }
     if (c.type !== 4 && canManageChannels) {
       items.push({
         label: 'Edit Channel',
@@ -4393,6 +4774,31 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           setChannelSettings({ channel: c, guildId });
           setGuildSettingsOpen(false);
         },
+      });
+      items.push({
+        label: 'Clone Channel',
+        icon: <CopyIcon size={16} />,
+        onClick: async () => {
+          try {
+            const clone = await createGuildChannel(guildId, {
+              name: `${c.name}-copy`.slice(0, 100),
+              type: c.type,
+              parentId: c.parentId || null,
+              topic: c.topic || undefined,
+            });
+            const full = await reloadGuildDetail().catch(() => null);
+            if (full) setGuildDetail(full);
+            showToast(`Cloned #${c.name}`, 'success');
+            if (clone && clone.id) navigate(`/channels/${guildId}/${clone.id}`);
+          } catch (err) {
+            showToast(err.message || 'Could not clone that channel');
+          }
+        },
+      });
+      items.push({
+        label: 'Channel Info',
+        icon: <SearchIcon size={16} />,
+        onClick: () => setChannelInfo(c),
       });
       items.push({ divider: true });
     }
@@ -4521,6 +4927,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           icon: <CheckIcon size={16} />,
           onClick: () => markGuildRead(g),
         },
+        {
+          label: 'Report Server',
+          icon: <CloseIcon size={16} />,
+          danger: true,
+          onClick: () =>
+            setReportTarget({
+              targetType: 'guild',
+              targetId: g.id,
+              targetLabel: g.name,
+              guildId: g.id,
+            }),
+        },
         ...(folderOfGuild(railPrefsRef.current, g.id)
           ? [
               {
@@ -4593,6 +5011,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ...(member.user.id !== user.id
           ? [
               { divider: true },
+              {
+                label: 'Report User',
+                icon: <CloseIcon size={16} />,
+                danger: true,
+                onClick: () =>
+                  setReportTarget({
+                    targetType: 'user',
+                    targetId: member.user.id,
+                    targetLabel: member.user.username,
+                    guildId: guildId || null,
+                  }),
+              },
               {
                 label: 'Block User',
                 icon: <CloseIcon size={16} />,
@@ -5372,6 +5802,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         showToast('GIF search is not configured on this server');
         return true;
       }
+      try {
+        const cmdData = await fetchCommands();
+        const appCmd = (cmdData?.application || []).find(
+          (c) => c.name === name && (!c.guildId || c.guildId === guildId) && (!c.guildId ? true : true)
+        );
+        if (appCmd) {
+          await invokeInteraction({
+            applicationId: appCmd.applicationId,
+            commandName: appCmd.name,
+            channelId: channel.id,
+            ...(guildId ? { guildId } : {}),
+            ...(args && args.trim() ? { options: [{ name: 'input', value: args.trim() }] } : {}),
+          });
+          showToast(`/${appCmd.name} sent to the app`, 'success');
+          return true;
+        }
+      } catch (err) {
+        showToast(err.message || 'Could not run that app command');
+        return true;
+      }
       return false;
     } catch (err) {
       showToast(err.message || 'Command failed');
@@ -5380,6 +5830,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }
 
   function gotoModal(target) {
+    if (target === 'explore') {
+      setModal(null);
+      navigate('/discover');
+      return;
+    }
     setModal(target);
   }
 
@@ -5588,6 +6043,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     applyRailPrefs(createFolder(railPrefsRef.current, { name: (name || 'Folder').trim().slice(0, 40) || 'Folder', guildIds: [g.id] }));
   }
 
+  const postingBlocked = !!(rulesGate && rulesGate.rules && rulesGate.rules.enabled && rulesGate.guildId === guildId);
   const showFriends = view === 'friends';
   const showDmSidebar = showFriends || !!dmId;
   const dmOther = activeDm ? dmOthers(activeDm, user)[0] : null;
@@ -5790,6 +6246,35 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 unreadLocal={unreadLocal}
                 pinnedChannels={pinnedChannels}
                 onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
+                onBrowseChannels={() => setBrowseChannelsOpen(true)}
+                onOpenThread={(t) => {
+                  const parent = (channels || []).find((c) => c.id === t.parentId) || activeChannel;
+                  if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
+                }}
+                onThreadContextMenu={(t, e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setContextMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    header: t.name,
+                    items: [
+                      {
+                        label: 'Open Thread',
+                        icon: <HashIcon size={14} />,
+                        onClick: () => {
+                          const parent = (channels || []).find((c) => c.id === t.parentId) || activeChannel;
+                          if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
+                        },
+                      },
+                      {
+                        label: 'Notification Settings',
+                        icon: <BellIcon size={16} />,
+                        onClick: () => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } }),
+                      },
+                    ],
+                  });
+                }}
               />
             ) : null}
           </div>
@@ -5890,6 +6375,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onPollCreated={handlePollCreated}
               onToast={showToast}
               onRunCommand={runSlashCommand}
+              postingDisabled={postingBlocked}
+              onAcceptRules={() => guildId && setRulesGate((prev) => prev || { guildId, rules: { enabled: true, items: [] }, welcome: null })}
+              onReportMessage={(m) =>
+                setReportTarget({
+                  targetType: 'message',
+                  targetId: m.id,
+                  targetLabel: `message by ${m.author?.displayName || m.author?.username || 'someone'}`,
+                  guildId: null,
+                })
+              }
+              onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
             />
           </main>
         ) : dmId ? (
@@ -6080,6 +6576,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onPollCreated={handlePollCreated}
                   onToast={showToast}
                   onRunCommand={runSlashCommand}
+                  postingDisabled={postingBlocked}
+                  onAcceptRules={() => guildId && setRulesGate((prev) => prev || { guildId, rules: { enabled: true, items: [] }, welcome: null })}
+                  onReportMessage={(m) =>
+                    setReportTarget({
+                      targetType: 'message',
+                      targetId: m.id,
+                      targetLabel: `message by ${m.author?.displayName || m.author?.username || 'someone'}`,
+                      guildId: guildId || null,
+                    })
+                  }
+                  onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
                 />
               ) : (
                 <div className="chat-empty">
@@ -6117,6 +6624,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   </button>
                   <button className="btn btn-ghost" onClick={() => setModal('join')}>
                     Join a server
+                  </button>
+                  <button className="btn btn-ghost" onClick={() => navigate('/discover')}>
+                    Explore
                   </button>
                 </div>
               ) : null}
@@ -6212,9 +6722,73 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         />
       </div>
 
+      {browseChannelsOpen && activeGuild ? (
+        <BrowseChannelsModal
+          guild={guildDetail || activeGuild}
+          channels={channels}
+          activeChannelId={channelId}
+          onSelect={(c) => {
+            if (c.type === 2 || c.type === 13) handleVoiceChannelClick(c);
+            else navigate(`/channels/${activeGuild.id}/${c.id}`);
+          }}
+          onClose={() => setBrowseChannelsOpen(false)}
+        />
+      ) : null}
+      {channelInfo ? <ChannelInfoModal channel={channelInfo} onClose={() => setChannelInfo(null)} /> : null}
+      {reportTarget ? (
+        <ReportModal
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetLabel={reportTarget.targetLabel}
+          guildId={reportTarget.guildId}
+          onClose={() => setReportTarget(null)}
+          toast={showToast}
+        />
+      ) : null}
+      {attachmentMeta ? (
+        <AttachmentMetaModal
+          message={attachmentMeta.message}
+          onClose={() => setAttachmentMeta(null)}
+          toast={showToast}
+          onSaved={(messageId, updated) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === messageId
+                  ? {
+                      ...m,
+                      attachments: (m.attachments || []).map((a) => {
+                        const up = updated.find((u) => u && u.id === a.id);
+                        return up ? { ...a, ...up } : a;
+                      }),
+                    }
+                  : m
+              )
+            );
+          }}
+        />
+      ) : null}
+      {rulesGate && guildId && (guildDetail || activeGuild) && rulesGate.guildId === guildId ? (
+        <RulesGate
+          guild={guildDetail || activeGuild}
+          welcome={rulesGate.welcome}
+          rules={rulesGate.rules}
+          toast={showToast}
+          onAccepted={() => {
+            rulesAcceptedRef.current[guildId] = true;
+            try {
+              localStorage.setItem(`parallax_welcome_seen:${guildId}:${user.id}`, '1');
+            } catch {
+              /* ignore */
+            }
+            setRulesGate(null);
+            showToast('Welcome in!', 'success');
+          }}
+        />
+      ) : null}
       {modal === 'add' ? <AddServerModal onClose={() => setModal(null)} goto={gotoModal} /> : null}
       {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} goto={gotoModal} /> : null}
       {modal === 'join' ? <JoinServerModal onClose={() => setModal(null)} onSubmit={handleJoinServer} goto={gotoModal} /> : null}
+      {modal === 'template' ? <TemplateCodeModal onClose={() => setModal(null)} navigate={navigate} /> : null}
       {modal === 'channel' ? (
         <CreateChannelModal
           onClose={() => {
@@ -6401,6 +6975,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         />
       ) : null}
       {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
+      {avatarLightbox ? (
+        <Lightbox src={avatarLightbox.src} alt={avatarLightbox.alt} onClose={() => setAvatarLightbox(null)} />
+      ) : null}
       {profilePopout ? (
         <ProfilePopout
           member={profilePopout.member}
@@ -6430,6 +7007,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           friends={friendsData.friends || []}
           isFriend={(friendsData.friends || []).some((f) => (f.user ? f.user.id : f.id) === profilePopout.member.user.id)}
           isBlocked={blockedIds.has(profilePopout.member.user.id)}
+          friendSince={
+            ((friendsData.friends || []).find((f) => (f.user ? f.user.id : f.id) === profilePopout.member.user.id) || {})
+              .createdAt || null
+          }
+          onViewAvatar={(src, alt) => setAvatarLightbox({ src, alt })}
         />
       ) : null}
       {savedPanel ? (

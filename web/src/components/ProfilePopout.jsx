@@ -52,6 +52,8 @@ export default function ProfilePopout({
   friends = [],
   isFriend = false,
   isBlocked = false,
+  friendSince = null,
+  onViewAvatar = null,
 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -199,7 +201,19 @@ export default function ProfilePopout({
       />
       <div className="profile-body">
         <div className="profile-avatar-row">
-          <Avatar user={avatarUser} size={80} status={member.status || 'offline'} />
+          {avatarUser.avatar && onViewAvatar ? (
+            <button
+              type="button"
+              className="profile-avatar-btn"
+              aria-label="View full-size avatar"
+              title="View avatar"
+              onClick={() => onViewAvatar(mediaUrl(avatarUser.avatar), name)}
+            >
+              <Avatar user={avatarUser} size={80} status={member.status || 'offline'} />
+            </button>
+          ) : (
+            <Avatar user={avatarUser} size={80} status={member.status || 'offline'} />
+          )}
         </div>
         <div className="profile-names">
           <div className="profile-display-name">{name}</div>
@@ -208,6 +222,11 @@ export default function ProfilePopout({
             {isFriend ? <span className="profile-friend-tag">Friend</span> : null}
             {isBlocked ? <span className="profile-blocked-tag">Blocked</span> : null}
           </div>
+          {isFriend && friendSince ? (
+            <div className="profile-friend-since">
+              Friends since {new Date(friendSince).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+            </div>
+          ) : null}
         </div>
         {custom && (custom.text || custom.emoji) ? (
           <div className="profile-custom-status">

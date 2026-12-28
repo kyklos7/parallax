@@ -524,3 +524,81 @@ export const createForumTag = (channelId, payload) =>
   api(`/api/channels/${channelId}/tags`, { method: 'POST', body: payload });
 export const deleteForumTag = (channelId, tagId) =>
   api(`/api/channels/${channelId}/tags/${tagId}`, { method: 'DELETE' });
+
+// ---------------------------------------------------------------------------
+// Discovery, vanity, templates
+// ---------------------------------------------------------------------------
+
+export const searchDiscovery = (params = {}) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)));
+  const s = qs.toString();
+  return api(`/api/discovery/guilds${s ? `?${s}` : ''}`, { token: '' });
+};
+export const fetchDiscoveryGuild = (id) => api(`/api/discovery/guilds/${encodeURIComponent(id)}`, { token: '' });
+export const fetchVanity = (code) => api(`/api/vanity/${encodeURIComponent(code)}`, { token: '' });
+export const joinDiscoveredGuild = (id) =>
+  api(`/api/discovery/guilds/${encodeURIComponent(id)}/join`, { method: 'POST', body: {} });
+
+// ---------------------------------------------------------------------------
+// Welcome screen, rules
+// ---------------------------------------------------------------------------
+
+export const fetchWelcomeScreen = (guildId) => api(`/api/guilds/${guildId}/welcome-screen`);
+
+// ---------------------------------------------------------------------------
+// AutoMod
+// ---------------------------------------------------------------------------
+
+export const fetchAutomodConfig = (guildId) => api(`/api/guilds/${guildId}/automod/config`);
+export const fetchAutomodRules = (guildId) => api(`/api/guilds/${guildId}/automod/rules`);
+export const createAutomodRule = (guildId, payload) =>
+  api(`/api/guilds/${guildId}/automod/rules`, { method: 'POST', body: payload });
+export const patchAutomodRule = (guildId, ruleId, payload) =>
+  api(`/api/guilds/${guildId}/automod/rules/${ruleId}`, { method: 'PATCH', body: payload });
+export const deleteAutomodRule = (guildId, ruleId) =>
+  api(`/api/guilds/${guildId}/automod/rules/${ruleId}`, { method: 'DELETE' });
+export const fetchAutomodAlerts = (guildId, params = {}) => {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => v !== undefined && v !== null && v !== '' && qs.set(k, String(v)));
+  const s = qs.toString();
+  return api(`/api/guilds/${guildId}/automod/alerts${s ? `?${s}` : ''}`);
+};
+
+// ---------------------------------------------------------------------------
+// Reports
+// ---------------------------------------------------------------------------
+
+export const createReport = (payload) => api('/api/reports', { method: 'POST', body: payload });
+export const fetchMyReports = () => api('/api/reports/mine');
+
+// ---------------------------------------------------------------------------
+// Apps, installations, webhooks, interactions
+// ---------------------------------------------------------------------------
+
+export const fetchAppDirectory = (q) => api(`/api/apps${q ? `?q=${encodeURIComponent(q)}` : ''}`, { token: '' });
+export const createApp = (payload) => api('/api/apps', { method: 'POST', body: payload });
+export const fetchMyApps = () => api('/api/apps/@me');
+export const fetchGuildApps = (guildId) => api(`/api/guilds/${guildId}/apps`);
+export const installApp = (appId, guildId) =>
+  api(`/api/apps/${appId}/install`, { method: 'POST', body: { guildId } });
+export const uninstallApp = (appId, guildId) =>
+  api(`/api/apps/${appId}/install/${guildId}`, { method: 'DELETE' });
+export const fetchAppCommands = (appId, guildId) =>
+  api(`/api/apps/${appId}/commands${guildId ? `?guildId=${encodeURIComponent(guildId)}` : ''}`, { token: '' });
+export const fetchGuildWebhooks = (guildId) => api(`/api/guilds/${guildId}/webhooks`);
+export const fetchChannelWebhooks = (channelId) => api(`/api/channels/${channelId}/webhooks`);
+export const createWebhook = (channelId, payload) =>
+  api(`/api/channels/${channelId}/webhooks`, { method: 'POST', body: payload });
+export const patchWebhook = (id, payload) => api(`/api/webhooks/${id}`, { method: 'PATCH', body: payload });
+export const deleteWebhook = (id) => api(`/api/webhooks/${id}`, { method: 'DELETE' });
+export const invokeInteraction = (payload) => api('/api/interactions', { method: 'POST', body: payload });
+export const interactionCallback = (id, token, payload) =>
+  api(`/api/interactions/${id}/${encodeURIComponent(token)}/callback`, { method: 'POST', body: payload, token: '' });
+
+// ---------------------------------------------------------------------------
+// Attachment metadata
+// ---------------------------------------------------------------------------
+
+export const patchAttachmentMeta = (messageId, attachmentId, payload) =>
+  api(`/api/messages/${messageId}/attachments/${attachmentId}`, { method: 'PATCH', body: payload });

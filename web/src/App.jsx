@@ -25,6 +25,9 @@ import { applyTheme, loadTheme } from './lib/theme.js';
 import { applyAppearancePrefs, loadAppearancePrefs } from './lib/prefs.js';
 import { storageSet } from './lib/storage.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
+import DiscoveryView from './components/DiscoveryView.jsx';
+import TemplatePage from './components/TemplatePage.jsx';
+import VanityPage from './components/VanityPage.jsx';
 
 function usePath() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -53,6 +56,10 @@ function parseRoute(path) {
   if (parts[0] === 'qr' && parts[1]) return { name: 'qr', id: decodeURIComponent(parts[1]), code: search.get('code') || '' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'join' && parts[1]) return { name: 'join', code: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'discover') return { name: 'discover' };
+  if (parts[0] === 'template' && parts[1]) return { name: 'template', code: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'vanity' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'server' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'friends') {
     return {
       name: 'app',
@@ -1091,6 +1098,15 @@ export default function App() {
   }
 
   if (route.name === 'forgot') return <ForgotPasswordPage navigate={navigate} />;
+  if (route.name === 'discover') {
+    return <DiscoveryView navigate={navigate} user={user} toast={(t) => setNotice(t)} />;
+  }
+  if (route.name === 'template') {
+    return <TemplatePage code={route.code} user={user} navigate={navigate} toast={(t) => setNotice(t)} />;
+  }
+  if (route.name === 'vanity') {
+    return <VanityPage code={route.code} user={user} navigate={navigate} toast={(t) => setNotice(t)} />;
+  }
   if (route.name === 'join') {
     return <InviteLandingPage code={route.code} token={token} user={user} navigate={navigate} />;
   }

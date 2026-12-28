@@ -54,6 +54,7 @@ export default function ProfilePopout({
   onUnblock = null,
   onManageMember = null,
   canManageRoles = false,
+  onOpenBadges = null,
 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -395,7 +396,20 @@ export default function ProfilePopout({
         </div>
         {badges.length ? (
           <div className="profile-badges">
-            <div className="profile-badge-row">
+            <div
+              className="profile-badge-row"
+              role={onOpenBadges ? 'button' : undefined}
+              tabIndex={onOpenBadges ? 0 : undefined}
+              onClick={() => {
+                if (onOpenBadges) onOpenBadges();
+              }}
+              onKeyDown={(e) => {
+                if (onOpenBadges && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  onOpenBadges();
+                }
+              }}
+            >
               {badges.slice(0, 5).map((b) => (
                 <span key={b.id} className="profile-badge" title={`${b.name}${b.description ? ` — ${b.description}` : ''}`}>
                   <span className="profile-badge-icon">{b.icon || '🏅'}</span>

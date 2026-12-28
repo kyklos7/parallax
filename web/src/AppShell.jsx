@@ -52,6 +52,7 @@ import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import EditProfileModal from './components/EditProfileModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
+import BadgesModal from './components/BadgesModal.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
 import UserPanel from './components/UserPanel.jsx';
 import FriendsView from './components/FriendsView.jsx';
@@ -5706,6 +5707,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [bulkLeaveOpen, setBulkLeaveOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
+  const [badgesModal, setBadgesModal] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
   const [pinsModal, setPinsModal] = useState(null);
 
@@ -10607,6 +10609,21 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               .createdAt || null
           }
           onViewAvatar={(src, alt) => setAvatarLightbox({ src, alt })}
+          onOpenBadges={() => {
+            const m = profilePopout.member;
+            setBadgesModal({ user: { ...(m.user || {}) }, member: m });
+            setProfilePopout(null);
+          }}
+        />
+      ) : null}
+      {badgesModal ? (
+        <BadgesModal
+          user={badgesModal.user}
+          member={badgesModal.member}
+          myUserId={user.id}
+          toast={showToast}
+          onClose={() => setBadgesModal(null)}
+          onOpenMyBadges={() => openSettings('profiles')}
         />
       ) : null}
       {savedPanel ? (

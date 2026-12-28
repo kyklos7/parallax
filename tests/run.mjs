@@ -37,6 +37,9 @@ import auditRegressionsSuite from './suites/20-audit-regressions.mjs';
 import voiceUiSuite from './suites/21-voice-ui.mjs';
 import latencySuite from './suites/22-latency.mjs';
 import a11ySuite from './suites/23-a11y.mjs';
+import phase7Suite from './suites/24-phase7.mjs';
+import audit2Suite from './suites/25-audit2.mjs';
+import frontend4Suite from './suites/26-frontend4.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -62,7 +65,18 @@ const SUITES = [
   ['21-voice-ui', voiceUiSuite],
   ['22-latency', latencySuite],
   ['23-a11y', a11ySuite],
+  ['24-phase7', phase7Suite],
+  ['25-audit2', audit2Suite],
+  ['26-frontend4', frontend4Suite],
 ];
+
+const only = (process.env.QA_ONLY || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+const selectedSuites = only.length
+  ? SUITES.filter(([name]) => only.some((o) => name === o || name.startsWith(o)))
+  : SUITES;
 
 const startedAt = Date.now();
 const endpoints = await resolveEndpoints();
@@ -103,7 +117,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  for (const [name, run] of SUITES) {
+  for (const [name, run] of selectedSuites) {
     t.setSuite(name);
     try {
       await run({ world, browser, t });

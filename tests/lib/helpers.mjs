@@ -44,7 +44,7 @@ export async function meViaApi(world, token) {
 }
 
 /** Open a browser context/page with optional pre-seeded auth token. */
-export async function newPage(browser, { token, width = 1440, height = 900 } = {}) {
+export async function newPage(browser, { token, width = 1440, height = 900, onDialog } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
   if (token) {
     await ctx.addInitScript((t) => {
@@ -67,7 +67,8 @@ export async function newPage(browser, { token, width = 1440, height = 900 } = {
   });
   page.on('dialog', async (d) => {
     errors.dialogs.push(d.message());
-    await d.dismiss().catch(() => {});
+    if (onDialog) await onDialog(d);
+    else await d.dismiss().catch(() => {});
   });
   page.on('websocket', (ws) => errors.ws.push(ws.url()));
   return { ctx, page, errors };
@@ -78,6 +79,8 @@ export async function fillRegister(page, user) {
   await page.fill('#displayName', user.displayName);
   await page.fill('#username', user.username);
   await page.fill('#password', user.password);
+  if (await page.locator('#dob').count()) await page.fill('#dob', '2000-01-01');
+  if (await page.locator('#terms').count()) await page.check('#terms');
   await page.click('button[type="submit"]');
 }
 

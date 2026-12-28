@@ -20,7 +20,9 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~2 minutes for the full M0 + phase-1/2/3/4 +
-launch-quality suite (118.5s in the last run).
+launch-quality + frontend-4/phase-7/audit-2 suite (final run 6 full run:
+212 passed, 1 skipped, 213 checks in 109.4s; can take ~160s when the shared
+auth-reset bucket is saturated and the retry waits out the 60s window).
 
 Launch-quality checks also have standalone scripts:
 
@@ -40,6 +42,7 @@ K1 latency (`22-latency`) and K4 axe accessibility (`23-a11y`) run inside
 | `QA_API_URL` | `https://parallax-api.kyklos.dev` | API / WSS base URL |
 | `PLAYWRIGHT_PATH` | auto-resolved (`/home/ubuntu/.npm/_npx/*/node_modules/playwright`) | Playwright package directory |
 | `QA_HEADED=1` | headless | Show the browser window for debugging |
+| `QA_ONLY` | (all suites) | Comma-separated suite name/prefix filter, e.g. `QA_ONLY=24,25` or `QA_ONLY=26` |
 
 Hosts are always the canonical Parallax hosts above (or explicit env
 overrides); the runner never falls back to the retired legacy hosts. If this
@@ -105,9 +108,10 @@ Node lookup table (`tests/lib/net.mjs`).
     runs). The typing check now passes after the frontend fix. Tags: E23, A14,
     K2.
 12. **12-auth-2fa-sessions** — TOTP 2FA setup/enable, login challenge + TOTP
-    completion (challenge single-use), backup codes single-use + remaining
-    count, disable with password, sessions list + revoke other session (REST
-    401 + WS rejected), log out all other sessions. Tags: A3, A6, A9.
+    completion (challenge single-use; next-step code because audit-2 rejects
+    same-step replay), backup codes single-use + remaining count, disable with
+    password, sessions list + revoke other session (REST 401 + WS rejected),
+    log out all other sessions. Tags: A3, A6, A9.
 13. **13-auth-qr-passkeys-reset** — QR login create/pending/approve/consume
     (single-use, TTL), deny path, passkey registration/login options +
     bogus attestation/assertion rejection, password reset request
@@ -165,8 +169,41 @@ Node lookup table (`tests/lib/net.mjs`).
 23. **23-a11y** — K4: axe-core 4.10.2 (vendored at `tests/vendor/axe.min.js`)
     on login, server view, settings modal, DM chat and mobile chat 390×844;
     report by impact in `a11y-report.json`. Each page asserts zero
-    critical/serious violations (currently FAILING on 5 serious findings — see
-    Launch quality below).
+    critical/serious violations (run 6: 0/0/0/0 on all 5 pages).
+24. **24-phase7** — phase-7 API: scheduled messages (near-future arrival with
+    `SCHEDULED_MESSAGE_CREATE/SENT`, history + `?status=SENT`, cancel +
+    `SCHEDULED_MESSAGE_CANCEL` + 409 on re-cancel, too-soon/empty/long/missing
+    validation), reminders (bookmark+`reminderAt` → `REMINDER_FIRE` + inbox
+    type `reminder`, `/done` keeps bookmark, delete keeps bookmark, past
+    `reminderAt` 400), pinned DMs/channels roundtrip via PATCH/GET/READY +
+    invalid types 400, private profile visibility (`everyone` /
+    `small_servers` / `friends`, hidden bio/connections + self always sees),
+    friend request note (trim, 140 cap, DTO + `FRIEND_REQUEST` WS), and the
+    20MB upload cap (`>20MB` → 413 `File too large`). Tags: P7.
+25. **25-audit2** — audit-2 locks: announcement follow/crosspost VIEW
+    re-check (non-viewer follow 403, GET messages 403, stale follower skipped,
+    restore delivers copy with `forwardedFrom.crossposted`), anonymous poll
+    `voters: null` before/after close (public poll exposes voters), TOTP
+    same-step replay rejected for enable/backup-codes/login + next step
+    accepted, webhook scope (public thread OK; private/locked/foreign thread
+    400; foreign attachment 403; other-channel 400; reused 400), voice-mod
+    hierarchy (higher role 403, lower role 200 + WS `serverMute`) and
+    serverMute persistence across leave/rejoin + unmute persistence, and
+    new-endpoint 429s (transfer 5/min, passkey options 30/min) with
+    `Retry-After`. Tags: A2.
+26. **26-frontend4** — frontend-4 browser flows: register UI sends
+    DOB+terms; forgot-password uniform notice for known/unknown emails;
+    reset-password token route rejects bogus token; passkey registration with
+    a CDP virtual authenticator + settings logout + passkey sign-in; QR login
+    create → approve signed-in → consume token; attachments (file picker +
+    progress, multi preview/remove, send/render image+file, drag-drop, paste
+    image); server rail folders (prompt create/rename/color, collapse tile,
+    drag server into folder, debounced PATCH `guildFolders`/`guildOrder`
+    persistence); rail unread dot + mention badge after reload; blocked
+    message hidden + click reveal + blocked member hidden; profile popout
+    activity/badge/connection/mutual server/Message/Call; status expiry via
+    settings + expired status hiding; auto-idle via `page.clock` fast-forward.
+    Tags: F4.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 
@@ -184,17 +221,12 @@ deliveries p50 58ms / p95 98ms. Client-side only: Node RSS 58.9 → 88.6 MB
 send→WS receive **p50 30ms / p95 83ms**; DOM render **p50 15.4ms / p95 64.2ms**;
 end-to-end p50 52.4ms / p95 98.2ms.
 
-**K4 accessibility** (`23-a11y`, `a11y-report.json`): 0 critical, **5 serious**,
-0 moderate, 0 minor. One serious rule per page:
-- login: `link-in-text-block` `.auth-switch > a` (link not underlined, low
-  contrast vs surrounding text)
-- server view / settings modal / DM chat / mobile chat: `color-contrast`
-  (6/6/6/2 nodes) on avatar initials — white text on bright avatar palette
-  colors (`#3ba55c` 3.01:1, `#ed4245` 3.84:1, `#eb459e` 3.45:1, `#00a8fc`
-  2.62:1; need 4.5:1) — plus `.rail-guild` initials and `.dm-row-sub`
-  (`#96979e` on `#313135` 4.45:1, 11px).
-Fix-worthy: add underline/non-color affordance to auth links; use bold/larger
-initials or dark text on light palette colors; lighten `.dm-row-sub`.
+**K4 accessibility** (`23-a11y`, `a11y-report.json`): baseline at launch was
+0 critical / 5 serious / 0 moderate / 0 minor (auth links + avatar/palette
+contrast + `.dm-row-sub`). Frontend 4 fixes landed after that baseline; run 6
+re-ran the suite and now reports **0 critical / 0 serious / 0 moderate / 0
+minor across all 5 pages** (login, server view, settings modal, DM chat, mobile
+chat), with `fixWorthy: []`.
 
 **K5 cross-browser** (`node tests/cross-browser.mjs`,
 `cross-browser-report.json`): **Firefox 159.0 PASS** — login, open server,

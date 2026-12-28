@@ -13,6 +13,7 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
   let secret = '';
   let backupCodes = [];
   let totpToken = '';
+  let enableStep = 0;
 
   await t.check('[A6] TOTP setup + enable (wrong code rejected, 10 backup codes)', async () => {
     const initial = await api(world, '/api/users/@me/2fa', { token: u2fa.token });
@@ -35,10 +36,13 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
     });
     eq(wrong.status, 401, 'enable with wrong code');
 
+    // TOTP codes are single-step: enable consumes the current step, so the
+    // login below must use the following step (audit-2 replay lock).
+    enableStep = Math.floor(Date.now() / 30000);
     const enable = await api(world, '/api/users/@me/2fa/enable', {
       method: 'POST',
       token: u2fa.token,
-      body: { code: totpCode(secret) },
+      body: { code: totpCode(secret, enableStep * 30000) },
     });
     eq(enable.status, 200, 'enable with valid TOTP');
     eq(enable.data.enabled, true, 'enabled flag');
@@ -66,9 +70,11 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
     });
     eq(wrong.status, 401, 'wrong TOTP code');
 
+    const nextStep = Math.floor(Date.now() / 30000) + 1;
+    const nextCode = totpCode(secret, nextStep * 30000);
     const ok = await api(world, '/api/auth/login/2fa', {
       method: 'POST',
-      body: { challengeId, challengeToken, code: totpCode(secret) },
+      body: { challengeId, challengeToken, code: nextCode },
     });
     eq(ok.status, 200, 'complete 2FA login');
     assert(ok.data.token && ok.data.user?.id === u2fa.user.id, 'token/user missing');

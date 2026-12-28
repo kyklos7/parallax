@@ -1,6 +1,18 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
 import { api } from '../lib/helpers.mjs';
-import { registerUser } from '../lib/p2.mjs';
+import { registerUser, sleep } from '../lib/p2.mjs';
+
+/** Shared-IP auth:reset bucket can be saturated by other lanes/tests; honor Retry-After. */
+async function apiResetRetry(world, pathname, opts = {}) {
+  let res = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    res = await api(world, pathname, opts);
+    if (res.status !== 429) return res;
+    const wait = Number(res.headers?.['retry-after'] || 5);
+    await sleep(Math.min(65, wait + 1) * 1000);
+  }
+  return res;
+}
 
 export default async function authQrPasskeysResetSuite({ world, browser: _browser, t }) {
   const qrUser = await registerUser(world, 'p3qr', 'P3 QR');
@@ -147,32 +159,32 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
   });
 
   await t.check('[A4] password reset request is enumeration-safe (no token leaked)', async () => {
-    const missing = await api(world, '/api/auth/password-reset/request', {
+    const missing = await apiResetRetry(world, '/api/auth/password-reset/request', {
       method: 'POST',
       body: {},
     });
     eq(missing.status, 400, 'missing email');
-    const known = await api(world, '/api/auth/password-reset/request', {
+    const known = await apiResetRetry(world, '/api/auth/password-reset/request', {
       method: 'POST',
       body: { email: resetUser.email },
     });
     eq(known.status, 200, 'known email request');
     eq(known.data?.ok, true, 'known ok flag');
     assert(!known.data.token && !known.data.resetUrl && !known.data.expiresAt, `known email leaked reset data: ${known.text.slice(0, 160)}`);
-    const unknown = await api(world, '/api/auth/password-reset/request', {
+    const unknown = await apiResetRetry(world, '/api/auth/password-reset/request', {
       method: 'POST',
       body: { email: `nobody_${world.tag}@example.com` },
     });
     eq(unknown.status, 200, 'unknown email request');
     eq(JSON.stringify(unknown.data), JSON.stringify(known.data), 'existing/unknown response identical');
 
-    const bogus = await api(world, '/api/auth/password-reset/confirm', {
+    const bogus = await apiResetRetry(world, '/api/auth/password-reset/confirm', {
       method: 'POST',
       body: { token: 'not-a-real-token', newPassword: 'qa-new-password-123' },
     });
     eq(bogus.status, 400, 'bogus reset token');
     includes(bogus.data?.error || '', 'Invalid or expired reset token', 'bogus token error');
-    const noToken = await api(world, '/api/auth/password-reset/confirm', {
+    const noToken = await apiResetRetry(world, '/api/auth/password-reset/confirm', {
       method: 'POST',
       body: { newPassword: 'qa-new-password-123' },
     });
@@ -218,7 +230,7 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
   });
 
   await t.check('[A5] email verify request → confirm single-use', async () => {
-    const req = await api(world, '/api/auth/email/verify/request', {
+    const req = await apiResetRetry(world, '/api/auth/email/verify/request', {
       method: 'POST',
       token: verifyUser.token,
       body: {},
@@ -227,7 +239,7 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
     assert(req.data.token, 'verify token missing');
     includes(req.data.verifyUrl || '', req.data.token, 'verifyUrl');
     eq(req.data.delivery, 'mailer-not-configured', 'delivery marker');
-    const confirm = await api(world, '/api/auth/email/verify/confirm', {
+    const confirm = await apiResetRetry(world, '/api/auth/email/verify/confirm', {
       method: 'POST',
       body: { token: req.data.token },
     });
@@ -235,7 +247,7 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
     eq(confirm.data.verified, true, 'verified flag');
     const me = await api(world, '/api/users/@me', { token: verifyUser.token });
     eq(me.data.emailVerified, true, 'user emailVerified');
-    const reuse = await api(world, '/api/auth/email/verify/confirm', {
+    const reuse = await apiResetRetry(world, '/api/auth/email/verify/confirm', {
       method: 'POST',
       body: { token: req.data.token },
     });
@@ -244,21 +256,31 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
   });
 
   await t.check('[K2][A2] rate limit 429 + Retry-After (auth:reset IP bucket)', async () => {
-    const statuses = [];
+    let statuses = [];
     let first429 = null;
-    for (let i = 0; i < 26; i++) {
-      const res = await api(world, '/api/auth/password-reset/request', {
-        method: 'POST',
-        body: { email: `qa-rl-${world.tag}-${i}@example.com` },
-      });
-      statuses.push(res.status);
-      if (res.status === 429) {
-        first429 = res;
-        break;
+    let allowed = 0;
+    // If the shared IP bucket is already saturated at the start, wait out the
+    // window and retry on a fresh one so the allowed-before-429 count is real.
+    for (let round = 0; round < 3; round++) {
+      statuses = [];
+      first429 = null;
+      for (let i = 0; i < 26; i++) {
+        const res = await api(world, '/api/auth/password-reset/request', {
+          method: 'POST',
+          body: { email: `qa-rl-${world.tag}-${round}-${i}@example.com` },
+        });
+        statuses.push(res.status);
+        if (res.status === 429) {
+          first429 = res;
+          break;
+        }
       }
+      assert(first429, `no 429 in 26 requests: ${statuses.join(',')}`);
+      allowed = statuses.filter((s) => s === 200).length;
+      if (allowed >= 1) break;
+      const retry = Number(first429.headers?.['retry-after'] || 5);
+      await sleep(Math.min(65, retry + 1) * 1000);
     }
-    assert(first429, `no 429 in 26 requests: ${statuses.join(',')}`);
-    const allowed = statuses.filter((s) => s === 200).length;
     assert(allowed >= 1 && allowed <= 20, `allowed before 429 should be 1..20, got ${allowed}: ${statuses.join(',')}`);
     const retryAfter = Number(first429.headers?.['retry-after']);
     assert(Number.isFinite(retryAfter) && retryAfter >= 1, `Retry-After header: ${first429.headers?.['retry-after']}`);

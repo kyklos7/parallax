@@ -1,0 +1,704 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api, fillRegister, newPage, waitForNoGuild } from '../lib/helpers.mjs';
+import {
+  addMember,
+  createGuild,
+  registerUser,
+  sleep,
+  tinyPng,
+} from '../lib/p2.mjs';
+
+async function openGuildChannel(browser, world, token, guild, opts = {}) {
+  const p = await newPage(browser, { token, ...opts });
+  await p.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+  await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+  return p;
+}
+
+async function openSettings(page) {
+  await page.click('button[aria-label="User settings"]');
+  await page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+}
+
+const pngPayload = (name) => ({
+  name,
+  mimeType: 'image/png',
+  buffer: tinyPng(),
+});
+const txtPayload = (name, text = 'qa attachment') => ({
+  name,
+  mimeType: 'text/plain',
+  buffer: Buffer.from(text),
+});
+
+async function waitAttachDone(page, name, timeout = 15000) {
+  await page.waitForSelector(`.attach-item[data-name="${name}"][data-status="done"]`, { timeout });
+}
+
+export default async function frontend4Suite({ world, browser, t }) {
+  const uiReg = await registerUser(world, 'ui4base', 'UI4 Base');
+
+  await t.check('[F4] register UI sends DOB + terms and lands in no-guild state', async () => {
+    const username = `qa_ui4_${world.tag}`;
+    const email = `${username}@example.com`;
+    const p = await newPage(browser);
+    const bodies = [];
+    p.page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url().endsWith('/api/auth/register')) {
+        try {
+          bodies.push(req.postDataJSON());
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+    try {
+      await p.page.goto(`${world.web}/register`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('#email', { timeout: 15000 });
+      await fillRegister(p.page, {
+        email,
+        displayName: `QA UI Reg ${world.tag}`,
+        username,
+        password: 'qa-password-123',
+      });
+      await waitForNoGuild(p.page);
+      const body = bodies[0];
+      assert(body, 'register request body missing');
+      eq(body.dob, '2000-01-01', 'register request dob');
+      eq(body.termsAccepted, true, 'register request termsAccepted');
+      const token = await p.page.evaluate(() => localStorage.getItem('parallax_token'));
+      assert(token, 'register token missing');
+      const me = await api(world, '/api/users/@me', { token });
+      eq(me.status, 200, 'registered token works');
+      eq(me.data.username, username, 'registered username');
+      return `UI register sent dob=2000-01-01 termsAccepted=true; user ${username}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] forgot-password shows uniform message for known and unknown emails', async () => {
+    const unknown = `qa_missing_${world.tag}@example.com`;
+    const p = await newPage(browser);
+    try {
+      async function requestReset(email) {
+        for (let attempt = 0; attempt < 4; attempt++) {
+          await p.page.goto(`${world.web}/forgot-password`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+          await p.page.waitForSelector('#forgot-email', { timeout: 15000 });
+          await p.page.fill('#forgot-email', email);
+          const respWait = p.page.waitForResponse(
+            (r) => r.url().includes('/api/auth/password-reset/request') && r.request().method() === 'POST',
+            { timeout: 12000 }
+          );
+          await p.page.getByRole('button', { name: 'Send Reset Link', exact: true }).click();
+          const resp = await respWait;
+          if (resp.status() === 429) {
+            // Newer frontend keeps the uniform "If an account exists…" notice
+            // even when the shared-IP reset bucket is rate-limited. Accept it
+            // when shown; otherwise honor Retry-After and retry.
+            const shown = await p.page
+              .waitForSelector('.auth-sent', { timeout: 2500 })
+              .then(() => true)
+              .catch(() => false);
+            if (shown) {
+              return (await p.page.locator('.auth-sent').innerText()).replace(/\s+/g, ' ').trim();
+            }
+            const retry = Number(resp.headers()['retry-after'] || 5);
+            await sleep(Math.min(65, retry + 1) * 1000);
+            continue;
+          }
+          await p.page.waitForSelector('.auth-sent', { timeout: 12000 });
+          return (await p.page.locator('.auth-sent').innerText()).replace(/\s+/g, ' ').trim();
+        }
+        throw new Error('forgot-password request kept returning 429 after retries');
+      }
+      const knownText = await requestReset(uiReg.email);
+      const unknownText = await requestReset(unknown);
+      includes(knownText, uiReg.email, 'known reset text email');
+      includes(knownText, 'If an account exists for', 'known reset wording');
+      includes(knownText, "we've sent instructions to reset your password", 'known reset instructions');
+      includes(unknownText, unknown, 'unknown reset text email');
+      includes(unknownText, 'If an account exists for', 'unknown reset wording');
+      includes(unknownText, "we've sent instructions to reset your password", 'unknown reset instructions');
+      const normKnown = knownText.split(uiReg.email).join('<EMAIL>');
+      const normUnknown = unknownText.split(unknown).join('<EMAIL>');
+      eq(normKnown, normUnknown, 'forgot-password wording differs by known/unknown');
+      return 'both known and unknown emails render identical "If an account exists…" notice';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] reset-password route prefills token and rejects bogus token', async () => {
+    const token = `qa-bogus-${world.tag}`;
+    const p = await newPage(browser);
+    try {
+      await p.page.goto(`${world.web}/reset-password?token=${encodeURIComponent(token)}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await p.page.waitForSelector('#reset-token', { timeout: 15000 });
+      eq(await p.page.inputValue('#reset-token'), token, 'reset token prefilled');
+      await p.page.fill('#reset-new-password', 'qa-new-password-456');
+      await p.page.fill('#reset-confirm-password', 'qa-new-password-456');
+      await p.page.click('button[type="submit"]');
+      await p.page.waitForSelector('.auth-error', { timeout: 12000 });
+      const err = (await p.page.locator('.auth-error').innerText()).trim();
+      assert(/invalid|expired/i.test(err), `reset error expected invalid/expired, got: ${err}`);
+      return `token prefilled from query; bogus token error: ${err}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] passkey registration with CDP virtual authenticator + passkey sign-in', async () => {
+    const pkUser = await registerUser(world, 'ui4pk', 'UI4 Passkey');
+    const p = await newPage(browser, { token: pkUser.token });
+    try {
+      const cdp = await p.ctx.newCDPSession(p.page);
+      await cdp.send('WebAuthn.enable');
+      const added = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+        options: {
+          protocol: 'ctap2',
+          transport: 'internal',
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+        },
+      });
+      assert(added.authenticatorId, 'virtual authenticator id missing');
+
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await p.page.waitForSelector('button[aria-label="User settings"]', { timeout: 10000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Account Security")');
+      await p.page.waitForSelector('button:has-text("Add Passkey")', { timeout: 10000 });
+      await p.page.click('button:has-text("Add Passkey")');
+      await p.page.locator('.sec-row', { hasText: 'Passkey 1' }).waitFor({ timeout: 15000 });
+      const list = await api(world, '/api/users/@me/passkeys', { token: pkUser.token });
+      eq(list.status, 200, 'GET passkeys');
+      assert(list.data.some((x) => x.name === 'Passkey 1'), 'Passkey 1 missing from API list');
+
+      await p.page.locator('.settings-nav-foot').getByRole('button', { name: 'Log Out', exact: true }).click();
+      await p.page.waitForSelector('#login', { timeout: 15000 });
+      await p.page.fill('#login', pkUser.username);
+      await p.page.click('.auth-passkey');
+      await waitForNoGuild(p.page, 25000);
+      const token = await p.page.evaluate(() => localStorage.getItem('parallax_token'));
+      assert(token, 'passkey login token missing');
+      const me = await api(world, '/api/users/@me', { token });
+      eq(me.status, 200, 'passkey login token works');
+      eq(me.data.id, pkUser.id, 'passkey login user id');
+      return `CDP authenticator added Passkey 1; logged out and signed back in with passkey as ${pkUser.username}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] QR login end-to-end: create on /login → approve signed-in → consume token', async () => {
+    const qrUser = await registerUser(world, 'ui4qr', 'UI4 QR');
+    const loggedOut = await newPage(browser);
+    const loggedIn = await newPage(browser, { token: qrUser.token });
+    try {
+      const qrWait = loggedOut.page.waitForResponse(
+        (r) => r.url().includes('/api/auth/qr') && r.request().method() === 'POST',
+        { timeout: 15000 }
+      );
+      await loggedOut.page.goto(`${world.web}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      const qrResp = await qrWait;
+      eq(qrResp.status(), 201, 'QR create response');
+      const qr = await qrResp.json();
+      assert(qr.id && qr.code && qr.qrUrl, 'QR response fields missing');
+      const qrUrl = qr.qrUrl.startsWith('http') ? qr.qrUrl : `${world.web}${qr.qrUrl}`;
+      await loggedOut.page.waitForSelector('.qr-box', { timeout: 10000 });
+
+      await loggedIn.page.goto(qrUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await loggedIn.page.waitForSelector('h1:has-text("Approve QR sign-in?")', { timeout: 15000 });
+      await loggedIn.page.getByRole('button', { name: 'Approve Sign-In', exact: true }).click();
+      await loggedIn.page.waitForSelector('h1:has-text("Device approved")', { timeout: 15000 });
+
+      await loggedOut.page.waitForFunction(() => !!localStorage.getItem('parallax_token'), null, {
+        timeout: 15000,
+      });
+      await loggedOut.page.waitForFunction(() => !document.querySelector('.auth-card'), null, {
+        timeout: 10000,
+      });
+      const token = await loggedOut.page.evaluate(() => localStorage.getItem('parallax_token'));
+      const me = await api(world, '/api/users/@me', { token });
+      eq(me.status, 200, 'QR-issued token works');
+      eq(me.data.id, qrUser.id, 'QR-issued token user');
+      return `QR ${qr.id} approved in signed-in context; logged-out page consumed token for ${qrUser.username}`;
+    } finally {
+      await loggedOut.ctx.close();
+      await loggedIn.ctx.close();
+    }
+  });
+
+  await t.check('[F4] attachments: file picker progress + preview, send renders image/file', async () => {
+    const owner = await registerUser(world, 'ui4att', 'UI4 Attach');
+    const guild = await createGuild(world, owner, 'UI4 Attach');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.route('**/api/uploads', async (route) => {
+        await sleep(700);
+        await route.continue();
+      });
+      const imageName = `qa-picker-${world.tag}.png`;
+      const [chooser] = await Promise.all([
+        p.page.waitForEvent('filechooser', { timeout: 10000 }),
+        p.page.click('button[aria-label="Attach files"]'),
+      ]);
+      await chooser.setFiles([pngPayload(imageName)]);
+      await p.page.waitForSelector(`.attach-item[data-name="${imageName}"][data-status="uploading"]`, {
+        timeout: 5000,
+      });
+      await p.page.waitForSelector('.attach-progress', { timeout: 5000 });
+      await p.page.waitForSelector(`.attach-item[data-name="${imageName}"].is-image img.attach-thumb`, {
+        timeout: 5000,
+      });
+      await waitAttachDone(p.page, imageName);
+      assert((await p.page.locator('.attach-item .attach-progress').count()) === 0, 'progress bar remained after done');
+
+      const text = `qa-attach-${world.tag}`;
+      await p.page.fill('textarea[aria-label^="Message #"]', text);
+      await p.page.press('textarea[aria-label^="Message #"]', 'Enter');
+      const row = p.page.locator('.msg', { hasText: text });
+      await row.waitFor({ timeout: 12000 });
+      await row.locator('.msg-attachments img').waitFor({ timeout: 12000 });
+      const alt = await row.locator('.msg-attachments img').first().getAttribute('alt');
+      eq(alt, imageName, 'rendered image alt');
+
+      const history = await api(world, `/api/channels/${guild.generalId}/messages?limit=50`, {
+        token: owner.token,
+      });
+      const stored = history.data.find((m) => m.content === text);
+      assert(stored, 'attachment message missing in API history');
+      eq(stored.attachments?.length, 1, 'stored attachment count');
+      eq(stored.attachments[0].filename, imageName, 'stored attachment filename');
+      return `picker → uploading progress → done → send; image ${imageName} rendered`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] attachments: multi-file preview, remove one, send image + file', async () => {
+    const owner = await registerUser(world, 'ui4multi', 'UI4 Multi');
+    const guild = await createGuild(world, owner, 'UI4 Multi');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const imageName = `qa-multi-${world.tag}.png`;
+      const fileName = `qa-multi-${world.tag}.txt`;
+      await p.page.setInputFiles('input[aria-label="Upload files"]', [
+        pngPayload(imageName),
+        txtPayload(fileName, `qa multi body ${world.tag}`),
+      ]);
+      await p.page.waitForSelector(`.attach-item[data-name="${imageName}"]`, { timeout: 5000 });
+      await p.page.waitForSelector(`.attach-item[data-name="${fileName}"]`, { timeout: 5000 });
+      eq(await p.page.locator('.attach-item').count(), 2, 'multi attach item count');
+      assert(
+        (await p.page.locator(`.attach-item[data-name="${imageName}"].is-image img.attach-thumb`).count()) === 1,
+        'image preview missing'
+      );
+      await waitAttachDone(p.page, imageName);
+      await waitAttachDone(p.page, fileName);
+
+      await p.page.click(`button[aria-label="Remove ${imageName}"]`);
+      await p.page.waitForFunction(
+        (n) => !document.querySelector(`.attach-item[data-name="${n}"]`),
+        imageName,
+        { timeout: 5000 }
+      );
+      eq(await p.page.locator('.attach-item').count(), 1, 'attach count after remove');
+      eq(
+        await p.page.locator('.attach-item').first().getAttribute('data-name'),
+        fileName,
+        'remaining attachment name'
+      );
+
+      const text = `qa-multi-send-${world.tag}`;
+      await p.page.fill('textarea[aria-label^="Message #"]', text);
+      await p.page.press('textarea[aria-label^="Message #"]', 'Enter');
+      const row = p.page.locator('.msg', { hasText: text });
+      await row.waitFor({ timeout: 12000 });
+      await row.locator('.msg-file').waitFor({ timeout: 12000 });
+      includes(await row.locator('.msg-file-name').innerText(), fileName, 'rendered file name');
+      eq(await row.locator('.msg-attachments img').count(), 0, 'removed image was sent');
+
+      const history = await api(world, `/api/channels/${guild.generalId}/messages?limit=50`, {
+        token: owner.token,
+      });
+      const stored = history.data.find((m) => m.content === text);
+      eq(stored?.attachments?.length, 1, 'sent attachment count after remove');
+      eq(stored.attachments[0].filename, fileName, 'sent attachment filename');
+      return `2 previews → removed image → sent only ${fileName}; file rendered`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] attachments: drag-drop upload and paste-image clipboard upload', async () => {
+    const owner = await registerUser(world, 'ui4drag', 'UI4 Drag');
+    const guild = await createGuild(world, owner, 'UI4 Drag');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const dropName = `qa-drop-${world.tag}.txt`;
+      await p.page.evaluate((name) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([`qa drop body ${name}`], name, { type: 'text/plain' }));
+        const el = document.querySelector('.composer-wrap');
+        if (!el) throw new Error('composer-wrap missing');
+        for (const type of ['dragenter', 'dragover', 'drop']) {
+          el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+        }
+      }, dropName);
+      await p.page.waitForSelector(`.attach-item[data-name="${dropName}"]`, { timeout: 5000 });
+      await waitAttachDone(p.page, dropName);
+
+      const pasteName = `qa-paste-${world.tag}.png`;
+      await p.page.evaluate((name) => {
+        const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], name, { type: 'image/png' }));
+        const ta = document.querySelector('textarea[aria-label^="Message #"]');
+        if (!ta) throw new Error('composer textarea missing');
+        const ev = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'clipboardData', { value: dt });
+        ta.dispatchEvent(ev);
+      }, pasteName);
+      await p.page.waitForSelector(`.attach-item[data-name="${pasteName}"].is-image`, { timeout: 5000 });
+      await waitAttachDone(p.page, pasteName);
+      eq(await p.page.locator('.attach-item').count(), 2, 'drag+paste attachment count');
+      return `drop uploaded ${dropName}; paste uploaded image ${pasteName}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] server rail folders: create/prompt/color/collapse/drag/prefs persistence', async () => {
+    const owner = await registerUser(world, 'ui4rail', 'UI4 Rail');
+    const g1 = await createGuild(world, owner, 'Rail A');
+    const g2 = await createGuild(world, owner, 'Rail B');
+    const g3 = await createGuild(world, owner, 'Rail C');
+    const prompts = [];
+    const onDialog = async (d) => {
+      if (d.type() === 'prompt') {
+        const ans = prompts.shift();
+        if (ans === undefined) await d.dismiss();
+        else await d.accept(ans);
+      } else {
+        await d.accept();
+      }
+    };
+    const p = await openGuildChannel(browser, world, owner.token, g1, { onDialog });
+    const patches = [];
+    p.page.on('request', (req) => {
+      if (req.method() === 'PATCH' && req.url().endsWith('/api/users/@me')) {
+        try {
+          patches.push(req.postDataJSON());
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+    try {
+      const folderName = `QA Folder ${world.tag}`;
+      const renamed = `QA Renamed ${world.tag}`;
+      const color = '#123456';
+      await p.page.waitForSelector(`.rail-guild[title="${g2.name}"]`, { timeout: 20000 });
+
+      prompts.push(folderName);
+      await p.page.locator(`.rail-guild[title="${g2.name}"]`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'New Folder with Server' }).click();
+      await p.page.waitForSelector(`.rail-folder[title="${folderName}"]`, { timeout: 8000 });
+      assert(
+        (await p.page.locator(`.rail-folder[title="${folderName}"] .rail-mini-guild[title="${g2.name}"]`).count()) === 1,
+        'guild not shown inside new folder'
+      );
+
+      prompts.push(renamed);
+      await p.page.locator(`.rail-folder[title="${folderName}"] .rail-folder-toggle`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'Rename Folder' }).click();
+      await p.page.waitForSelector(`.rail-folder[title="${renamed}"]`, { timeout: 8000 });
+
+      prompts.push(color);
+      await p.page.locator(`.rail-folder[title="${renamed}"] .rail-folder-toggle`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'Folder Color' }).click();
+      await p.page.waitForTimeout(300);
+
+      await p.page.locator(`.rail-folder-toggle[aria-label="Collapse ${renamed}"]`).click();
+      await p.page.waitForSelector('.rail-folder-tile', { timeout: 8000 });
+      const tile = p.page.locator('.rail-folder-tile');
+      eq(await tile.getAttribute('aria-expanded'), 'false', 'collapsed tile aria-expanded');
+      const bg = await tile.evaluate((el) => getComputedStyle(el).backgroundColor);
+      eq(bg, 'rgb(18, 52, 86)', 'folder color applied to collapsed tile');
+      includes(await p.page.locator('.rail-folder-tile').getAttribute('title'), renamed, 'collapsed tile title');
+      await tile.click();
+      await p.page.waitForSelector(`.rail-folder[title="${renamed}"]`, { timeout: 8000 });
+
+      // Drag the third server onto the folder (DragEvent dispatch with waits so
+      // React's drag state is committed before the drop handler runs).
+      await p.page.evaluate((srcTitle) => {
+        const src = [...document.querySelectorAll('.rail-guild')].find((el) => el.title === srcTitle);
+        if (!src) throw new Error(`drag source missing: ${srcTitle}`);
+        const dt = new DataTransfer();
+        src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }, g3.name);
+      await p.page.waitForTimeout(200);
+      await p.page.evaluate((folderTitle) => {
+        const dst = [...document.querySelectorAll('.rail-folder')].find((el) => el.title === folderTitle);
+        if (!dst) throw new Error(`drop target missing: ${folderTitle}`);
+        const dt = new DataTransfer();
+        dst.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }, renamed);
+      await p.page.waitForTimeout(200);
+      await p.page.evaluate((folderTitle) => {
+        const dst = [...document.querySelectorAll('.rail-folder')].find((el) => el.title === folderTitle);
+        if (!dst) throw new Error(`drop target missing: ${folderTitle}`);
+        const dt = new DataTransfer();
+        dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }, renamed);
+      await p.page.waitForSelector(`.rail-folder[title="${renamed}"] .rail-mini-guild[title="${g3.name}"]`, {
+        timeout: 8000,
+      });
+
+      let prefs = null;
+      for (let i = 0; i < 24; i++) {
+        const me = await api(world, '/api/users/@me', { token: owner.token });
+        prefs = me.data;
+        const f = (prefs.guildFolders || []).find((x) => x.name === renamed);
+        if (f && f.color === color && f.guildIds.includes(g2.id) && f.guildIds.includes(g3.id)) break;
+        await sleep(250);
+      }
+      const folder = (prefs.guildFolders || []).find((x) => x.name === renamed);
+      assert(folder, `persisted folder ${renamed} missing: ${JSON.stringify(prefs.guildFolders)}`);
+      eq(folder.color, color, 'persisted folder color');
+      eq(folder.guildIds.includes(g2.id), true, 'persisted folder contains g2');
+      eq(folder.guildIds.includes(g3.id), true, 'persisted folder contains g3');
+      assert(patches.length > 0, 'no PATCH /api/users/@me captured');
+      const withFolders = patches.filter((b) => Array.isArray(b.guildFolders) && Array.isArray(b.guildOrder));
+      assert(withFolders.length > 0, 'rail PATCH bodies lacked guildFolders/guildOrder');
+      const last = withFolders[withFolders.length - 1];
+      const lastFolder = last.guildFolders.find((x) => x.name === renamed);
+      assert(lastFolder && lastFolder.guildIds.includes(g3.id), 'PATCH body missing dragged guild');
+      return `folder ${renamed} color ${color}, collapsed tile ${bg}, contains G2+G3; ${patches.length} PATCH(es) persisted`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] rail unread dot for non-active guild + mention badge after reload', async () => {
+    const owner = await registerUser(world, 'ui4badge', 'UI4 Badge');
+    const member = await registerUser(world, 'ui4badgem', 'UI4 Badge Member');
+    const gA = await createGuild(world, owner, 'Badge A');
+    const gB = await createGuild(world, owner, 'Badge B');
+    await addMember(world, gA, owner, member);
+    await addMember(world, gB, owner, member);
+    const p = await openGuildChannel(browser, world, owner.token, gA);
+    try {
+      await p.page.waitForSelector(`.rail-guild[title="${gB.name}"]`, { timeout: 20000 });
+      await sleep(400);
+      const plain = await api(world, `/api/channels/${gB.generalId}/messages`, {
+        method: 'POST',
+        token: member.token,
+        body: { content: `qa-unread-${world.tag}` },
+      });
+      eq(plain.status, 201, 'plain guild message');
+      await p.page.waitForSelector(`.rail-guild[title="${gB.name}"] .rail-unread-dot`, { timeout: 8000 });
+      eq(
+        await p.page.locator(`.rail-guild[title="${gA.name}"] .rail-unread-dot`).count(),
+        0,
+        'active guild should not show unread dot'
+      );
+
+      const mention = await api(world, `/api/channels/${gB.generalId}/messages`, {
+        method: 'POST',
+        token: member.token,
+        body: { content: `<@${owner.id}> qa-mention-${world.tag}` },
+      });
+      eq(mention.status, 201, 'mention message');
+      await p.page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      await p.page.waitForSelector(`.rail-guild[title="${gB.name}"] .rail-mention`, { timeout: 12000 });
+      const badge = Number((await p.page.locator(`.rail-guild[title="${gB.name}"] .rail-mention`).innerText()).trim());
+      assert(badge >= 1, `mention badge expected >=1, got ${badge}`);
+      return `unread dot live on non-active guild; mention badge ${badge} after reload`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] blocked user: message hidden + click reveal, member hidden from list', async () => {
+    const owner = await registerUser(world, 'ui4blk', 'UI4 Block Owner');
+    const member = await registerUser(world, 'ui4blkm', 'UI4 Block Member');
+    const guild = await createGuild(world, owner, 'UI4 Block');
+    await addMember(world, guild, owner, member);
+    const block = await api(world, `/api/blocks/${member.id}`, { method: 'PUT', token: owner.token });
+    eq(block.status, 204, 'block member');
+    const content = `qa-blocked-${world.tag}`;
+    const msg = await api(world, `/api/channels/${guild.generalId}/messages`, {
+      method: 'POST',
+      token: member.token,
+      body: { content },
+    });
+    eq(msg.status, 201, 'blocked member message');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.waitForSelector('.msg-blocked[data-blocked="1"]', { timeout: 12000 });
+      const btn = p.page.locator('.blocked-msg-btn').first();
+      includes(await btn.innerText(), 'Blocked message', 'blocked button text');
+      includes(await btn.innerText(), 'click to reveal', 'blocked reveal hint');
+      eq(
+        await p.page.locator('.msg-content', { hasText: content }).count(),
+        0,
+        'blocked content visible before reveal'
+      );
+      eq(
+        await p.page.locator('.member-row', { hasText: member.displayName }).count(),
+        0,
+        'blocked member still visible in member list'
+      );
+      await btn.click();
+      const revealed = p.page.locator('.msg-content', { hasText: content });
+      await revealed.first().waitFor({ timeout: 5000 });
+      assert(await revealed.first().isVisible(), 'revealed content not visible');
+      return 'blocked message hidden, click reveals content; blocked member hidden from member list';
+    } finally {
+      await p.ctx.close();
+      await api(world, `/api/blocks/${member.id}`, { method: 'DELETE', token: owner.token });
+    }
+  });
+
+  await t.check('[F4] profile popout: activity, badge, connection, mutual server, call/message actions', async () => {
+    const owner = await registerUser(world, 'ui4pf', 'UI4 Prof Owner');
+    const target = await registerUser(world, 'ui4pft', 'UI4 Prof Target');
+    const guild = await createGuild(world, owner, 'UI4 Profile');
+    await addMember(world, guild, owner, target);
+    const act = await api(world, '/api/users/@me', {
+      method: 'PATCH',
+      token: target.token,
+      body: { activity: { type: 0, name: 'QA Game', details: 'QA Level 1' } },
+    });
+    eq(act.status, 200, 'set target activity');
+    const badge = await api(world, '/api/users/@me/badges/early_supporter', {
+      method: 'PUT',
+      token: target.token,
+    });
+    eq(badge.status, 200, 'set target badge');
+    const connUrl = `https://example.com/qa-popout-${world.tag}`;
+    const conn = await api(world, '/api/users/@me/connections', {
+      method: 'POST',
+      token: target.token,
+      body: { type: 'website', url: connUrl, name: 'QA Site', visibility: 1 },
+    });
+    eq(conn.status, 201, 'set target connection');
+
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const row = p.page.locator('.member-row', { hasText: target.displayName });
+      await row.waitFor({ timeout: 15000 });
+      await row.click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'View Profile' }).click();
+      await p.page.waitForSelector('.profile-popout', { timeout: 10000 });
+      const pop = p.page.locator('.profile-popout');
+      includes(await pop.locator('.profile-activity').innerText(), 'QA Game', 'popout activity name');
+      includes(await pop.locator('.profile-activity').innerText(), 'QA Level 1', 'popout activity details');
+      includes(await pop.locator('.profile-badges').innerText(), 'Early Supporter', 'popout badge');
+      const connLink = pop.locator('.profile-connection').first();
+      await connLink.waitFor({ timeout: 8000 });
+      includes(await connLink.innerText(), 'Website', 'popout connection label');
+      const href = await connLink.getAttribute('href');
+      assert(String(href || '').includes(connUrl), `popout connection href ${href}`);
+      await pop.locator(`.profile-mutual-server[title="${guild.name}"]`).waitFor({ timeout: 10000 });
+      includes(await pop.locator('.profile-mutual-servers').innerText(), guild.name, 'popout mutual server');
+      assert((await pop.locator('.profile-actions button', { hasText: 'Message' }).count()) >= 1, 'Message action missing');
+      assert((await pop.locator('.profile-actions button', { hasText: 'Call' }).count()) >= 1, 'Call action missing');
+      assert((await pop.locator('.profile-actions button', { hasText: 'Copy User ID' }).count()) >= 1, 'Copy User ID action missing');
+      return 'popout shows QA Game activity, Early Supporter badge, Website connection, shared guild, Message/Call/Copy actions';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] settings status expiry saves a future expiresAt; expired customStatus hidden', async () => {
+    const owner = await registerUser(world, 'ui4st', 'UI4 Status');
+    const guild = await createGuild(world, owner, 'UI4 Status');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.waitForSelector('button[aria-label="User settings"]', { timeout: 15000 });
+      await openSettings(p.page);
+      const statusText = `QA status ${world.tag}`;
+      const before = Date.now();
+      await p.page.fill('#settings-status-text', statusText);
+      await p.page.selectOption('#settings-status-expiry', '1800000');
+      await p.page.click('.settings-save-row button[type="submit"]');
+      let me = null;
+      for (let i = 0; i < 40; i++) {
+        me = await api(world, '/api/users/@me', { token: owner.token });
+        if (me.data.customStatus?.text === statusText) break;
+        await sleep(250);
+      }
+      eq(me.data.customStatus?.text, statusText, 'saved status text');
+      const exp = me.data.customStatus?.expiresAt;
+      assert(Number.isFinite(exp), `status expiresAt missing: ${JSON.stringify(me.data.customStatus)}`);
+      assert(exp >= before + 29 * 60 * 1000, `expiresAt too soon: ${exp - before}ms`);
+      assert(exp <= before + 31 * 60 * 1000, `expiresAt too far: ${exp - before}ms`);
+
+      const transientText = `QA transient ${world.tag}`;
+      const patch = await api(world, '/api/users/@me', {
+        method: 'PATCH',
+        token: owner.token,
+        body: { customStatus: { text: transientText, expiresAt: Date.now() + 2000 } },
+      });
+      eq(patch.status, 200, 'short expiry status patch');
+      const beforeExpiry = await api(world, '/api/users/@me', { token: owner.token });
+      eq(beforeExpiry.data.customStatus?.text, transientText, 'short status visible before expiry');
+      await sleep(2400);
+      const afterExpiry = await api(world, '/api/users/@me', { token: owner.token });
+      eq(afterExpiry.data.customStatus, null, 'expired status still public');
+      return `settings status expiry saved +30m; short-expiry status hidden after 2.4s`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] auto-idle flips an online user to idle after 5 minutes', async () => {
+    const owner = await registerUser(world, 'ui4idle', 'UI4 Idle');
+    const guild = await createGuild(world, owner, 'UI4 Idle');
+    const online = await api(world, '/api/users/@me', {
+      method: 'PATCH',
+      token: owner.token,
+      body: { presence: 'online' },
+    });
+    eq(online.status, 200, 'set online presence');
+    const cp = await newPage(browser, { token: owner.token });
+    try {
+      const hasClock = cp.page.clock && typeof cp.page.clock.install === 'function';
+      if (!hasClock) return { skip: true, detail: 'Playwright Clock API unavailable in this install' };
+      await cp.page.clock.install({ time: new Date() });
+      await cp.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await cp.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      await cp.page.waitForSelector('.rail-guild', { timeout: 20000 });
+      await cp.page.clock.fastForward(5 * 60 * 1000 + 16000);
+      let presence = null;
+      for (let i = 0; i < 30; i++) {
+        const me = await api(world, '/api/users/@me', { token: owner.token });
+        presence = me.data?.presence;
+        if (presence === 'idle') break;
+        await sleep(300);
+      }
+      eq(presence, 'idle', 'auto-idle presence after fast-forward');
+      return 'page.clock fastForward(5m16s) → presence idle persisted via PATCH /api/users/@me';
+    } finally {
+      await cp.ctx.close();
+    }
+  });
+}

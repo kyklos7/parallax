@@ -381,28 +381,53 @@ export default async function messagingSuite({ world, browser: _browser, t }) {
         body: { guildId: guild.id, permissions: '0' },
       });
       eq(install.status, 201, 'install app in guild');
-      const interRes = await api(world, '/api/interactions', {
-        method: 'POST',
-        token: m2.token,
-        body: { commandId: cmd.id, guildId: guild.id, channelId: ch, options: { text: 'hi' } },
-      });
-      eq(interRes.status, 201, 'invoke interaction');
-      const inter = interRes.data;
-      eq(inter.status, 'PENDING', 'interaction pending');
-      const cb = await api(world, `/api/interactions/${inter.id}/${inter.token}/callback`, {
-        method: 'POST',
-        body: { type: 4, data: { content: `qa-pong-${world.tag}` } },
-      });
-      eq(cb.status, 200, 'interaction callback');
-      eq(cb.data.message?.content, `qa-pong-${world.tag}`, 'callback message');
-      const twice = await api(world, `/api/interactions/${inter.id}/${inter.token}/callback`, {
-        method: 'POST',
-        body: { type: 4, data: { content: 'again' } },
-      });
-      eq(twice.status, 409, 'second callback');
-      const msgs = await api(world, `/api/channels/${ch}/messages?limit=10`, { token: m1.token });
-      assert(msgs.data.some((m) => m.id === cb.data.message.id), 'bot response not in channel');
-      return `app ${app.id}, command qa-ping, interaction → pong; 2nd callback 409`;
+      const botWs = await wsClient(world, botToken);
+      try {
+        botWs.clear();
+        const interRes = await api(world, '/api/interactions', {
+          method: 'POST',
+          token: m2.token,
+          body: { commandId: cmd.id, guildId: guild.id, channelId: ch, options: { text: 'hi' } },
+        });
+        eq(interRes.status, 201, 'invoke interaction');
+        const inter = interRes.data;
+        eq(inter.status, 'PENDING', 'interaction pending');
+        // Audit-2: the interaction token is bot-only (never returned to the
+        // invoking user); the bot receives it on INTERACTION_CREATE.
+        assert(!inter.token, 'interaction token leaked to invoking user');
+        const evt = await botWs.waitFor(
+          (f) => f.type === 'INTERACTION_CREATE' && f.data?.id === inter.id,
+          { timeout: 8000, label: 'INTERACTION_CREATE' }
+        );
+        const token = evt.data.token;
+        assert(typeof token === 'string' && token.length > 10, 'bot interaction token missing');
+
+        const wrongAuth = await api(world, `/api/interactions/${inter.id}/${token}/callback`, {
+          method: 'POST',
+          token: m2.token,
+          body: { type: 4, data: { content: 'not allowed' } },
+        });
+        eq(wrongAuth.status, 403, 'callback with invoking user token');
+
+        const cb = await api(world, `/api/interactions/${inter.id}/${token}/callback`, {
+          method: 'POST',
+          auth: `Bot ${botToken}`,
+          body: { type: 4, data: { content: `qa-pong-${world.tag}` } },
+        });
+        eq(cb.status, 200, 'interaction callback');
+        eq(cb.data.message?.content, `qa-pong-${world.tag}`, 'callback message');
+        const twice = await api(world, `/api/interactions/${inter.id}/${token}/callback`, {
+          method: 'POST',
+          auth: `Bot ${botToken}`,
+          body: { type: 4, data: { content: 'again' } },
+        });
+        eq(twice.status, 409, 'second callback');
+        const msgs = await api(world, `/api/channels/${ch}/messages?limit=10`, { token: m1.token });
+        assert(msgs.data.some((m) => m.id === cb.data.message.id), 'bot response not in channel');
+        return `app ${app.id}, command qa-ping, interaction → pong; token bot-only; user-auth callback 403; 2nd callback 409`;
+      } finally {
+        await botWs.close();
+      }
     });
   } finally {
     for (const c of clients) {

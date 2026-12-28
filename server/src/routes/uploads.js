@@ -1,6 +1,7 @@
 import express from 'express';
 import { db, getChannelRow, getGuildRow, writeAudit } from '../db.js';
-import { authRequired } from '../auth.js';
+import crypto from 'node:crypto';
+import { authRequired, bearerToken, verifyToken } from '../auth.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { attachmentPublic, emojiPublic, stickerPublic } from '../serialize.js';
 import { uploadAny, uploadImage, saveUploadedFile } from '../storage.js';
@@ -39,11 +40,33 @@ router.post('/api/uploads', authRequired, uploadAny.single('file'), (req, res) =
 
 router.get('/api/voice/config', (req, res) => {
   const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-  if (process.env.TURN_URL) {
-    const entry = { urls: [process.env.TURN_URL] };
-    if (process.env.TURN_USERNAME) entry.username = process.env.TURN_USERNAME;
-    if (process.env.TURN_PASSWORD) entry.credential = process.env.TURN_PASSWORD;
-    iceServers.push(entry);
+  const turnUrl = process.env.TURN_URL;
+  if (turnUrl) {
+    const urls = String(turnUrl)
+      .split(',')
+      .map((u) => u.trim())
+      .filter(Boolean);
+    const secret = process.env.TURN_SECRET;
+    if (secret && urls.length) {
+      // coturn REST auth (use-auth-secret): username = "<unix-expiry>:<identity>", credential = base64(HMAC-SHA1(secret, username)).
+      let identity = null;
+      const tok = bearerToken(req);
+      const payload = tok ? verifyToken(tok) : null;
+      if (payload && db.prepare('SELECT 1 AS ok FROM users WHERE id = ?').get(payload.sub)) {
+        identity = payload.sub;
+      }
+      if (!identity) identity = crypto.randomBytes(8).toString('hex');
+      const expiry = Math.floor(Date.now() / 1000) + 3600;
+      const username = `${expiry}:${identity}`;
+      const credential = crypto.createHmac('sha1', secret).update(username).digest('base64');
+      iceServers.push({ urls, username, credential });
+    } else if (urls.length) {
+      // Static credential fallback when no shared secret is configured.
+      const entry = { urls };
+      if (process.env.TURN_USERNAME) entry.username = process.env.TURN_USERNAME;
+      if (process.env.TURN_PASSWORD) entry.credential = process.env.TURN_PASSWORD;
+      iceServers.push(entry);
+    }
   }
   res.json({ iceServers });
 });

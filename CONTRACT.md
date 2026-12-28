@@ -385,7 +385,7 @@ WS: client sends `{type:"SOUNDBOARD_SEND",data:{channelId,soundId}}` while in th
 ### Voice config
 | Method | Path | Response |
 |---|---|---|
-| GET | `/api/voice/config` | `{iceServers:[{urls:["stun:stun.l.google.com:19302"]}]}`; when env `TURN_URL` is set, appends `{urls:[TURN_URL],username:TURN_USERNAME,credential:TURN_PASSWORD}`. Public. |
+| GET | `/api/voice/config` | `{iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},{urls:[...],username,credential}]}`. **Ephemeral coturn REST credentials**: when `TURN_SECRET` is set, `TURN_URL` (comma-separated URLs → array) yields `username = "<unixExpiry>:<identity>"` (`unixExpiry = now + 3600s`; identity = authenticated user's id when a valid Bearer JWT is supplied, otherwise random hex) and `credential = base64(HMAC-SHA1(TURN_SECRET, username))`. Without `TURN_SECRET`, falls back to static `{urls, username:TURN_USERNAME, credential:TURN_PASSWORD}` if those envs are set. STUN entries always included; `TURN_SECRET` is never exposed. Public (auth optional, used only to bind the username identity). |
 
 ### Webhooks
 | Method | Path | Body / Query | Response |

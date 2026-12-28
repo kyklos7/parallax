@@ -534,7 +534,25 @@ function ChannelSidebar({
   onCopyServerIcon,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [addMenu, setAddMenu] = useState(null);
   const [guildNotif, setGuildNotif] = useState({ level: null, mutedUntil: null });
+  useEffect(() => {
+    if (!addMenu) return undefined;
+    const onDown = (e) => {
+      if (e.target && e.target.closest && e.target.closest('.add-channel-menu')) return;
+      if (e.target && e.target.closest && e.target.closest('.category-add')) return;
+      setAddMenu(null);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setAddMenu(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [addMenu]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -590,59 +608,39 @@ function ChannelSidebar({
     { label: 'For 24 Hours', seconds: 86400 },
   ];
 
+  // Discord's server-name dropdown, top to bottom: Server Boost · Invite to
+  // Server · Server Settings · Create Channel · Create Category · Create
+  // Event · App Directory · Notification Settings · Privacy Settings ·
+  // Edit Per-server Profile · Hide Muted Channels · Copy Server Info.
   const guildMenuItems = [
-    onMarkRead ? { label: 'Mark As Read', icon: <CheckIcon size={15} />, onClick: () => onMarkRead() } : null,
+    onBoost ? { label: 'Server Boost', icon: <GiftIcon size={15} />, onClick: () => onBoost() } : null,
     { divider: true },
-    onInvite ? { label: 'Invite to Server', icon: <LinkIcon size={15} />, onClick: () => onInvite() } : null,
+    onInvite ? { label: 'Invite to Server', icon: <UserPlusIcon size={15} />, onClick: () => onInvite() } : null,
+    onOpenSettings ? { label: 'Server Settings', icon: <GearIcon size={15} />, onClick: () => onOpenSettings() } : null,
+    onCreateChannel ? { label: 'Create Channel', icon: <PlusIcon size={15} />, onClick: () => onCreateChannel(null) } : null,
+    onCreateCategory ? { label: 'Create Category', icon: <PlusIcon size={15} />, onClick: () => onCreateCategory() } : null,
+    onCreateEvent ? { label: 'Create Event', icon: <GiftIcon size={15} />, onClick: () => onCreateEvent() } : null,
+    onOpenAppDirectory
+      ? { label: 'App Directory', icon: <SparkleIcon size={15} />, onClick: () => onOpenAppDirectory() }
+      : null,
     { divider: true },
-    {
-          label: 'Mute Server',
-          icon: <BellIcon size={15} />,
-          hint: guildMuted ? 'Muted' : guildNotif.level === 'none' ? 'Nothing' : null,
-          children: [
-            ...MUTE_OPTIONS.map((o) => ({
-              label: o.label,
-              icon: <BellIcon size={15} />,
-              onClick: () => muteGuild(o.seconds),
-            })),
-            {
-              label: 'Until I turn it back on',
-              icon: <BellIcon size={15} />,
-              checked: guildNotif.level === 'none' && !guildMuted,
-              onClick: () => muteGuild('until'),
-            },
-          ],
-        },
     onOpenNotifications
       ? {
           label: 'Notification Settings',
           icon: <BellIcon size={15} />,
           hint: guildNotifLabel,
-          children: [
-            {
-              label: 'All Messages',
-              icon: <CheckIcon size={15} />,
-              checked: guildNotif.level === 'all',
-              onClick: () => setGuildLevel('all'),
-            },
-            {
-              label: 'Only @mentions',
-              icon: <BellIcon size={15} />,
-              checked: guildNotif.level === 'mentions',
-              onClick: () => setGuildLevel('mentions'),
-            },
-            {
-              label: 'Nothing',
-              icon: <CloseIcon size={15} />,
-              checked: guildNotif.level === 'none',
-              onClick: () => setGuildLevel('none'),
-            },
-          ],
+          onClick: () => onOpenNotifications(),
         }
+      : null,
+    onOpenPrivacy ? { label: 'Privacy Settings', icon: <ShieldIcon size={15} />, onClick: () => onOpenPrivacy() } : null,
+    { divider: true },
+    onEditServerProfile
+      ? { label: 'Edit Per-server Profile', icon: <EditIcon size={15} />, onClick: () => onEditServerProfile() }
       : null,
     onToggleHideMuted
       ? {
           label: 'Hide Muted Channels',
+          icon: <EyeOffIcon size={15} />,
           checkbox: true,
           checked: !!hideMutedChannels,
           keepOpen: true,
@@ -650,32 +648,18 @@ function ChannelSidebar({
         }
       : null,
     { divider: true },
-    onOpenSettings
+    onCopyServerId || onCopyServerIcon
       ? {
-          label: 'Server Settings',
-          icon: <GearIcon size={15} />,
+          label: 'Copy Server Info',
+          icon: <CopyIcon size={15} />,
           children: [
-            { label: 'Server Profile', icon: <GearIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('profile') },
-            { label: 'Engagement', icon: <GiftIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('engagement') },
-            { label: 'Boost Perks', icon: <StarIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('boosts') },
-            { label: 'Emoji', icon: <SmileIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('emoji') },
-            { label: 'Stickers', icon: <StickerIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('stickers') },
-            { label: 'Soundboard', icon: <VolumeIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('soundboard') },
-            {
-              label: 'App Directory',
-              icon: <SearchIcon size={15} />,
-              external: true,
-              onClick: () => (onOpenSettingsSection || onOpenSettings)('appdirectory'),
-            },
-          ],
+            onCopyServerId ? { label: 'Copy Server ID', icon: <CopyIcon size={15} />, onClick: () => onCopyServerId() } : null,
+            onCopyServerIcon
+              ? { label: 'Copy Server Icon Image Link', icon: <LinkIcon size={15} />, onClick: () => onCopyServerIcon() }
+              : null,
+          ].filter(Boolean),
         }
       : null,
-    onOpenPrivacy ? { label: 'Privacy Settings', icon: <ShieldIcon size={15} />, onClick: () => onOpenPrivacy() } : null,
-    onEditServerProfile
-      ? { label: 'Edit Per-server Profile', icon: <EditIcon size={15} />, onClick: () => onEditServerProfile() }
-      : null,
-    { divider: true },
-    onCreateEvent ? { label: 'Create Event', icon: <GiftIcon size={15} />, onClick: () => onCreateEvent() } : null,
     { divider: true },
     onMoveFirst || onMoveLast || onMoveToFolder
       ? {
@@ -718,19 +702,6 @@ function ChannelSidebar({
           icon: <DoorIcon size={15} />,
           danger: true,
           onClick: () => onLeaveServer(),
-        }
-      : null,
-    { divider: true },
-    onCopyServerId || onCopyServerIcon
-      ? {
-          label: 'Copy Server Info',
-          icon: <CopyIcon size={15} />,
-          children: [
-            onCopyServerId ? { label: 'Copy Server ID', icon: <CopyIcon size={15} />, onClick: () => onCopyServerId() } : null,
-            onCopyServerIcon
-              ? { label: 'Copy Server Icon Image Link', icon: <LinkIcon size={15} />, onClick: () => onCopyServerIcon() }
-              : null,
-          ].filter(Boolean),
         }
       : null,
   ].filter(Boolean);
@@ -898,6 +869,68 @@ function ChannelSidebar({
   }
 
   function renderChannel(c) {
+    return renderChannelRow(c);
+  }
+
+  // Channels pinned to the top of the sidebar keep their pin glyph plus the
+  // add-member and gear hover actions (Discord's Pinned Channels section).
+  const pinnedList = (pinnedChannels || [])
+    .map((id) => (channels || []).find((c) => String(c.id) === String(id)))
+    .filter((c) => c && c.type !== 4);
+
+  function renderPinnedChannel(c) {
+    const active = c.id === activeChannelId;
+    const isVoice = c.type === 2 || c.type === 13;
+    return (
+      <SidebarChannelButton
+        key={`pinned-${c.id}`}
+        channel={c}
+        className={`channel-row pinned-row ${active ? 'active' : ''}`}
+        accent={c.accent || null}
+        onSelect={() => (isVoice ? onVoiceChannelClick && onVoiceChannelClick(c) : onSelectChannel(c.id))}
+        onContextMenu={onChannelContextMenu}
+        title={isVoice ? `Join ${c.name}` : `${c.name}`}
+        actions={
+          <>
+            <button
+              type="button"
+              aria-label={`Create invite for ${c.name}`}
+              title="Create invite"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInvite && onInvite(c.id);
+              }}
+            >
+              <UserPlusIcon size={15} />
+            </button>
+            <button
+              type="button"
+              aria-label={`Edit ${c.name}`}
+              title="Edit channel"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditChannel && onEditChannel(c);
+              }}
+            >
+              <GearIcon size={15} />
+            </button>
+          </>
+        }
+      >
+        <span className="pinned-glyph" aria-hidden="true">
+          {isVoice ? (
+            <VolumeIcon size={20} className="channel-icon" />
+          ) : (
+            <HashIcon size={20} className="channel-icon" />
+          )}
+          <PinIcon size={10} className="pinned-glyph-pin" />
+        </span>
+        <span className="channel-name">{c.name}</span>
+      </SidebarChannelButton>
+    );
+  }
+
+  function renderChannelRow(c) {
     const active = c.id === activeChannelId;
     const isVoice = c.type === 2 || c.type === 13;
     if (hideMutedChannels && !active && mutedIds.has(String(c.id))) return null;
@@ -1017,8 +1050,20 @@ function ChannelSidebar({
         onSelect={() => onSelectChannel(c.id)}
         onContextMenu={onChannelContextMenu}
         dragProps={dragProps}
+        title={`Text${c.nsfw ? ' (Spoiler)' : ''}`}
         actions={
           <>
+            <button
+              type="button"
+              aria-label={`Create invite for ${c.name}`}
+              title="Create invite"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInvite && onInvite(c.id);
+              }}
+            >
+              <UserPlusIcon size={15} />
+            </button>
             <button
               type="button"
               aria-label={`Edit ${c.name}`}
@@ -1042,23 +1087,104 @@ function ChannelSidebar({
 
   return (
     <aside className="sidebar" style={{ width: sidebarW, flexBasis: sidebarW }}>
-      <button
-        className={`sidebar-header ${menuOpen ? 'open' : ''}`}
-        aria-label="Server menu"
-        aria-expanded={menuOpen}
-        onClick={(e) => {
-          e.stopPropagation();
-          setMenuOpen((v) => !v);
-        }}
-      >
-        <span className="sidebar-guild-name">{guild.name}</span>
-        <ChevronIcon size={16} />
-      </button>
+      <div className="sidebar-header-row">
+        <button
+          className={`sidebar-header ${menuOpen ? 'open' : ''}`}
+          aria-label="Server menu"
+          aria-expanded={menuOpen}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMenuOpen((v) => !v);
+          }}
+        >
+          <span className="sidebar-guild-name">{guild.name}</span>
+          <ChevronIcon size={16} className={menuOpen ? 'sidebar-chevron-open' : ''} />
+        </button>
+        {onInvite ? (
+          <button
+            type="button"
+            className="sidebar-invite"
+            aria-label="Invite to Server"
+            title="Invite to Server"
+            onClick={(e) => {
+              e.stopPropagation();
+              onInvite();
+            }}
+          >
+            <UserPlusIcon size={18} />
+          </button>
+        ) : null}
+      </div>
       {menuOpen ? (
         <div className="guild-menu" role="menu" onClick={(e) => e.stopPropagation()}>
           <GuildMenuList items={guildMenuItems} onClose={() => setMenuOpen(false)} />
         </div>
       ) : null}
+      {addMenu ? (
+        <div
+          className="guild-menu add-channel-menu"
+          role="menu"
+          style={{ position: 'fixed', left: addMenu.x, top: addMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <GuildMenuList
+            onClose={() => setAddMenu(null)}
+            items={[
+              onToggleHideMuted
+                ? {
+                    label: 'Hide Muted Channels',
+                    icon: <EyeOffIcon size={15} />,
+                    checkbox: true,
+                    checked: !!hideMutedChannels,
+                    keepOpen: true,
+                    onClick: () => onToggleHideMuted(),
+                  }
+                : null,
+              { divider: true },
+              {
+                label: 'Create Channel',
+                icon: <PlusIcon size={15} />,
+                onClick: () => {
+                  if (addMenu.voice) onCreateVoiceChannel && onCreateVoiceChannel(addMenu.parentId);
+                  else onCreateChannel(addMenu.parentId);
+                  setAddMenu(null);
+                },
+              },
+              onCreateCategory
+                ? {
+                    label: 'Create Category',
+                    icon: <PlusIcon size={15} />,
+                    onClick: () => {
+                      onCreateCategory();
+                      setAddMenu(null);
+                    },
+                  }
+                : null,
+              onInvite
+                ? {
+                    label: 'Invite to Server',
+                    icon: <UserPlusIcon size={15} />,
+                    onClick: () => {
+                      onInvite();
+                      setAddMenu(null);
+                    },
+                  }
+                : null,
+            ].filter(Boolean)}
+          />
+        </div>
+      ) : null}
+
+      <div className="sidebar-chrome">
+        <button type="button" className="sidebar-chrome-row" onClick={() => onOpenEvents && onOpenEvents()}>
+          <GiftIcon size={16} />
+          <span>Events</span>
+        </button>
+        <button type="button" className="sidebar-chrome-row" onClick={() => onBoost && onBoost()}>
+          <SparkleIcon size={16} />
+          <span>Server Boosts</span>
+        </button>
+      </div>
 
       {upcomingEvents.length ? (
         <div className="sidebar-events" data-testid="sidebar-upcoming-events">
@@ -1090,6 +1216,12 @@ function ChannelSidebar({
       ) : null}
 
       <div className="channels-scroll" tabIndex={0}>
+        {pinnedList.length ? (
+          <div className="pinned-section">
+            <div className="pinned-heading">Pinned Channels</div>
+            {pinnedList.map((c) => renderPinnedChannel(c))}
+          </div>
+        ) : null}
         {categories.map((cat) => {
           const isCollapsed = !!collapsed[cat.id];
           const children = nonCats.filter((c) => c.parentId === cat.id).sort(byPos);
@@ -1125,7 +1257,11 @@ function ChannelSidebar({
                   className="category-add"
                   aria-label={`Create channel in ${cat.name}`}
                   title="Create Channel"
-                  onClick={() => onCreateChannel(cat.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setAddMenu({ x: r.left - 180, y: r.bottom + 4, parentId: cat.id });
+                  }}
                 >
                   <PlusIcon size={16} />
                 </button>
@@ -1140,7 +1276,16 @@ function ChannelSidebar({
             <span className="category-name">
               <ChevronIcon size={12} /> Text Channels
             </span>
-            <button className="category-add" aria-label="Create channel" title="Create Channel" onClick={() => onCreateChannel()}>
+            <button
+              className="category-add"
+              aria-label="Create channel"
+              title="Create Channel"
+              onClick={(e) => {
+                e.stopPropagation();
+                const r = e.currentTarget.getBoundingClientRect();
+                setAddMenu({ x: r.left - 180, y: r.bottom + 4, parentId: null });
+              }}
+            >
               <PlusIcon size={16} />
             </button>
           </div>
@@ -1152,7 +1297,16 @@ function ChannelSidebar({
               <span className="category-name">
                 <ChevronIcon size={12} /> Voice Channels
               </span>
-              <button className="category-add" aria-label="Create voice channel" title="Create Voice Channel" onClick={() => onCreateVoiceChannel && onCreateVoiceChannel()}>
+              <button
+                className="category-add"
+                aria-label="Create voice channel"
+                title="Create Voice Channel"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setAddMenu({ x: r.left - 180, y: r.bottom + 4, parentId: null, voice: true });
+                }}
+              >
                 <PlusIcon size={16} />
               </button>
             </div>
@@ -5067,6 +5221,105 @@ function CreateChannelModal({
   );
 }
 
+// Discord's Create Category modal: Category Name + emoji button, Private
+// Category toggle with the "linked channels match this setting" helper.
+function CreateCategoryModal({ onClose, onSubmit }) {
+  const [name, setName] = useState('');
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit(name.trim(), isPrivate);
+    } catch (err) {
+      setError(err.message || 'Could not create the category');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title={null} onClose={onClose} className="create-channel-modal">
+      <form onSubmit={submit}>
+        <div className="discord-modal-head">
+          <h2 className="discord-modal-title">Create Category</h2>
+          <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>
+            <CloseIcon size={18} />
+          </button>
+        </div>
+        <div className="cc-section-title">Category Name</div>
+        <div className="cc-name-wrap">
+          <input
+            id="category-name"
+            className="cc-name-input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="New Category"
+            maxLength={100}
+            autoFocus
+            required
+          />
+          <button
+            type="button"
+            className="cc-name-emoji"
+            aria-label="Insert emoji"
+            onClick={() => setEmojiOpen((v) => !v)}
+          >
+            <SmileIcon size={18} />
+          </button>
+          {emojiOpen ? (
+            <div className="cc-emoji-pop">
+              <EmojiPicker
+                onPick={(char) => {
+                  setName((v) => (v + char).slice(0, 100));
+                  setEmojiOpen(false);
+                }}
+                onClose={() => setEmojiOpen(false)}
+              />
+            </div>
+          ) : null}
+        </div>
+        <div className="cc-private-row">
+          <span className="cc-private-copy">
+            <span className="cc-private-title">
+              <LockGlyph size={14} />
+              Private Category
+            </span>
+            <span className="cc-helper">
+              By making a category private, only select members and roles will be able to view this category. Linked
+              channels in this category will automatically match to this setting.
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPrivate}
+            aria-label="Private Category"
+            className={`cc-switch ${isPrivate ? 'on' : ''}`}
+            onClick={() => setIsPrivate((v) => !v)}
+          >
+            <span className="cc-switch-knob" />
+          </button>
+        </div>
+        {error ? <div className="field-error">{error}</div> : null}
+        <div className="modal-actions cc-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
+            {busy ? 'Creating…' : 'Create Category'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function InviteModal({ invite, guild, onClose, onCreate }) {
   const [current, setCurrent] = useState(invite);
   const [copied, setCopied] = useState(false);
@@ -7350,13 +7603,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         }
       );
     }
-    if (isVoice) {
-      items.push(
-        { divider: true },
-        { label: 'Invite to Listen Along', hint: 'Spotify', onClick: () => openInvite(c.id) }
-      );
-    }
     items.push(
+      { divider: true },
+      { label: 'Invite to Listen Along', hint: 'Spotify', onClick: () => openInvite(c.id) },
       { divider: true },
       { label: 'Copy Channel ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(c.id) }
     );
@@ -8049,6 +8298,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
     }
     if (channel.type !== 4) navigate(`/channels/${guildId}/${channel.id}`);
+  }
+
+  async function handleCreateCategory(name, isPrivate) {
+    if (!guildId) return;
+    const channel = await createGuildChannel(guildId, { name, type: 4 });
+    addChannel(channel);
+    setModal(null);
+    setDrawerOpen(false);
+    setChannelParent(null);
+    if (isPrivate) {
+      try {
+        await putOverwrite(channel.id, guildId, {
+          type: 'role',
+          allow: '0',
+          deny: String(VIEW_CHANNEL_BIT),
+        });
+      } catch {
+        showToast('Category created, but its private permission could not be applied.');
+      }
+    }
   }
 
   async function handleReorderChannels(list) {
@@ -9284,9 +9553,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onBoost={() => boostGuild(activeGuild)}
                 onCreateEvent={() => setEventsOpen(true)}
                 onCreateCategory={() => {
-                  setChannelType(4);
                   setChannelParent(null);
-                  setModal('channel');
+                  setModal('category');
                 }}
                 onOpenNotifications={() => {
                   setMenuOpen(false);
@@ -9963,6 +10231,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           categories={(channels || []).filter((c) => c.type === 4)}
           members={guildDetail?.members || []}
           roles={guildDetail?.roles || []}
+        />
+      ) : null}
+      {modal === 'category' ? (
+        <CreateCategoryModal
+          onClose={() => {
+            setModal(null);
+            setChannelParent(null);
+          }}
+          onSubmit={handleCreateCategory}
         />
       ) : null}
       {modal === 'invite' && invite ? (

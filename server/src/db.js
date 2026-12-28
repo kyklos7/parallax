@@ -864,6 +864,21 @@ if (db.pragma('user_version', { simple: true }) < 22) {
   db.pragma('foreign_keys = ON');
 }
 
+// Built-in stickers are permanent fixtures: re-seed them on every startup so a
+// purge/cleanup of `stickers` (or a legacy DB that skipped migration 22's body)
+// can never leave the builtin packs empty. INSERT OR IGNORE keeps this idempotent.
+if (hasColumn('stickers', 'builtin')) {
+  const reseed = db.prepare(
+    'INSERT OR IGNORE INTO stickers (id, guild_id, name, description, url, uploader_id, created_at, builtin) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+  );
+  const tx = db.transaction(() => {
+    BUILTIN_STICKERS.forEach((s, i) => {
+      reseed.run(s.id, 'builtin', s.name, s.pack, s.url, 'system', 1798000000000 + i);
+    });
+  });
+  tx();
+}
+
 if (db.pragma('user_version', { simple: true }) < 21) {
   const migrate = db.transaction(() => {
     addColumn('guilds', 'show_members_channel_list', 'show_members_channel_list INTEGER NOT NULL DEFAULT 0');

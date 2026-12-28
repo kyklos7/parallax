@@ -125,6 +125,9 @@ import {
   railPrefsFromServer,
   removeFromFolder,
   createFolder,
+  moveGuildInOrder,
+  placeGuildAtEnd,
+  placeGuildAtStart,
   saveRailPrefs,
 } from './lib/rail.js';
 import {
@@ -363,6 +366,107 @@ function ChannelUnreadBadge({ channelId, readStates, unreadLocal }) {
   return <span className="channel-unread-badge">{n > 99 ? '99+' : n}</span>;
 }
 
+/**
+ * Discord-style guild dropdown menu. Renders nested items with a right-hand
+ * flyout on hover (or click for touch/keyboard) and supports side hints
+ * (e.g. Notification Settings → "All Messages") plus a right-side checkbox.
+ *
+ * items: [{
+ *   label, icon?, hint?, danger?, disabled?, checked?, checkbox?, onClick?,
+ *   children?: [items]
+ * } | { divider: true }]
+ */
+function GuildMenuList({ items, onClose, depth = 0 }) {
+  const [openSub, setOpenSub] = useState(null);
+  return (
+    <div className={depth ? 'guild-menu-submenu' : 'guild-menu-list'} role={depth ? 'menu' : undefined}>
+      {items.filter(Boolean).map((item, i) => {
+        if (item.divider) return <div className="guild-menu-divider" key={`d${i}`} />;
+        if (Array.isArray(item.children)) {
+          const open = openSub === i;
+          return (
+            <div
+              className="guild-menu-sub-wrap"
+              key={item.label || i}
+              onMouseEnter={() => setOpenSub(i)}
+              onMouseLeave={() => setOpenSub((v) => (v === i ? null : v))}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className={`guild-menu-item guild-menu-has-sub ${item.disabled ? 'disabled' : ''}`}
+                disabled={item.disabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenSub(open ? null : i);
+                }}
+              >
+                {item.icon ? <span className="guild-menu-icon">{item.icon}</span> : null}
+                <span className="guild-menu-label">
+                  <span className="guild-menu-text">{item.label}</span>
+                  {item.hint ? <span className="guild-menu-subtext">{item.hint}</span> : null}
+                </span>
+                {item.checked ? <span className="guild-menu-tick" aria-hidden="true">✓</span> : null}
+                <span className="guild-menu-chev" aria-hidden="true">
+                  <ChevronIcon size={14} />
+                </span>
+              </button>
+              {open && item.children.length ? (
+                <GuildMenuList items={item.children} onClose={onClose} depth={depth + 1} />
+              ) : null}
+            </div>
+          );
+        }
+        const isCheck = item.checkbox || item.checked;
+        return (
+          <button
+            type="button"
+            key={item.label || i}
+            role={item.checkbox ? 'menuitemcheckbox' : 'menuitem'}
+            aria-checked={item.checkbox ? !!item.checked : undefined}
+            className={`guild-menu-item ${item.danger ? 'danger' : ''} ${item.checked ? 'is-selected' : ''} ${
+              item.disabled ? 'disabled' : ''
+            }`}
+            disabled={item.disabled}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (item.disabled) return;
+              if (item.keepOpen) {
+                item.onClick?.();
+                return;
+              }
+              if (onClose && depth === 0) onClose();
+              item.onClick?.();
+            }}
+          >
+            {item.icon ? (
+              <span className="guild-menu-icon">{item.icon}</span>
+            ) : (
+              <span className="guild-menu-icon guild-menu-icon-spacer" aria-hidden="true" />
+            )}
+            <span className="guild-menu-label">
+              <span className="guild-menu-text">{item.label}</span>
+              {item.hint ? <span className="guild-menu-subtext">{item.hint}</span> : null}
+            </span>
+            {item.checked && !item.checkbox ? (
+              <span className="guild-menu-tick" aria-hidden="true">
+                ✓
+              </span>
+            ) : null}
+            {isCheck ? (
+              <span className="guild-menu-check-box" aria-hidden="true">
+                {item.checked ? '✓' : ''}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function ChannelSidebar({
   guild,
   channels,
@@ -407,8 +511,222 @@ function ChannelSidebar({
   onCopyServerInfo,
   hideMutedChannels = false,
   onToggleHideMuted,
+  onMarkRead,
+  onOpenSettingsSection,
+  folders = [],
+  guildFolderId = null,
+  canMoveFirst = false,
+  canMoveLast = false,
+  onMoveToFolder,
+  onRemoveFromFolder,
+  onMoveFirst,
+  onMoveLast,
+  onReportServer,
+  onLeaveServer,
+  onCopyServerId,
+  onCopyServerIcon,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [guildNotif, setGuildNotif] = useState({ level: null, mutedUntil: null });
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    let cancelled = false;
+    fetchNotificationSettings()
+      .then((res) => {
+        if (cancelled || !res) return;
+        const found = (res.guilds || []).find((x) => String(x.guildId ?? x.id) === String(guild.id));
+        setGuildNotif({
+          level: found ? found.level || 'all' : null,
+          mutedUntil: found ? found.mutedUntil || null : null,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [menuOpen, guild.id]);
+
+  const guildNotifLabel =
+    guildNotif.level === 'none'
+      ? 'Nothing'
+      : guildNotif.level === 'mentions'
+      ? 'Only @mentions'
+      : 'All Messages';
+  const guildMuted = !!(guildNotif.mutedUntil && guildNotif.mutedUntil > Date.now());
+  const isOwner = guild.ownerId && user && guild.ownerId === user.id;
+
+  async function setGuildLevel(level) {
+    setGuildNotif((prev) => ({ ...prev, level }));
+    try {
+      await patchNotificationSettings({ scope: 'guild', id: guild.id, level });
+    } catch {
+      /* menu state re-syncs next open */
+    }
+  }
+
+  function muteGuild(seconds) {
+    if (seconds === 'until') {
+      setGuildNotif((prev) => ({ ...prev, level: 'none', mutedUntil: null }));
+      patchNotificationSettings({ scope: 'guild', id: guild.id, level: 'none', mutedUntil: null }).catch(() => {});
+      return;
+    }
+    const until = Date.now() + seconds * 1000;
+    setGuildNotif((prev) => ({ ...prev, mutedUntil: until }));
+    patchNotificationSettings({ scope: 'guild', id: guild.id, muteSeconds: seconds }).catch(() => {});
+  }
+  const MUTE_OPTIONS = [
+    { label: 'For 15 Minutes', seconds: 900 },
+    { label: 'For 1 Hour', seconds: 3600 },
+    { label: 'For 3 Hours', seconds: 10800 },
+    { label: 'For 8 Hours', seconds: 28800 },
+    { label: 'For 24 Hours', seconds: 86400 },
+  ];
+
+  const guildMenuItems = [
+    onMarkRead ? { label: 'Mark As Read', icon: <CheckIcon size={15} />, onClick: () => onMarkRead() } : null,
+    { divider: true },
+    onInvite ? { label: 'Invite to Server', icon: <LinkIcon size={15} />, onClick: () => onInvite() } : null,
+    { divider: true },
+    {
+          label: 'Mute Server',
+          icon: <BellIcon size={15} />,
+          hint: guildMuted ? 'Muted' : guildNotif.level === 'none' ? 'Nothing' : null,
+          children: [
+            ...MUTE_OPTIONS.map((o) => ({
+              label: o.label,
+              icon: <BellIcon size={15} />,
+              onClick: () => muteGuild(o.seconds),
+            })),
+            {
+              label: 'Until I turn it back on',
+              icon: <BellIcon size={15} />,
+              checked: guildNotif.level === 'none' && !guildMuted,
+              onClick: () => muteGuild('until'),
+            },
+          ],
+        },
+    onOpenNotifications
+      ? {
+          label: 'Notification Settings',
+          icon: <BellIcon size={15} />,
+          hint: guildNotifLabel,
+          children: [
+            {
+              label: 'All Messages',
+              icon: <CheckIcon size={15} />,
+              checked: guildNotif.level === 'all',
+              onClick: () => setGuildLevel('all'),
+            },
+            {
+              label: 'Only @mentions',
+              icon: <BellIcon size={15} />,
+              checked: guildNotif.level === 'mentions',
+              onClick: () => setGuildLevel('mentions'),
+            },
+            {
+              label: 'Nothing',
+              icon: <CloseIcon size={15} />,
+              checked: guildNotif.level === 'none',
+              onClick: () => setGuildLevel('none'),
+            },
+          ],
+        }
+      : null,
+    onToggleHideMuted
+      ? {
+          label: 'Hide Muted Channels',
+          checkbox: true,
+          checked: !!hideMutedChannels,
+          keepOpen: true,
+          onClick: () => onToggleHideMuted(),
+        }
+      : null,
+    { divider: true },
+    onOpenSettings
+      ? {
+          label: 'Server Settings',
+          icon: <GearIcon size={15} />,
+          children: [
+            { label: 'Server Profile', icon: <GearIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('profile') },
+            { label: 'Engagement', icon: <GiftIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('engagement') },
+            { label: 'Boost Perks', icon: <StarIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('boosts') },
+            { label: 'Emoji', icon: <SmileIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('emoji') },
+            { label: 'Stickers', icon: <StickerIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('stickers') },
+            { label: 'Soundboard', icon: <VolumeIcon size={15} />, onClick: () => (onOpenSettingsSection || onOpenSettings)('soundboard') },
+            {
+              label: 'App Directory',
+              icon: <SearchIcon size={15} />,
+              hint: '↗',
+              onClick: () => (onOpenSettingsSection || onOpenSettings)('appdirectory'),
+            },
+          ],
+        }
+      : null,
+    onOpenPrivacy ? { label: 'Privacy Settings', icon: <ShieldIcon size={15} />, onClick: () => onOpenPrivacy() } : null,
+    onEditServerProfile
+      ? { label: 'Edit Per-server Profile', icon: <EditIcon size={15} />, onClick: () => onEditServerProfile() }
+      : null,
+    { divider: true },
+    onCreateEvent ? { label: 'Create Event', icon: <GiftIcon size={15} />, onClick: () => onCreateEvent() } : null,
+    { divider: true },
+    onMoveFirst || onMoveLast || onMoveToFolder
+      ? {
+          label: 'Move to...',
+          icon: <MoreIcon size={15} />,
+          children: [
+            {
+              label: 'Folder',
+              icon: <ChevronIcon size={15} />,
+              children: [
+                onRemoveFromFolder
+                  ? {
+                      label: 'No Folder',
+                      checked: !guildFolderId,
+                      disabled: !guildFolderId,
+                      onClick: () => onRemoveFromFolder(),
+                    }
+                  : null,
+                ...(folders || []).map((f) => ({
+                  label: f.name,
+                  checked: guildFolderId === f.id,
+                  disabled: guildFolderId === f.id,
+                  onClick: () => onMoveToFolder && onMoveToFolder(f.id),
+                })),
+              ].filter(Boolean),
+            },
+            { divider: true },
+            { label: 'First in List', disabled: !canMoveFirst, onClick: () => onMoveFirst && onMoveFirst() },
+            { label: 'Last in List', disabled: !canMoveLast, onClick: () => onMoveLast && onMoveLast() },
+          ],
+        }
+      : null,
+    { divider: true },
+    onReportServer
+      ? { label: 'Report Server', icon: <CloseIcon size={15} />, onClick: () => onReportServer() }
+      : null,
+    onLeaveServer
+      ? {
+          label: isOwner ? 'Delete Server' : 'Leave Server',
+          icon: <DoorIcon size={15} />,
+          danger: true,
+          onClick: () => onLeaveServer(),
+        }
+      : null,
+    { divider: true },
+    onCopyServerId || onCopyServerIcon
+      ? {
+          label: 'Copy Server Info',
+          icon: <CopyIcon size={15} />,
+          children: [
+            onCopyServerId ? { label: 'Copy Server ID', icon: <CopyIcon size={15} />, onClick: () => onCopyServerId() } : null,
+            onCopyServerIcon
+              ? { label: 'Copy Server Icon Image Link', icon: <LinkIcon size={15} />, onClick: () => onCopyServerIcon() }
+              : null,
+          ].filter(Boolean),
+        }
+      : null,
+  ].filter(Boolean);
   const [threads, setThreads] = useState([]);
   const [mutedIds, setMutedIds] = useState(() => new Set());
   useEffect(() => {
@@ -730,130 +1048,8 @@ function ChannelSidebar({
         <ChevronIcon size={16} />
       </button>
       {menuOpen ? (
-        <div className="guild-menu" onClick={(e) => e.stopPropagation()}>
-          <button
-            className="guild-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onOpenSettings && onOpenSettings();
-            }}
-          >
-            <GearIcon size={15} /> Server Settings
-          </button>
-          <button
-            className="guild-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onInvite();
-            }}
-          >
-            <LinkIcon size={15} /> Invite to Server
-          </button>
-          {onCreateChannel ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onCreateChannel();
-              }}
-            >
-              <HashIcon size={15} /> Create Channel
-            </button>
-          ) : null}
-          {onCreateCategory ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onCreateCategory();
-              }}
-            >
-              <GearIcon size={15} /> Create Category
-            </button>
-          ) : null}
-          {onCreateEvent ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onCreateEvent();
-              }}
-            >
-              <GiftIcon size={15} /> Create Event
-            </button>
-          ) : null}
-          {onOpenAppDirectory ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenAppDirectory();
-              }}
-            >
-              <SearchIcon size={15} /> App Directory
-            </button>
-          ) : null}
-          <div className="guild-menu-divider" />
-          {onOpenNotifications ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenNotifications();
-              }}
-            >
-              <BellIcon size={15} /> Notification Settings
-            </button>
-          ) : null}
-          {onOpenPrivacy ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenPrivacy();
-              }}
-            >
-              <ShieldIcon size={15} /> Privacy Settings
-            </button>
-          ) : null}
-          {onEditServerProfile ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onEditServerProfile();
-              }}
-            >
-              <EditIcon size={15} /> Edit Per-server Profile
-            </button>
-          ) : null}
-          {onToggleHideMuted ? (
-            <button
-              className="guild-menu-item guild-menu-check"
-              role="menuitemcheckbox"
-              aria-checked={!!hideMutedChannels}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleHideMuted();
-              }}
-            >
-              <span className="guild-menu-check-box" aria-hidden="true">
-                {hideMutedChannels ? '✓' : ''}
-              </span>
-              Hide Muted Channels
-            </button>
-          ) : null}
-          {onCopyServerInfo ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onCopyServerInfo();
-              }}
-            >
-              <CopyIcon size={15} /> Copy Server Info
-            </button>
-          ) : null}
+        <div className="guild-menu" role="menu" onClick={(e) => e.stopPropagation()}>
+          <GuildMenuList items={guildMenuItems} onClose={() => setMenuOpen(false)} />
         </div>
       ) : null}
 
@@ -3120,6 +3316,10 @@ function Chat({
 
   const rendered = [];
   let prev = null;
+  // `prevGroup` is the last *groupable* (non-system) message. Discord always
+  // starts a fresh header after a system line, even when the next message has
+  // the same author id as the system event (e.g. the joining member).
+  let prevGroup = null;
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (!m || !m.author) continue;
@@ -3132,7 +3332,10 @@ function Chat({
     }
     const showDay = !prev || !sameDay(prev.createdAt, m.createdAt);
     const newGroup =
-      !prev || showDay || prev.author.id !== m.author.id || m.createdAt - prev.createdAt > 7 * 60 * 1000;
+      !prevGroup ||
+      showDay ||
+      prevGroup.author.id !== m.author.id ||
+      m.createdAt - prevGroup.createdAt > 7 * 60 * 1000;
     rendered.push(
       <MessageRow
         key={m.id}
@@ -3184,6 +3387,7 @@ function Chat({
       />
     );
     prev = m;
+    prevGroup = m.type === 1 || m.system ? null : m;
   }
 
   return (
@@ -8791,6 +8995,30 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onOpenPrivacy={() => openSettings('privacy')}
                 onEditServerProfile={() => openSettings('profiles')}
                 onCopyServerInfo={() => copyToClipboard(`${activeGuild.name} · ${activeGuild.id}`)}
+                onMarkRead={() => markGuildRead(activeGuild)}
+                onOpenSettingsSection={(section) => {
+                  setGuildSettingsInitialSection(section || 'profile');
+                  setGuildSettingsOpen(true);
+                }}
+                folders={(railPrefs.folders || []).map((f) => ({ id: f.id, name: f.name }))}
+                guildFolderId={(folderOfGuild(railPrefs, activeGuild.id) || {}).id || null}
+                canMoveFirst={(railPrefs.order || []).find((t) => !String(t).startsWith('f:')) !== activeGuild.id}
+                canMoveLast={(railPrefs.order || []).filter((t) => !String(t).startsWith('f:')).slice(-1)[0] !== activeGuild.id}
+                onMoveToFolder={(folderId) => applyRailPrefs(addGuildToFolder(railPrefsRef.current, activeGuild.id, folderId))}
+                onRemoveFromFolder={() => applyRailPrefs(removeFromFolder(railPrefsRef.current, activeGuild.id))}
+                onMoveFirst={() => applyRailPrefs(placeGuildAtStart(railPrefsRef.current, activeGuild.id))}
+                onMoveLast={() => applyRailPrefs(placeGuildAtEnd(railPrefsRef.current, activeGuild.id))}
+                onReportServer={() =>
+                  setReportTarget({
+                    targetType: 'guild',
+                    targetId: activeGuild.id,
+                    targetLabel: activeGuild.name,
+                    guildId: activeGuild.id,
+                  })
+                }
+                onLeaveServer={() => leaveGuildFlow(activeGuild)}
+                onCopyServerId={() => copyToClipboard(activeGuild.id)}
+                onCopyServerIcon={() => copyToClipboard(activeGuild.icon ? mediaUrl(activeGuild.icon) : '')}
                 hideMutedChannels={hideMutedChannels}
                 onToggleHideMuted={toggleHideMuted}
                 onOpenThread={(t) => {

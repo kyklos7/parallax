@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVoice, useVoiceDevices } from './useVoice.js';
 import { playSound } from '../lib/sounds.js';
+import { mediaUrl } from '../api.js';
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -276,7 +277,7 @@ export function VoiceAvatar({ user, userId, size = 80, className = '' }) {
       title={name}
       aria-label={name}
     >
-      {user && user.avatar ? <img src={user.avatar} alt="" /> : <span>{initials(name)}</span>}
+      {user && user.avatar ? <img src={mediaUrl(user.avatar)} alt="" /> : <span>{initials(name)}</span>}
     </div>
   );
 }

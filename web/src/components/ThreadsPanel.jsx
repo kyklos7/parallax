@@ -13,6 +13,7 @@ import {
   patchThread,
   sendMessage,
   patchChannel,
+  mediaUrl,
 } from '../api.js';
 
 function fmtTime(ts) {
@@ -410,9 +411,9 @@ function ThreadChat({
                     <div className="thread-msg-attachments">
                       {m.attachments.map((att) =>
                         /^image\//.test(att.contentType || '') ? (
-                          <img key={att.id} src={att.url} alt={att.filename} />
+                          <img key={att.id} src={mediaUrl(att.url)} alt={att.filename} />
                         ) : (
-                          <a key={att.id} href={att.url} target="_blank" rel="noreferrer">
+                          <a key={att.id} href={mediaUrl(att.url)} target="_blank" rel="noreferrer">
                             {att.filename}
                           </a>
                         )

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar, { colorFor, textColorFor } from '../Avatar.jsx';
 import { ParallaxMark, PlusIcon } from '../icons.jsx';
 import ContextMenu from './ContextMenu.jsx';
+import { mediaUrl } from '../api.js';
 import { useLongPress } from '../lib/touch.js';
 import { storageGet, storageSetJson } from '../lib/storage.js';
 import {
@@ -78,7 +79,7 @@ function GuildTile({ guild, active, badges, onSelect, onGuildContextMenu, drag, 
       onClick={() => onSelect(guild.id)}
       {...lp}
     >
-      {guild.icon ? <img src={guild.icon} alt="" draggable="false" /> : (guild.name || '?').slice(0, 2).toUpperCase()}
+      {guild.icon ? <img src={mediaUrl(guild.icon)} alt="" draggable="false" /> : (guild.name || '?').slice(0, 2).toUpperCase()}
       {mentions ? <span className="rail-mention">{mentions > 99 ? '99+' : mentions}</span> : null}
       {!mentions && unread ? <span className="rail-unread-dot" aria-hidden="true" /> : null}
     </button>

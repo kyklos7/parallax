@@ -9632,3 +9632,72 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 }
 .member-group-sub { font-size: 11px; color: var(--muted-2, #949ba4); margin-left: auto; }
 .member-section-dim .member-group { opacity: 0.85; }
+
+/* ---------------------------------------------------------------- */
+/* Server dropdown menu (Discord-accurate: submenus, hints, check)   */
+/* ---------------------------------------------------------------- */
+.guild-menu {
+  padding: 6px;
+  width: 236px;
+}
+.guild-menu-divider { height: 1px; margin: 4px 6px; background: var(--border-strong, rgba(255, 255, 255, 0.08)); }
+.guild-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-normal);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.guild-menu-item:hover:not(.disabled),
+.guild-menu-item:focus-visible {
+  background: var(--blurple);
+  color: #fff;
+  outline: none;
+}
+.guild-menu-item.danger { color: #f23f43; }
+.guild-menu-item.danger:hover:not(.disabled) { background: var(--red, #da373c); color: #fff; }
+.guild-menu-item.disabled { opacity: 0.45; cursor: default; }
+.guild-menu-icon { display: inline-flex; width: 16px; justify-content: center; flex: none; }
+.guild-menu-icon-spacer { width: 16px; }
+.guild-menu-label { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.guild-menu-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guild-menu-subtext { font-size: 11px; font-weight: 400; opacity: 0.72; margin-top: 1px; }
+.guild-menu-tick { font-size: 11px; opacity: 0.9; }
+.guild-menu-chev { display: inline-flex; opacity: 0.8; flex: none; }
+.guild-menu-check-box {
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-strong, #4e5058);
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  line-height: 1;
+  flex: none;
+  margin-left: auto;
+}
+.guild-menu-sub-wrap { position: relative; }
+.guild-menu-submenu {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: -6px;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--menu);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+}
+.guild-menu-submenu .guild-menu-submenu { left: calc(100% + 4px); }

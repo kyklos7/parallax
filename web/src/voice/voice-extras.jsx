@@ -521,7 +521,7 @@ export function WatchTogetherPanel({
               <video
                 key={activity.url}
                 ref={videoRef}
-                src={activity.url}
+                src={mediaUrl(activity.url)}
                 controls={canControl}
                 playsInline
                 onPlay={(e) => {

@@ -305,6 +305,13 @@ export function addGuildToFolder(prefs, guildId, folderId) {
   return normalizeLoose({ folders, order: next.order });
 }
 
+export function placeGuildAtStart(prefs, guildId) {
+  const from = folderOfGuild(prefs, guildId);
+  const next = from ? removeFromFolder(prefs, guildId) : prefs;
+  const order = [guildId, ...next.order.filter((t) => t !== guildId)];
+  return normalizeLoose({ folders: next.folders, order });
+}
+
 export function placeGuildAtEnd(prefs, guildId) {
   const from = folderOfGuild(prefs, guildId);
   let next = from ? removeFromFolder(prefs, guildId) : prefs;

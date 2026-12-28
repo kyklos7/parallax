@@ -8,8 +8,11 @@ import {
   createQrLogin,
   denyQrLogin,
   fetchMe,
+  fetchInvite,
   getToken,
+  joinInvite,
   loginUser,
+  mediaUrl,
   logoutAllSessions,
   logoutSession,
   pollQrLogin,
@@ -49,6 +52,7 @@ function parseRoute(path) {
   if (parts[0] === 'verify-email') return { name: 'verify-email', token: search.get('token') || '' };
   if (parts[0] === 'qr' && parts[1]) return { name: 'qr', id: decodeURIComponent(parts[1]), code: search.get('code') || '' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'join' && parts[1]) return { name: 'join', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'friends') {
     return {
       name: 'app',
@@ -101,7 +105,40 @@ function AuthArt() {
   );
 }
 
-function AuthPage({ mode, onAuth, navigate, notice }) {
+function InvitePeek({ code }) {
+  const [inv, setInv] = useState(null);
+  useEffect(() => {
+    if (!code) return undefined;
+    let alive = true;
+    fetchInvite(code)
+      .then((data) => alive && setInv(data || null))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+  if (!code || !inv) return null;
+  return (
+    <div className="invite-peek" data-testid="invite-peek">
+      <div className="invite-peek-icon">
+        {inv.guild && inv.guild.icon ? (
+          <img src={mediaUrl(inv.guild.icon)} alt="" />
+        ) : (
+          <span>{(inv.guild?.name || '?').slice(0, 2).toUpperCase()}</span>
+        )}
+      </div>
+      <div className="invite-peek-body">
+        <div className="invite-peek-title">You're invited to {inv.guild?.name || 'a server'}</div>
+        <div className="invite-peek-sub">
+          {inv.channel ? `#${inv.channel.name}` : 'A new place to hang out'}
+          {inv.inviter ? ` · by ${inv.inviter.displayName || inv.inviter.username}` : ''}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
   const isLogin = mode === 'login';
   const [values, setValues] = useState({
     email: '',
@@ -237,6 +274,7 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
         <div className="auth-card">
           <div className="auth-main">
             {notice ? <div className="auth-notice">{notice}</div> : null}
+            <InvitePeek code={inviteCode} />
             <h1>{isLogin ? 'Welcome back!' : 'Create an account'}</h1>
             <p className="auth-sub">
               {isLogin ? "We're so excited to see you again!" : 'Join Parallax and jump into the conversation.'}
@@ -806,6 +844,120 @@ function NotFound({ navigate }) {
   );
 }
 
+function InviteLandingPage({ code, token, user, navigate }) {
+  const [invite, setInvite] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError('');
+    fetchInvite(code)
+      .then((inv) => {
+        if (alive) setInvite(inv || null);
+      })
+      .catch((err) => {
+        if (alive) setError(err.message || "That invite's expired or wrong.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+
+  async function join() {
+    if (!token || !user) {
+      storageSet('pending_invite', code);
+      navigate('/login');
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
+    try {
+      const guild = await joinInvite(code);
+      const ch = (guild && guild.channels && guild.channels[0]) || null;
+      window.location.href = guild ? `/channels/${guild.id}${ch ? `/${ch.id}` : ''}` : '/';
+    } catch (err) {
+      setError(err.message || "That invite's expired or wrong.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="invite-landing" data-testid="invite-landing">
+      <div className="invite-landing-brand">
+        <ParallaxMark size={36} />
+        <span>Parallax</span>
+      </div>
+      <div className="invite-landing-card">
+        {loading ? (
+          <div className="invite-landing-loading">
+            <Spinner size={32} />
+            <span>Looking up that invite…</span>
+          </div>
+        ) : error || !invite ? (
+          <div className="invite-landing-error">
+            <h1>That invite's expired or wrong.</h1>
+            <p>Ask for a fresh link, or head back to Parallax.</p>
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>
+              Back to Parallax
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="invite-landing-kicker">You've been invited to join</div>
+            <div className="invite-landing-guild">
+              <div className="invite-landing-icon">
+                {invite.guild && invite.guild.icon ? (
+                  <img src={mediaUrl(invite.guild.icon)} alt="" />
+                ) : (
+                  <span>{(invite.guild?.name || '?').slice(0, 2).toUpperCase()}</span>
+                )}
+              </div>
+              <div>
+                <h1>{invite.guild?.name || 'A Parallax server'}</h1>
+                <p>
+                  {invite.channel ? `#${invite.channel.name}` : 'A new place to hang out'}
+                  {invite.inviter ? ` · invited by ${invite.inviter.displayName || invite.inviter.username}` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="invite-landing-actions">
+              {token && user ? (
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={join}>
+                  {busy ? 'Joining…' : 'Join Server'}
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-primary" onClick={join}>
+                    Log In to Join
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => {
+                      storageSet('pending_invite', code);
+                      navigate('/register');
+                    }}
+                  >
+                    Create an account
+                  </button>
+                </>
+              )}
+            </div>
+            {error ? <div className="auth-error">{error}</div> : null}
+          </>
+        )}
+      </div>
+      <p className="auth-tagline">Different angles. Same room.</p>
+    </div>
+  );
+}
+
 export default function App() {
   const [path, navigate] = usePath();
   const route = parseRoute(path);
@@ -935,10 +1087,13 @@ export default function App() {
       navigate('/', { replace: true });
       return <Splash />;
     }
-    return <AuthPage mode={route.name} onAuth={onAuth} navigate={navigate} notice={notice} />;
+    return <AuthPage mode={route.name} onAuth={onAuth} navigate={navigate} notice={notice} inviteCode={inviteCode} />;
   }
 
   if (route.name === 'forgot') return <ForgotPasswordPage navigate={navigate} />;
+  if (route.name === 'join') {
+    return <InviteLandingPage code={route.code} token={token} user={user} navigate={navigate} />;
+  }
   if (route.name === 'reset')
     return <ResetPasswordPage initialToken={route.token} navigate={navigate} setNotice={setNotice} />;
   if (route.name === 'verify-email')

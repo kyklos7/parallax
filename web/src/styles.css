@@ -7050,3 +7050,26 @@ html[data-streamer='true'] .no-guild-user span {
 .spoiler-gate-card { max-width: 360px; text-align: center; background: var(--modal, #242429); border: 1px solid var(--border, #2b2d31); border-radius: 12px; padding: 22px; display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .spoiler-gate-card h3 { margin: 0; font-size: 18px; color: var(--text, #efeff1); }
 .spoiler-gate-card p { margin: 0; font-size: 13px; color: var(--muted, #96979e); }
+
+/* public invite landing */
+.invite-landing { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; background: radial-gradient(circle at 30% 20%, #2a2a6b 0%, #1b1b4b 45%, #121214 100%); color: #efeff1; }
+.invite-landing-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+.invite-landing-card { width: min(440px, 100%); background: var(--modal, #242429); border: 1px solid rgba(255,255,255,.06); border-radius: 16px; padding: 26px 24px; box-shadow: 0 18px 60px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 18px; }
+.invite-landing-kicker { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #b9bbbe; font-weight: 700; text-align: center; }
+.invite-landing-guild { display: flex; align-items: center; gap: 14px; }
+.invite-landing-icon { width: 64px; height: 64px; border-radius: 16px; background: #5865f2; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 22px; overflow: hidden; flex: 0 0 auto; }
+.invite-landing-icon img { width: 100%; height: 100%; object-fit: cover; }
+.invite-landing-guild h1 { margin: 0 0 4px; font-size: 21px; }
+.invite-landing-guild p { margin: 0; font-size: 13px; color: #b9bbbe; }
+.invite-landing-actions { display: flex; flex-direction: column; gap: 8px; }
+.invite-landing-loading, .invite-landing-error { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 12px 0; }
+.invite-landing-error h1 { margin: 0; font-size: 20px; }
+.invite-landing-error p { margin: 0; font-size: 13px; color: #b9bbbe; }
+
+/* compact invite preview on auth screens */
+.invite-peek { display: flex; align-items: center; gap: 10px; padding: 9px 11px; margin-bottom: 12px; border-radius: 8px; background: var(--lower, #1a1a1e); border: 1px solid var(--border, #2b2d31); }
+.invite-peek-icon { width: 36px; height: 36px; border-radius: 10px; background: #5865f2; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; overflow: hidden; flex: 0 0 auto; color: #fff; }
+.invite-peek-icon img { width: 100%; height: 100%; object-fit: cover; }
+.invite-peek-body { min-width: 0; }
+.invite-peek-title { font-size: 13px; font-weight: 600; color: var(--text, #efeff1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite-peek-sub { font-size: 12px; color: var(--muted, #96979e); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

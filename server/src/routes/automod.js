@@ -32,7 +32,6 @@ router.post('/api/guilds/:id/automod/rules', authRequired, (req, res) => {
   const guild = requireGuildMember(req.params.id, req.user.id);
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
   const count = db.prepare('SELECT COUNT(*) AS n FROM automod_rules WHERE guild_id = ?').get(guild.id).n;
-  if (count >= 50) throw httpError(400, 'Maximum of 50 AutoMod rules per server');
   const body = req.body || {};
   const fields = validateRuleInput(guild.id, body, null);
   const id = snowflake();

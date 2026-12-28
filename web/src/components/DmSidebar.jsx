@@ -1,15 +1,21 @@
 import React, { useMemo, useRef } from 'react';
 import Avatar from '../Avatar.jsx';
-import { MembersIcon, PinIcon, PlusIcon } from '../icons.jsx';
+import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon } from '../icons.jsx';
 import UserPanel from './UserPanel.jsx';
 import { useLongPress } from '../lib/touch.js';
 import { dmAvatarUser, dmChannelName, dmUnreadCount, isGroupDm, presenceLabel } from '../lib/dms.js';
 
-function DmRow({ channel, user, active, unread, onSelect, onContextMenu }) {
+function DmRow({ channel, user, active, unread, onSelect, onContextMenu, onTogglePin, onCloseDm }) {
   const ref = useRef(null);
   const name = dmChannelName(channel, user);
   const other = channel.type === 1 ? (channel.recipients || []).find((u) => u.id !== user.id) : null;
   const status = other ? other.presence || 'offline' : null;
+  const isGroup = channel.type === 3;
+  const statusLine = isGroup
+    ? `${(channel.recipients || []).length} Members`
+    : other && other.customStatus && (other.customStatus.emoji || other.customStatus.text)
+      ? `${other.customStatus.emoji ? `${other.customStatus.emoji} ` : ''}${other.customStatus.text || ''}`.trim()
+      : presenceLabel(status, other);
   const lp = useLongPress(
     ({ clientX, clientY }) =>
       onContextMenu &&
@@ -30,11 +36,42 @@ function DmRow({ channel, user, active, unread, onSelect, onContextMenu }) {
       onContextMenu={(e) => onContextMenu && onContextMenu(channel, e)}
       {...lp}
     >
-      <Avatar user={dmAvatarUser(channel, user)} size={32} status={status} />
+      <Avatar user={dmAvatarUser(channel, user)} size={32} status={isGroup ? null : status} />
       <span className="dm-row-text">
         <span className="dm-row-name">{name}</span>
+        {statusLine ? <span className="dm-row-sub">{statusLine}</span> : null}
       </span>
       {unread ? <span className="dm-unread-badge">{unread > 99 ? '99+' : unread}</span> : null}
+      <span className="dm-row-hover-actions">
+        <span
+          role="button"
+          tabIndex={-1}
+          className="dm-row-action"
+          aria-label={`Pin conversation with ${name}`}
+          title="Pin Conversation"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onTogglePin && onTogglePin(channel.id);
+          }}
+        >
+          <PinIcon size={16} />
+        </span>
+        <span
+          role="button"
+          tabIndex={-1}
+          className="dm-row-action"
+          aria-label={`Close conversation with ${name}`}
+          title="Close Conversation"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onCloseDm && onCloseDm(channel.id);
+          }}
+        >
+          <CloseIcon size={16} />
+        </span>
+      </span>
     </button>
   );
 }
@@ -58,6 +95,9 @@ export default function DmSidebar({
   onUserContextMenu,
   pinnedDms = [],
   onOpenSaved,
+  onOpenQuickSwitcher,
+  onTogglePinDm,
+  onCloseDm,
   onBulkLeave,
 }) {
   const pendingCount = useMemo(() => {
@@ -72,28 +112,14 @@ export default function DmSidebar({
 
   return (
     <aside className="sidebar dm-sidebar" aria-label="Direct messages">
-      <div className="sidebar-header dm-sidebar-head">
-        <span className="sidebar-guild-name">Direct Messages</span>
-        {onOpenSaved ? (
-          <button
-            type="button"
-            className="category-add"
-            aria-label="Saved Messages"
-            title="Saved Messages"
-            data-testid="dm-saved-link"
-            onClick={onOpenSaved}
-          >
-            <PinIcon size={16} />
-          </button>
-        ) : null}
+      <div className="dm-header">
         <button
           type="button"
-          className="category-add dm-new-group"
-          aria-label="New group DM"
-          title="New Group DM"
-          onClick={onNewGroup}
+          className="dm-find-btn"
+          aria-label="Find or start a conversation"
+          onClick={() => onOpenQuickSwitcher && onOpenQuickSwitcher()}
         >
-          <PlusIcon size={16} />
+          Find or start a conversation
         </button>
       </div>
 
@@ -123,11 +149,36 @@ export default function DmSidebar({
               unread={dmUnreadCount(channel.id, readStates, unreadLocal)}
               onSelect={onSelectDm}
               onContextMenu={onDmContextMenu}
+              onTogglePin={onTogglePinDm}
+              onCloseDm={onCloseDm}
             />
           ))}
         </div>
       ) : null}
-      <div className="dm-list-head">Direct Messages</div>
+      <div className="dm-list-head dm-list-head-row">
+        <span>Direct Messages</span>
+        {onOpenSaved ? (
+          <button
+            type="button"
+            className="category-add"
+            aria-label="Saved Messages"
+            title="Saved Messages"
+            data-testid="dm-saved-link"
+            onClick={onOpenSaved}
+          >
+            <PinIcon size={16} />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="category-add dm-new-group"
+          aria-label="New group DM"
+          title="New Group DM"
+          onClick={onNewGroup}
+        >
+          <PlusIcon size={16} />
+        </button>
+      </div>
       <div className="dm-scroll">
         {dms.length === 0 ? (
           <div className="dm-empty">
@@ -143,6 +194,8 @@ export default function DmSidebar({
               unread={dmUnreadCount(channel.id, readStates, unreadLocal)}
               onSelect={onSelectDm}
               onContextMenu={onDmContextMenu}
+              onTogglePin={onTogglePinDm}
+              onCloseDm={onCloseDm}
             />
           ))
         )}

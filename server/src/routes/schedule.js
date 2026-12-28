@@ -23,7 +23,6 @@ router.post('/api/channels/:id/scheduled-messages', authRequired, (req, res) => 
   const trimmed = content.trim();
   if (trimmed.length > 2000) throw httpError(400, 'content must be at most 2000 characters');
   const attachmentIds = Array.isArray(body.attachmentIds) ? [...new Set(body.attachmentIds.map(String))] : [];
-  if (attachmentIds.length > 10) throw httpError(400, 'At most 10 attachments per message');
   if (!trimmed && !attachmentIds.length) throw httpError(400, 'content must be at least 1 characters');
   if (attachmentIds.length && channel.guild_id) {
     requireChannelPerm(channel, req.user.id, PERMS.ATTACH_FILES, 'Missing Permissions');

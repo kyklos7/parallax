@@ -433,8 +433,8 @@ export default async function frontend8Suite({ world, browser, t }) {
       const row = p.page.locator('.channel-row', { hasText: ch.name });
       await row.waitFor({ timeout: 15000 });
       await row.click({ button: 'right' });
-      // Discord groups category moves under a `Move to…` submenu.
-      const trigger = p.page.locator('.context-menu-item', { hasText: 'Move to…' });
+      // Discord groups category moves under a `Move to...` submenu (P0-2 menu).
+      const trigger = p.page.locator('.context-menu-item', { hasText: 'Move to...' });
       await trigger.waitFor({ timeout: 8000 });
       await trigger.click();
       const item = p.page.locator('.context-submenu .context-menu-item', { hasText: cat.name });

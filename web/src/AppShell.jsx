@@ -108,7 +108,7 @@ import ChannelInfoModal from './components/ChannelInfoModal.jsx';
 import ServerInfoModal from './components/ServerInfoModal.jsx';
 import SavedPanel, { ReminderModal, ScheduleModal } from './components/SavedPanel.jsx';
 import AnnouncementPanel from './components/AnnouncementPanel.jsx';
-import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
+import ComposerAttachments, { MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
 import ServerRail from './components/ServerRail.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import { uploadFileWithProgress } from './lib/upload.js';
@@ -135,7 +135,6 @@ import {
   ackChannel,
   fetchMe,
   addReaction,
-  addBoost,
   addGroupDmMember,
   blockUser,
   createChannel,
@@ -509,7 +508,6 @@ function ChannelSidebar({
   onThreadContextMenu,
   upcomingEvents = [],
   onOpenEvents,
-  onBoost,
   onCreateEvent,
   onCreateCategory,
   onOpenNotifications,
@@ -608,12 +606,11 @@ function ChannelSidebar({
     { label: 'For 24 Hours', seconds: 86400 },
   ];
 
-  // Discord's server-name dropdown, top to bottom: Server Boost · Invite to
-  // Server · Server Settings · Create Channel · Create Category · Create
-  // Event · App Directory · Notification Settings · Privacy Settings ·
-  // Edit Per-server Profile · Hide Muted Channels · Copy Server Info.
+  // Discord's server-name dropdown, top to bottom: Invite to Server · Server
+  // Settings · Create Channel · Create Category · Create Event · App Directory
+  // · Notification Settings · Privacy Settings · Edit Per-server Profile ·
+  // Hide Muted Channels · Copy Server Info.
   const guildMenuItems = [
-    onBoost ? { label: 'Server Boost', icon: <GiftIcon size={15} />, onClick: () => onBoost() } : null,
     { divider: true },
     onInvite ? { label: 'Invite to Server', icon: <UserPlusIcon size={15} />, onClick: () => onInvite() } : null,
     onOpenSettings ? { label: 'Server Settings', icon: <GearIcon size={15} />, onClick: () => onOpenSettings() } : null,
@@ -1179,10 +1176,6 @@ function ChannelSidebar({
         <button type="button" className="sidebar-chrome-row" onClick={() => onOpenEvents && onOpenEvents()}>
           <GiftIcon size={16} />
           <span>Events</span>
-        </button>
-        <button type="button" className="sidebar-chrome-row" onClick={() => onBoost && onBoost()}>
-          <SparkleIcon size={16} />
-          <span>Server Boosts</span>
         </button>
       </div>
 
@@ -1916,7 +1909,6 @@ function MessageRow({
     const kind = String(sys.kind || '');
     let icon = <MembersIcon size={14} />;
     if (kind === 'pin' || kind === 'unpin') icon = <PinIcon size={14} />;
-    else if (kind === 'boost') icon = <GiftIcon size={14} />;
     else if (kind === 'channel_create' || kind === 'channel_update' || kind === 'channel_delete') icon = <HashIcon size={14} />;
     else if (kind === 'call_started') icon = <PhoneIcon size={14} />;
     else if (kind === 'ownership_transfer') icon = <CrownIcon size={14} />;
@@ -2713,12 +2705,7 @@ function Chat({
       }
       accepted.push(file);
     }
-    if (tooBig) onToast && onToast(`${tooBig} file${tooBig === 1 ? ' is' : 's are'} over 20 MB — that's the upload limit.`);
-    const room = MAX_ATTACHMENTS - attachmentsRef.current.length;
-    if (accepted.length > room) {
-      onToast && onToast(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
-      accepted.length = Math.max(0, room);
-    }
+    if (tooBig) onToast && onToast(`${tooBig} file${tooBig === 1 ? ' is' : 's are'} over 100 MB — that's the upload limit.`);
     if (!accepted.length) return;
     const newItems = accepted.map((file) => ({
       key: `att-${++attachSeq.current}`,
@@ -5703,6 +5690,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [announcementOpen, setAnnouncementOpen] = useState(false);
   const [savedRefresh, setSavedRefresh] = useState(0);
   const [pinnedDms, setPinnedDms] = useState(() => (Array.isArray(user.pinnedDms) ? user.pinnedDms : []));
+  const [hiddenDms, setHiddenDms] = useState(() => {
+    try {
+      const raw = localStorage.getItem('parallax_hidden_dms');
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  });
   const [pinnedChannels, setPinnedChannels] = useState(() => (Array.isArray(user.pinnedChannels) ? user.pinnedChannels : []));
   const [favouriteChannels, setFavouriteChannels] = useState(() => {
     try {
@@ -7472,7 +7468,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
     // Discord's channel context menu (text, voice and forum):
     // Mark As Read · Add to Favorites · Invite to Channel/Voice, Invite to
-    // Listen Along · Pin, Copy Link · Mute ▸ · Notification Settings ▸ ·
+    // Pin, Copy Link · Mute ▸ · Notification Settings ▸ ·
     // Move to… ▸ · Edit, Duplicate, Create <type> Channel, Delete ·
     // Copy Channel ID.
     const isVoice = c.type === 2;
@@ -7492,8 +7488,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
     if (isVoice) {
       items.push(
-        { label: 'Invite to Voice', onClick: () => openInvite(c.id) },
-        { label: 'Invite to Listen Along', hint: 'Spotify', onClick: () => openInvite(c.id) }
+        { label: 'Invite to Voice', onClick: () => openInvite(c.id) }
       );
     } else {
       items.push({ label: 'Invite to Channel', onClick: () => openInvite(c.id) });
@@ -7605,8 +7600,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
     items.push(
       { divider: true },
-      { label: 'Invite to Listen Along', hint: 'Spotify', onClick: () => openInvite(c.id) },
-      { divider: true },
       { label: 'Copy Channel ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(c.id) }
     );
     setContextMenu({ x: e.clientX, y: e.clientY, items });
@@ -7669,11 +7662,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             setChannelParent(null);
             setModal('channel');
           },
-        },
-        {
-          label: 'Boost Server',
-          icon: <GiftIcon size={16} />,
-          onClick: () => boostGuild(g),
         },
         {
           label: 'Mark as Read',
@@ -7905,6 +7893,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           username: user.username,
           displayName: user.displayName,
           avatar: user.avatar || null,
+          displayNameStyle: user.displayNameStyle || null,
+          avatarDecoration: user.avatarDecoration || null,
+          nameplate: user.nameplate || null,
+          profileEffect: user.profileEffect || null,
         },
         createdAt: Date.now(),
         pending: socketOpen,
@@ -8128,6 +8120,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     } catch (err) {
       showToast(err.message || 'Could not mute that channel');
     }
+  }
+
+  function closeDmConversation(id) {
+    setHiddenDms((prev) => {
+      const next = [...new Set([...prev, String(id)])];
+      try {
+        localStorage.setItem('parallax_hidden_dms', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+    if (String(channelRef.current) === String(id)) navigate('/friends');
+    showToast('Conversation closed', 'success');
   }
 
   async function togglePinnedDm(id) {
@@ -9209,15 +9215,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     showToast(`Marked ${g.name} as read`, 'success');
   }
 
-  async function boostGuild(g) {
-    try {
-      await addBoost(g.id);
-      showToast(`Boosted ${g.name} — thanks!`, 'success');
-    } catch (err) {
-      showToast(err.status === 409 ? "You've already boosted that server." : err.message || 'Could not boost that server');
-    }
-  }
-
   async function leaveGuildFlow(g) {
     const isOwner = g.ownerId === user.id;
     if (isOwner) {
@@ -9475,7 +9472,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             />
             {showDmSidebar ? (
               <DmSidebar
-                dms={dms}
+                dms={dms.filter((d) => !hiddenDms.includes(String(d.id)))}
                 user={user}
                 activeDmId={dmId}
                 friendsActive={showFriends}
@@ -9500,6 +9497,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onUserStatusMenu={openUserStatusMenu}
                 pinnedDms={pinnedDms}
                 onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
+                onOpenQuickSwitcher={() => setQuickOpen(true)}
+                onTogglePinDm={togglePinnedDm}
+                onCloseDm={closeDmConversation}
                 onBulkLeave={() => setBulkLeaveOpen(true)}
               />
             ) : activeGuild ? (
@@ -9550,7 +9550,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 pinnedChannels={pinnedChannels}
                 onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
                 onBrowseChannels={() => setBrowseChannelsOpen(true)}
-                onBoost={() => boostGuild(activeGuild)}
                 onCreateEvent={() => setEventsOpen(true)}
                 onCreateCategory={() => {
                   setChannelParent(null);

@@ -8,7 +8,6 @@ const BADGE_RARITY = {
   developer: 'Epic',
   artist: 'Rare',
   helper: 'Common',
-  booster: 'Epic',
 };
 
 function rarityOf(id) {

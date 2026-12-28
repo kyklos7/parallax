@@ -128,7 +128,6 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   if (content.length > 2000) throw httpError(400, 'content must be at most 2000 characters');
 
   const attachmentIds = Array.isArray(body.attachmentIds) ? [...new Set(body.attachmentIds.map(String))] : [];
-  if (attachmentIds.length > 10) throw httpError(400, 'At most 10 attachments per message');
   let stickerId = null;
   if (body.stickerId) {
     const sticker = db.prepare('SELECT * FROM stickers WHERE id = ?').get(String(body.stickerId));

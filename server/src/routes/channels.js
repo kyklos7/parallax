@@ -101,7 +101,6 @@ router.patch('/api/guilds/:id/channels/reorder', authRequired, (req, res) => {
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_CHANNELS);
   const list = (req.body || {}).channels;
   if (!Array.isArray(list)) throw httpError(400, 'channels must be an array');
-  if (list.length > 500) throw httpError(400, 'Too many channels');
   const updates = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') throw httpError(400, 'Invalid channel entry');

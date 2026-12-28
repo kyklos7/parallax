@@ -137,8 +137,9 @@ export default async function finalUiSuite({ world, browser, t }) {
       await openSettings(p.page);
       await p.page.click('.settings-nav-item:has-text("Voice & Video")');
       await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 10000 });
-      await p.page.waitForSelector('[data-testid="speaker-test"]', { timeout: 10000 });
-      return 'Region: Automatic + RTT/Jitter/Loss stats shown; mic test + speaker sound test buttons present';
+      await p.page.waitForSelector('.vv-level-meter', { timeout: 10000 });
+      await p.page.waitForSelector('[data-testid="vv-profile-isolation"]', { timeout: 10000 });
+      return 'Region: Automatic + RTT/Jitter/Loss stats shown; Mic Test + level meter + Input Profile radios present';
     } finally {
       await p.ctx.close();
     }

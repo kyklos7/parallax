@@ -12,76 +12,39 @@ import { enforceRateLimit } from '../ratelimit.js';
 const router = express.Router();
 
 // ---------------------------------------------------------------------------
-// Free boosts & levels
+// Boosts: retired. Boosting is gone from the product and every perk it used to
+// gate is now on for all servers, so the endpoints are kept as harmless stubs
+// so old clients do not 404 (the UI no longer calls them).
 // ---------------------------------------------------------------------------
 
-const BOOST_LEVELS = [0, 2, 7, 14];
-const BOOST_PERKS = [
-  { emojiLimit: 50, stickerLimit: 5, soundboardLimit: 8, uploadLimitMb: 25, audioQualityKbps: 64 },
-  { emojiLimit: 100, stickerLimit: 15, soundboardLimit: 24, uploadLimitMb: 50, audioQualityKbps: 128 },
-  { emojiLimit: 150, stickerLimit: 30, soundboardLimit: 36, uploadLimitMb: 100, audioQualityKbps: 256 },
-  { emojiLimit: 250, stickerLimit: 60, soundboardLimit: 48, uploadLimitMb: 100, audioQualityKbps: 384 },
-];
-
-function boostSummary(guildId) {
-  const rows = db.prepare('SELECT * FROM guild_boosts WHERE guild_id = ? ORDER BY created_at ASC').all(guildId);
-  const count = rows.length;
-  let level = 0;
-  for (let i = 1; i < BOOST_LEVELS.length; i++) if (count >= BOOST_LEVELS[i]) level = i;
-  const nextLevelAt = level < BOOST_LEVELS.length - 1 ? BOOST_LEVELS[level + 1] : null;
-  return {
-    guildId,
-    count,
-    level,
-    nextLevelAt,
-    perks: BOOST_PERKS[level],
-    boosts: rows.map((r) => {
-      const u = getUserRow(r.user_id);
-      return { id: r.id, userId: r.user_id, user: u ? userWithLivePresence(u) : null, createdAt: r.created_at };
-    }),
-  };
-}
-
-function emitBoosts(guildId, summary) {
-  broadcastGuild(guildId, { type: 'GUILD_BOOST_UPDATE', data: summary });
-}
+const UNLIMITED_PERKS = {
+  emojiLimit: null,
+  stickerLimit: null,
+  soundboardLimit: null,
+  uploadLimitMb: null,
+  audioQualityKbps: null,
+  unlimited: true,
+};
 
 router.get('/api/guilds/:id/boosts', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
-  res.json(boostSummary(req.params.id));
+  res.json({
+    guildId: req.params.id,
+    count: 0,
+    level: 0,
+    nextLevelAt: null,
+    boosts: [],
+    perks: UNLIMITED_PERKS,
+    retired: true,
+  });
 });
 
-router.post('/api/guilds/:id/boosts', authRequired, (req, res) => {
-  const guild = requireGuildMember(req.params.id, req.user.id);
-  const existing = db.prepare('SELECT 1 AS ok FROM guild_boosts WHERE guild_id = ? AND user_id = ?').get(guild.id, req.user.id);
-  if (existing) throw httpError(409, 'You already boosted this server');
-  db.prepare('INSERT INTO guild_boosts (id, guild_id, user_id, created_at) VALUES (?, ?, ?, ?)').run(
-    snowflake(),
-    guild.id,
-    req.user.id,
-    Date.now()
-  );
-  const summary = boostSummary(guild.id);
-  emitBoosts(guild.id, summary);
-  const sysCh = resolveSystemChannel(guild.id);
-  if (sysCh) {
-    const sm = insertSystemMessage({
-      channel: sysCh,
-      actorId: req.user.id,
-      kind: 'boost',
-      payload: { userId: req.user.id, username: usernameOf(req.user.id), count: summary.count, level: summary.level },
-    });
-    if (sm) broadcastMessageEvent(sysCh, 'MESSAGE_CREATE', sm);
-  }
-  res.status(201).json(summary);
+router.post('/api/guilds/:id/boosts', authRequired, () => {
+  throw httpError(410, 'Server boosting has been retired');
 });
 
-router.delete('/api/guilds/:id/boosts', authRequired, (req, res) => {
-  const guild = requireGuildMember(req.params.id, req.user.id);
-  const removed = db.prepare('DELETE FROM guild_boosts WHERE guild_id = ? AND user_id = ?').run(guild.id, req.user.id).changes;
-  if (!removed) throw httpError(404, 'You have not boosted this server');
-  emitBoosts(guild.id, boostSummary(guild.id));
-  res.status(204).end();
+router.delete('/api/guilds/:id/boosts', authRequired, () => {
+  throw httpError(410, 'Server boosting has been retired');
 });
 
 // ---------------------------------------------------------------------------
@@ -421,7 +384,6 @@ const BADGE_CATALOG = [
   { id: 'developer', name: 'Developer', description: 'Built an app or bot', icon: '🛠️' },
   { id: 'artist', name: 'Artist', description: 'Contributed artwork', icon: '🎨' },
   { id: 'helper', name: 'Helper', description: 'Helped the community', icon: '🤝' },
-  { id: 'booster', name: 'Booster', description: 'Boosted a server', icon: '💎' },
 ];
 
 router.get('/api/badges', (req, res) => {
@@ -444,7 +406,6 @@ router.put('/api/users/@me/badges/:badgeId', authRequired, (req, res) => {
   const existing = db
     .prepare('SELECT 1 AS ok FROM user_badges WHERE user_id = ? AND badge_id = ?')
     .get(req.user.id, req.params.badgeId);
-  if (!existing && count >= 5) throw httpError(400, 'You can display up to 5 badges');
   db.prepare('INSERT OR IGNORE INTO user_badges (user_id, badge_id, granted_at) VALUES (?, ?, ?)').run(
     req.user.id,
     req.params.badgeId,

@@ -108,26 +108,27 @@ export default async function hotfixSuite({ world, browser, t }) {
       eq(
         JSON.stringify(top),
         JSON.stringify([
-          'Mark As Read',
+          'Server Boost',
           '---',
           'Invite to Server',
+          'Server Settings',
+          'Create Channel',
+          'Create Category',
+          'Create Event',
+          'App Directory',
           '---',
-          'Mute Server',
           'Notification Settings',
+          'Privacy Settings',
+          '---',
+          'Edit Per-server Profile',
           'Hide Muted Channels',
           '---',
-          'Server Settings',
-          'Privacy Settings',
-          'Edit Per-server Profile',
-          '---',
-          'Create Event',
+          'Copy Server Info',
           '---',
           'Move to...',
           '---',
           'Report Server',
           'Delete Server',
-          '---',
-          'Copy Server Info',
         ]),
         'top-level menu order'
       );
@@ -153,33 +154,6 @@ export default async function hotfixSuite({ world, browser, t }) {
           [...document.querySelectorAll('.guild-menu-submenu')].slice(-1)[0].innerText.split('\n').map((s) => s.trim()).filter(Boolean)
         );
       };
-      const mute = await submenu('Mute Server');
-      eq(
-        JSON.stringify(mute),
-        JSON.stringify([
-          'For 15 Minutes',
-          'For 1 Hour',
-          'For 3 Hours',
-          'For 8 Hours',
-          'For 24 Hours',
-          'Until I turn it back on',
-        ]),
-        'Mute Server submenu'
-      );
-      const ss = await submenu('Server Settings');
-      eq(
-        JSON.stringify(ss),
-        JSON.stringify([
-          'Server Profile',
-          'Engagement',
-          'Boost Perks',
-          'Emoji',
-          'Stickers',
-          'Soundboard',
-          'App Directory ↗',
-        ]),
-        'Server Settings submenu'
-      );
       const mv = await submenu('Move to...');
       eq(JSON.stringify(mv), JSON.stringify(['Folder', 'First in List', 'Last in List']), 'Move to submenu');
       const cp = await submenu('Copy Server Info');
@@ -188,18 +162,16 @@ export default async function hotfixSuite({ world, browser, t }) {
         JSON.stringify(['Copy Server ID', 'Copy Server Icon Image Link']),
         'Copy Server Info submenu'
       );
-      // Opening a specific settings section from the Server Settings submenu.
-      await p.page.locator('.guild-menu-item', { hasText: 'Server Settings' }).first().hover();
-      await p.page.waitForTimeout(300);
-      await p.page.locator('.guild-menu-submenu .guild-menu-item', { hasText: 'Stickers' }).click();
+      // Server Settings now opens the settings modal directly (no submenu).
+      await p.page.locator('.guild-menu-item', { hasText: 'Server Settings' }).first().click();
       await p.page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 8000 });
       const active = await p.page
         .locator('.settings-nav-item.active, .settings-nav-item[aria-current="page"]')
         .first()
         .innerText()
         .catch(() => '');
-      includes(active.toLowerCase(), 'sticker', 'server settings submenu opens Stickers section');
-      return 'menu order, submenus, side text, right-side checkbox, section deep link';
+      includes(active.toLowerCase(), 'profile', 'server settings opens Server Profile');
+      return 'menu order, Copy Server Info submenu, side text, right-side checkbox, settings opens';
     } finally {
       await p.ctx.close();
     }

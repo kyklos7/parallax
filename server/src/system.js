@@ -23,7 +23,6 @@ const DEFAULT_TEXT = {
   member_ban: (p) => `${p.username || 'Someone'} was banned.`,
   pin: (p) => `${p.username || 'Someone'} pinned a message to this channel.`,
   unpin: (p) => `${p.username || 'Someone'} unpinned a message from this channel.`,
-  boost: (p) => `${p.username || 'Someone'} boosted the server! (${p.count || 1} boosts, level ${p.level || 0})`,
   channel_create: (p) => `Channel #${p.name || ''} was created by ${p.username || 'someone'}.`,
   channel_update: (p) => `Channel was renamed to #${p.name || ''} by ${p.username || 'someone'}.`,
   channel_delete: (p) => `Channel #${p.name || ''} was deleted by ${p.username || 'someone'}.`,

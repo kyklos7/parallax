@@ -38,6 +38,8 @@ export default async function guildInviteSuite({ world, browser, t }) {
 
     await t.check('A creates a second channel via UI', async () => {
       await a.page.click('button[aria-label="Create channel"]');
+      await a.page.waitForSelector('.add-channel-menu', { timeout: 8000 });
+      await a.page.locator('.add-channel-menu .guild-menu-item', { hasText: 'Create Channel' }).click();
       await a.page.waitForSelector('#channel-name', { timeout: 10000 });
       await a.page.fill('#channel-name', world.guild.secondChannelName);
       await a.page.click('.modal-actions button[type="submit"]');

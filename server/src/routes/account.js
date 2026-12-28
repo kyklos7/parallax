@@ -452,7 +452,6 @@ router.post('/api/users/@me/connections', authRequired, (req, res) => {
   const type = String(body.type || '').toLowerCase();
   if (!CONNECTION_TYPES.has(type)) throw httpError(400, 'Invalid connection type');
   const count = db.prepare('SELECT COUNT(*) AS n FROM connections WHERE user_id = ?').get(req.user.id).n;
-  if (count >= 20) throw httpError(400, 'Maximum of 20 connections');
   let url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 512) : null;
   if (url && !/^https?:\/\//i.test(url)) throw httpError(400, 'url must start with http:// or https://');
   const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : type;

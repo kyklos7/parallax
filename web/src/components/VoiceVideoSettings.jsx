@@ -4,7 +4,7 @@ import { VideoSurface } from '../voice/voice-ui.jsx';
 import { playSound, loadSoundSettings, saveSoundSettings } from '../lib/sounds.js';
 import { fetchSoundboard } from '../api.js';
 import { storageGet, storageSet, storageSetJson, storageJson } from '../lib/storage.js';
-import { CameraIcon, HeadphonesIcon, MicIcon, VolumeIcon, VideoIcon } from '../icons.jsx';
+import { HeadphonesIcon, MicIcon, VolumeIcon, VideoIcon } from '../icons.jsx';
 
 const PREF_KEY = 'voice_video_prefs';
 
@@ -19,6 +19,9 @@ const DEFAULT_PREFS = {
     noiseSuppression: true,
     autoGainControl: true,
     audioBitrate: 'auto',
+    showDiagnostics: false,
+    debugLogging: false,
+    audioRecording: false,
   },
   camera: {
     alwaysPreview: false,
@@ -43,9 +46,6 @@ const DEFAULT_PREFS = {
     volume: 80,
     server: 'all',
     sound: '',
-  },
-  advanced: {
-    showDiagnostics: false,
   },
 };
 
@@ -185,6 +185,8 @@ export default function VoiceVideoSettings({
   } = useVoiceDevices(client);
   const [prefs, setPrefs] = useState(loadPrefs);
   const fileRef = useRef(null);
+  const [micVol, setMicVol] = useState(() => Number(storageGet('voice_input_volume') ?? 100));
+  const [speakerVol, setSpeakerVol] = useState(() => Number(storageGet('voice_output_volume') ?? 100));
 
   useEffect(() => {
     savePrefs(prefs);
@@ -268,6 +270,14 @@ export default function VoiceVideoSettings({
       /* ignore */
     }
     setPrefs(next);
+    setMicVol(100);
+    setSpeakerVol(100);
+    try {
+      storageSet('voice_input_volume', 100);
+      storageSet('voice_output_volume', 100);
+    } catch {
+      /* ignore */
+    }
     setServerId('all');
     setBgMode('none');
     setBgImage('');
@@ -321,20 +331,20 @@ export default function VoiceVideoSettings({
             <VvSlider
               label="Microphone Volume"
               ariaLabel="Microphone Volume"
-              value={Number(storageGet('voice_input_volume') ?? 100)}
+              value={micVol}
               onChange={(v) => {
+                setMicVol(v);
                 storageSet('voice_input_volume', v);
-                setPrefs((prev) => ({ ...prev }));
               }}
               testId="vv-mic-volume"
             />
             <VvSlider
               label="Speaker Volume"
               ariaLabel="Speaker Volume"
-              value={Number(storageGet('voice_output_volume') ?? 100)}
+              value={speakerVol}
               onChange={(v) => {
+                setSpeakerVol(v);
                 storageSet('voice_output_volume', v);
-                setPrefs((prev) => ({ ...prev }));
               }}
               testId="vv-speaker-volume"
             />

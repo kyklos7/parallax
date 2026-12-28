@@ -11567,3 +11567,156 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 @media (max-width: 900px) {
   .friends-active-now { display: none; }
 }
+
+/* P1-3 Discord profile modal surface */
+.profile-banner { position: relative; }
+.profile-banner-actions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 6px;
+}
+.profile-banner-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  border: 0;
+  cursor: pointer;
+}
+.profile-banner-btn:hover { background: rgba(0, 0, 0, 0.65); }
+.profile-more-wrap { position: relative; }
+.profile-more-menu {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--menu, #232428);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  z-index: 5;
+}
+.profile-more-item {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-normal, #dbdee1);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.profile-more-item:hover { background: var(--hover, rgba(255, 255, 255, 0.06)); color: #fff; }
+.profile-username-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.profile-pronouns { font-size: 12px; color: var(--muted, #949ba4); }
+.profile-badges { margin-top: 10px; }
+.profile-badge-row { flex-wrap: nowrap; overflow: hidden; gap: 4px; }
+.profile-badge {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.profile-badge-icon { font-size: 12px; }
+.profile-badge-more { color: var(--muted, #949ba4); }
+.profile-mutual-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-normal, #dbdee1);
+  font-size: 12px;
+  cursor: pointer;
+}
+.profile-mutual-line:hover .profile-mutual-text { text-decoration: underline; }
+.profile-mutual-icons { display: inline-flex; align-items: center; }
+.profile-mutual-mini { margin-left: -5px; display: inline-flex; }
+.profile-mutual-mini:first-child { margin-left: 0; }
+.profile-mutual-mini .profile-mutual-icon { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--modal, #2b2d31); }
+.profile-mutual-expanded { margin-top: 8px; }
+.profile-bio-rich { margin-top: 10px; max-height: 96px; overflow: hidden; }
+.profile-bio-rich.expanded { max-height: none; }
+.profile-view-bio {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong, #f2f3f5);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profile-view-bio:hover { text-decoration: underline; }
+.profile-meta-row { display: flex; gap: 12px; margin-top: 12px; font-size: 12px; }
+.profile-meta-label { color: var(--muted, #949ba4); font-weight: 700; }
+.profile-meta-value { color: var(--text-normal, #dbdee1); }
+.profile-roles-section { margin-top: 10px; }
+.profile-roles-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.profile-role-chip {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  color: var(--text-normal, #dbdee1);
+}
+.profile-add-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #949ba4);
+  font-size: 12px;
+  cursor: pointer;
+}
+.profile-add-role:hover { color: #fff; }
+.profile-add-role-plus { font-size: 16px; line-height: 1; }
+.profile-message-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--lower, #1e1f22);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+.profile-message-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--text-normal, #dbdee1);
+  font-size: 13px;
+  outline: none;
+}
+.profile-message-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted, #949ba4);
+  cursor: pointer;
+}
+.profile-message-send:hover { color: #fff; }

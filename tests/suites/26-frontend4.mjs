@@ -645,15 +645,28 @@ export default async function frontend4Suite({ world, browser, t }) {
       includes(await connLink.innerText(), 'Website', 'popout connection label');
       const href = await connLink.getAttribute('href');
       assert(String(href || '').includes(connUrl), `popout connection href ${href}`);
+      // Discord-shaped popout collapsed mutual friends/servers behind the summary line
+      // ("N Mutual Friends • M Mutual Servers"); expanding it lists the shared guild.
+      const mutualLine = pop.locator('.profile-mutual-line');
+      await mutualLine.waitFor({ timeout: 10000 });
+      includes(await mutualLine.innerText(), 'Mutual Friends', 'mutual friends summary');
+      includes(await mutualLine.innerText(), 'Mutual Servers', 'mutual servers summary');
+      await mutualLine.click();
       await pop.locator(`.profile-mutual-server[title="${guild.name}"]`).waitFor({ timeout: 10000 });
       includes(await pop.locator('.profile-mutual-servers').innerText(), guild.name, 'popout mutual server');
-      assert((await pop.locator('.profile-actions button', { hasText: 'Message' }).count()) >= 1, 'Message action missing');
+      // Discord's popout has the message box at the bottom ("Message @User") and the
+      // remaining actions (Message, Copy User ID, Edit Roles, Block) behind "...".
+      const msgBox = pop.locator('.profile-message-input');
+      await msgBox.waitFor({ timeout: 5000 });
+      assert((await msgBox.getAttribute('placeholder')) === `Message @${target.displayName}`, 'profile message box placeholder');
+      await pop.locator('.profile-banner-btn[aria-label="More options"]').click();
+      assert((await pop.locator('.profile-more-item', { hasText: 'Message' }).count()) >= 1, 'Message action missing');
       // Call was deliberately removed from the profile popout in the Discord-shaped
       // overhaul (non-Discord action); DM voice calls remain reachable from the DM
-      // header via "Start Voice Call". Assert it is NOT present, and keep Message/Copy.
-      assert((await pop.locator('.profile-actions button', { hasText: 'Call' }).count()) === 0, 'Call action should be gone from popout');
+      // header via "Start Voice Call". Assert it is NOT present, and keep Copy User ID.
+      assert((await pop.locator('.profile-more-item', { hasText: 'Call' }).count()) === 0, 'Call action should be gone from popout');
       assert((await pop.locator('.profile-actions button', { hasText: 'Copy User ID' }).count()) >= 1, 'Copy User ID action missing');
-      return 'popout shows Early Supporter badge, Website connection, shared guild, Message/Copy actions; no dead activity widget; Call trimmed';
+      return 'popout shows Early Supporter badge, Website connection, mutual summary→expanded shared guild, Message box + More menu, Copy User ID; no dead activity widget; Call trimmed';
     } finally {
       await p.ctx.close();
     }

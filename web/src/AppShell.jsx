@@ -137,6 +137,9 @@ import {
   addReaction,
   addGroupDmMember,
   blockUser,
+  removeFriend,
+  sendFriendRequestWithNote,
+  unblockUser,
   createChannel,
   createDm,
   createGroupDm,
@@ -8412,11 +8415,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
-  async function openDmWithUser(targetUser) {
+  async function openDmWithUser(targetUser, initialText = null) {
     if (!targetUser || targetUser.id === user.id) return;
     try {
       const channel = await createDm(targetUser.id);
       setDms((prev) => [channel, ...prev.filter((c) => c.id !== channel.id)]);
+      if (initialText) {
+        try {
+          await sendMessage(channel.id, initialText);
+        } catch {
+          showToast('Message was not sent');
+        }
+      }
       setMobileTab('messages');
       setDrawerOpen(false);
       setMobileMembersOpen(false);
@@ -10518,12 +10528,67 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onCopyId={copyToClipboard}
           onMessage={
             profilePopout.member && profilePopout.member.user.id !== user.id
-              ? (u) => {
+              ? (u, text) => {
                   setProfilePopout(null);
-                  openDmWithUser(u);
+                  openDmWithUser(u, text || null);
                 }
               : null
           }
+          onAddFriend={
+            profilePopout.member && profilePopout.member.user.id !== user.id
+              ? (u) => {
+                  sendFriendRequestWithNote(u.username)
+                    .then(() => {
+                      setFriendsNonce((n) => n + 1);
+                      showToast(`Friend request sent to ${u.displayName || u.username}`, 'success');
+                    })
+                    .catch((err) => showToast(err.message || 'Could not send friend request'));
+                }
+              : null
+          }
+          onRemoveFriend={
+            profilePopout.member && profilePopout.member.user.id !== user.id
+              ? (u) => {
+                  removeFriend(u.id)
+                    .then(() => {
+                      setFriendsNonce((n) => n + 1);
+                      showToast(`Removed ${u.displayName || u.username} from friends`);
+                    })
+                    .catch((err) => showToast(err.message || 'Could not remove friend'));
+                }
+              : null
+          }
+          onBlock={
+            profilePopout.member && profilePopout.member.user.id !== user.id
+              ? (u) => {
+                  blockUser(u.id)
+                    .then(() => {
+                      setFriendsNonce((n) => n + 1);
+                      setBlocks((prev) => [...prev, { userId: u.id, user: u }]);
+                      showToast(`Blocked ${u.displayName || u.username}`, 'success');
+                    })
+                    .catch((err) => showToast(err.message || 'Could not block that user'));
+                }
+              : null
+          }
+          onUnblock={
+            profilePopout.member && profilePopout.member.user.id !== user.id
+              ? (u) => {
+                  unblockUser(u.id)
+                    .then(() => {
+                      setFriendsNonce((n) => n + 1);
+                      setBlocks((prev) => prev.filter((b) => (b && (b.user ? b.user.id : b.userId || b.id)) !== u.id));
+                      showToast(`Unblocked ${u.displayName || u.username}`);
+                    })
+                    .catch((err) => showToast(err.message || 'Could not unblock that user'));
+                }
+              : null
+          }
+          onManageMember={(m) => {
+            setProfilePopout(null);
+            setMemberAdmin(guildDetail?.members?.find((x) => x.user.id === m.user.id) || m);
+          }}
+          canManageRoles={hasPerm(myPerms, 28)}
           onCall={
             profilePopout.member && profilePopout.member.user.id !== user.id
               ? (u) => {

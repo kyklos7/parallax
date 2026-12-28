@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Avatar, { colorFor } from '../Avatar.jsx';
-import { CopyIcon, PhoneIcon, ReplyIcon } from '../icons.jsx';
+import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, MembersIcon, MoreIcon, PhoneIcon, ReplyIcon, SmileIcon, UserPlusIcon } from '../icons.jsx';
 import {
   fetchGuildMemberProfile,
   fetchMutual,
@@ -48,6 +48,12 @@ export default function ProfilePopout({
   isBlocked = false,
   friendSince = null,
   onViewAvatar = null,
+  onAddFriend = null,
+  onRemoveFriend = null,
+  onBlock = null,
+  onUnblock = null,
+  onManageMember = null,
+  canManageRoles = false,
 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -57,6 +63,12 @@ export default function ProfilePopout({
   const [mutualFriends, setMutualFriends] = useState(null);
   const [serverProfile, setServerProfile] = useState(null);
   const [fullUser, setFullUser] = useState(null);
+  const [bioExpanded, setBioExpanded] = useState(false);
+  const [bioClamped, setBioClamped] = useState(false);
+  const [mutualOpen, setMutualOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const bioRef = useRef(null);
+  const moreWrapRef = useRef(null);
   const user = member && member.user ? member.user : null;
   const userId = user && user.id;
   const guildId = guild && guild.id;
@@ -90,6 +102,15 @@ export default function ProfilePopout({
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onDown = (e) => {
+      if (moreWrapRef.current && !moreWrapRef.current.contains(e.target)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!userId) return undefined;
@@ -195,6 +216,22 @@ export default function ProfilePopout({
   const bioHidden = !!(user.bioHidden || (fullUser && fullUser.bioHidden));
   const bio = bioHidden ? '' : sp.bio || (fullUser && fullUser.bio) || user.bio;
   const isSelf = userId && myUserId === userId;
+  const pronouns = (fullUser && fullUser.pronouns) || user.pronouns || '';
+
+  useLayoutEffect(() => {
+    const el = bioRef.current;
+    if (!el || !bio || bioHidden) {
+      setBioClamped(false);
+      return;
+    }
+    setBioClamped(!bioExpanded && el.scrollHeight > el.clientHeight + 2);
+  }, [bio, bioHidden, bioExpanded, fullUser]);
+
+  const mutualFriendList = mutualFriends && mutualFriends.length ? mutualFriends : friendsInShared;
+  const mutualServerCount = mutualGuilds ? mutualGuilds.length : null;
+  const mutualSummaryReady = !isSelf && mutualServerCount !== null;
+  const mutualTotal = (mutualServerCount || 0) + (mutualFriendList ? mutualFriendList.length : 0);
+  const badgeOverflow = badges.length > 5 ? badges.slice(5) : [];
 
   return (
     <div
@@ -209,7 +246,123 @@ export default function ProfilePopout({
       <div
         className="profile-banner"
         style={banner ? { backgroundImage: `url(${banner})` } : { background: `linear-gradient(135deg, ${accent}, #5865f2)` }}
-      />
+      >
+        {!isSelf ? (
+          <div className="profile-banner-actions">
+            <button
+              type="button"
+              className="profile-banner-btn"
+              aria-label={isBlocked ? 'Unblock user' : 'Block user'}
+              title={isBlocked ? 'Unblock' : 'Block'}
+              onClick={() => {
+                if (isBlocked) onUnblock?.(user);
+                else onBlock?.(user);
+              }}
+            >
+              <CloseIcon size={16} />
+            </button>
+            {isFriend ? (
+              <button
+                type="button"
+                className="profile-banner-btn"
+                aria-label="Remove friend"
+                title="Remove friend"
+                onClick={() => onRemoveFriend?.(user)}
+              >
+                <CheckIcon size={16} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="profile-banner-btn"
+                aria-label="Add friend"
+                title="Add friend"
+                onClick={() => onAddFriend?.(user)}
+              >
+                <UserPlusIcon size={16} />
+              </button>
+            )}
+            <div className="profile-more-wrap" ref={moreWrapRef}>
+              <button
+                type="button"
+                className="profile-banner-btn"
+                aria-label="More options"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((v) => !v)}
+              >
+                <MoreIcon size={16} />
+              </button>
+              {menuOpen ? (
+                <div className="profile-more-menu" role="menu">
+                  {onMessage ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="profile-more-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onMessage(user);
+                      }}
+                    >
+                      Message
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="profile-more-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onCopyId?.(user.id);
+                    }}
+                  >
+                    Copy User ID
+                  </button>
+                  {onManageMember && canManageRoles ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="profile-more-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onManageMember(member);
+                      }}
+                    >
+                      Edit Roles
+                    </button>
+                  ) : null}
+                  {!isFriend && !isBlocked ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="profile-more-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onBlock?.(user);
+                      }}
+                    >
+                      Block User
+                    </button>
+                  ) : null}
+                  {isBlocked ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="profile-more-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onUnblock?.(user);
+                      }}
+                    >
+                      Unblock User
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
       <div className="profile-body">
         <div className="profile-avatar-row">
           {avatarUser.avatar && onViewAvatar ? (
@@ -228,8 +381,9 @@ export default function ProfilePopout({
         </div>
         <div className="profile-names">
           <div className={`profile-display-name ${nameCosmeticClass(cosmetics)}`}>{name}</div>
-          <div className="profile-username">
-            @{user.username}
+          <div className="profile-username-line">
+            <span className="profile-username">@{user.username}</span>
+            {pronouns ? <span className="profile-pronouns">{pronouns}</span> : null}
             {isFriend ? <span className="profile-friend-tag">Friend</span> : null}
             {isBlocked ? <span className="profile-blocked-tag">Blocked</span> : null}
           </div>
@@ -239,44 +393,129 @@ export default function ProfilePopout({
             </div>
           ) : null}
         </div>
+        {badges.length ? (
+          <div className="profile-badges">
+            <div className="profile-badge-row">
+              {badges.slice(0, 5).map((b) => (
+                <span key={b.id} className="profile-badge" title={`${b.name}${b.description ? ` — ${b.description}` : ''}`}>
+                  <span className="profile-badge-icon">{b.icon || '🏅'}</span>
+                  <span className="profile-badge-name">{b.name}</span>
+                </span>
+              ))}
+              {badgeOverflow.length ? (
+                <span
+                  className="profile-badge profile-badge-more"
+                  title={badgeOverflow.map((b) => b.name).join(', ')}
+                >
+                  +{badgeOverflow.length}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         {custom && (custom.text || custom.emoji) ? (
           <div className="profile-custom-status">
             {custom.emoji ? <span>{custom.emoji}</span> : null}
             {custom.text ? <span>{custom.text}</span> : null}
           </div>
         ) : null}
-        {badges.length ? (
-          <div className="profile-section profile-badges">
-            <div className="profile-section-title">Badges</div>
-            <div className="profile-badge-row">
-              {badges.map((b) => (
-                <span key={b.id} className="profile-badge" title={`${b.name}${b.description ? ` — ${b.description}` : ''}`}>
-                  <span className="profile-badge-icon">{b.icon || '🏅'}</span>
-                  <span className="profile-badge-name">{b.name}</span>
+        {mutualSummaryReady ? (
+          <button
+            type="button"
+            className="profile-mutual-line"
+            data-testid="profile-mutual-line"
+            onClick={() => setMutualOpen((v) => !v)}
+            aria-expanded={mutualOpen}
+          >
+            <span className="profile-mutual-icons" aria-hidden="true">
+              {(mutualFriendList || []).slice(0, 2).map((f, i) => (
+                <span key={f.id || f.user?.id || i} className="profile-mutual-mini">
+                  <Avatar user={f.user || f} size={16} />
                 </span>
               ))}
-            </div>
+              {(mutualGuilds || []).slice(0, 1).map((g) => (
+                <span key={g.id} className="profile-mutual-mini">
+                  <span className="profile-mutual-icon" style={g.icon ? undefined : { background: colorFor(g.id) }}>
+                    {g.icon ? <img src={mediaUrl(g.icon)} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}
+                  </span>
+                </span>
+              ))}
+            </span>
+            <span className="profile-mutual-text">
+              {mutualFriendList && mutualFriendList.length ? `${mutualFriendList.length} Mutual Friends` : 'No Mutual Friends'}
+              {' • '}
+              {mutualServerCount ? `${mutualServerCount} Mutual Servers` : 'No Mutual Servers'}
+            </span>
+          </button>
+        ) : null}
+        {mutualOpen ? (
+          <div className="profile-mutual-expanded">
+            {mutualFriendList && mutualFriendList.length ? (
+              <div className="profile-section">
+                <div className="profile-section-title">Mutual friends</div>
+                <div className="profile-mutual-friends">
+                  {mutualFriendList.map((f) => (
+                    <span key={f.id || f.user?.id} className="profile-mutual-friend">
+                      <Avatar user={f.user || f} size={20} />
+                      <span>{(f.user || f).displayName || (f.user || f).username}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="profile-meta">No mutual friends.</div>
+            )}
+            {mutualGuilds && mutualGuilds.length ? (
+              <div className="profile-section">
+                <div className="profile-section-title">Mutual servers</div>
+                <div className="profile-mutual-servers">
+                  {mutualGuilds.map((g) => (
+                    <span key={g.id} className="profile-mutual-server" title={g.name}>
+                      <span
+                        className="profile-mutual-icon"
+                        style={g.icon ? undefined : { background: colorFor(g.id) }}
+                      >
+                        {g.icon ? <img src={mediaUrl(g.icon)} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="profile-mutual-name">{g.name}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="profile-meta">No shared servers.</div>
+            )}
           </div>
         ) : null}
         {bio ? (
-          <div className="profile-section">
-            <div className="profile-section-title">About me</div>
-            <div className="profile-bio profile-bio-rich" data-testid="profile-bio-rich">
+          <>
+            <div
+              className={`profile-bio profile-bio-rich ${bioExpanded ? 'expanded' : ''}`}
+              data-testid="profile-bio-rich"
+              ref={bioRef}
+            >
               <Markdown
                 content={bio}
                 ctx={{ usersById: {}, channelsById: {}, rolesById: {}, customEmoji: {}, emojiById: {} }}
               />
             </div>
-          </div>
+            {bioClamped || bioExpanded ? (
+              <button
+                type="button"
+                className="profile-view-bio"
+                onClick={() => setBioExpanded((v) => !v)}
+              >
+                {bioExpanded ? 'Show Less' : 'View Full Bio'}
+              </button>
+            ) : null}
+          </>
         ) : bioHidden ? (
           <div className="profile-section">
-            <div className="profile-section-title">About me</div>
             <p className="profile-bio profile-bio-hidden">This person keeps their bio private.</p>
           </div>
         ) : null}
         {connections.length ? (
           <div className="profile-section">
-            <div className="profile-section-title">Connections</div>
             <div className="profile-connections">
               {connections.map((c) => (
                 <a
@@ -296,77 +535,63 @@ export default function ProfilePopout({
             </div>
           </div>
         ) : null}
-        {!isSelf ? (
-          <div className="profile-section">
-            <div className="profile-section-title">Mutual servers</div>
-            {mutualGuilds === null ? (
-              <div className="profile-meta">Looking up shared servers…</div>
-            ) : mutualGuilds.length ? (
-              <div className="profile-mutual-servers">
-                {mutualGuilds.map((g) => (
-                  <span key={g.id} className="profile-mutual-server" title={g.name}>
-                    <span
-                      className="profile-mutual-icon"
-                      style={g.icon ? undefined : { background: colorFor(g.id) }}
-                    >
-                      {g.icon ? <img src={mediaUrl(g.icon)} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="profile-mutual-name">{g.name}</span>
+        <div className="profile-meta-row">
+          <span className="profile-meta-label">Member Since</span>
+          <span className="profile-meta-value">
+            {member.joinedAt ? new Date(member.joinedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '—'}
+          </span>
+        </div>
+        {roleObjs.length || (canManageRoles && !isSelf) ? (
+          <div className="profile-roles-section">
+            {roleObjs.length ? (
+              <div className="profile-roles-chips">
+                {roleObjs.map((r) => (
+                  <span
+                    key={r.id}
+                    className="profile-role-chip"
+                    style={r.color ? { borderColor: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}
+                  >
+                    {r.name}
                   </span>
                 ))}
               </div>
-            ) : (
-              <div className="profile-meta">No shared servers.</div>
-            )}
+            ) : null}
+            {canManageRoles && !isSelf && onManageMember ? (
+              <button
+                type="button"
+                className="profile-add-role"
+                onClick={() => onManageMember(member)}
+              >
+                <span className="profile-add-role-plus">+</span> Add role
+              </button>
+            ) : null}
           </div>
         ) : null}
-        {!isSelf && ((mutualFriends && mutualFriends.length) || friendsInShared.length) ? (
-          <div className="profile-section">
-            <div className="profile-section-title">Mutual friends</div>
-            <div className="profile-mutual-friends">
-              {(mutualFriends && mutualFriends.length ? mutualFriends : friendsInShared).map((f) => (
-                <span key={f.id || f.user?.id} className="profile-mutual-friend">
-                  <Avatar user={f.user || f} size={20} />
-                  <span>{(f.user || f).displayName || (f.user || f).username}</span>
-                </span>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <div className="profile-section">
-          <div className="profile-section-title">Member since</div>
-          <div className="profile-meta">
-            {member.joinedAt ? new Date(member.joinedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '—'}
-          </div>
-        </div>
-        {roleObjs.length ? (
-          <div className="profile-section">
-            <div className="profile-section-title">Roles</div>
-            <div className="profile-roles">
-              {roleObjs.map((r) => (
-                <span
-                  key={r.id}
-                  className="profile-role"
-                  style={r.color ? { borderColor: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}
-                >
-                  {r.name}
-                </span>
-              ))}
-            </div>
-          </div>
+        {onMessage && !isSelf ? (
+          <form
+            className="profile-message-box"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const text = (new FormData(e.currentTarget).get('msg') || '').toString().trim();
+              if (!text) return;
+              onMessage(user, text);
+            }}
+          >
+            <input
+              name="msg"
+              className="profile-message-input"
+              placeholder={`Message @${name}`}
+              aria-label={`Message @${name}`}
+              autoComplete="off"
+            />
+            <button type="submit" className="profile-message-send" aria-label="Send message">
+              <SmileIcon size={18} />
+            </button>
+          </form>
         ) : null}
         <div className="profile-actions">
-          {onMessage && !isSelf ? (
-            <button
-              className="btn btn-primary btn-small"
-              onClick={() => {
-                onMessage(user);
-              }}
-            >
-              <ReplyIcon size={14} /> Message
-            </button>
-          ) : null}
           <button
+            type="button"
             className="btn btn-ghost btn-small"
             onClick={() => {
               onCopyId?.(user.id);

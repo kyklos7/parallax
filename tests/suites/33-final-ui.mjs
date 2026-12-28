@@ -224,7 +224,7 @@ export default async function finalUiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F10] Active Now cards show friend activity', async () => {
+  await t.check('[F10] Online friends list shows online friend (no fake activity widgets)', async () => {
     const owner = await registerUser(world, 'f10ao', 'F10 Active');
     const friend = await registerUser(world, 'f10af', 'F10 Active Pal');
     const req = await api(world, '/api/friends/requests', {
@@ -234,36 +234,20 @@ export default async function finalUiSuite({ world, browser, t }) {
     });
     eq(req.status, 201, 'friend request');
     eq((await api(world, `/api/friends/requests/${req.data.id}/accept`, { method: 'POST', token: friend.token, body: {} })).status, 200, 'accept');
-    const act = await api(world, '/api/users/@me', {
-      method: 'PATCH',
-      token: friend.token,
-      body: { activity: { type: 0, name: 'QA Active Game', details: 'QA Lobby' } },
-    });
-    eq(act.status, 200, 'set friend activity');
+    await api(world, '/api/users/@me', { method: 'PATCH', token: friend.token, body: { presence: 'online' } });
     const p = await newPage(browser, { token: owner.token });
     try {
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       await p.page.locator('.friends-tab', { hasText: 'Online' }).click();
       const now = p.page.locator('[data-testid="friends-online-header"]');
-      try {
-        await now.waitFor({ timeout: 12000 });
-        const card = p.page.locator('.friend-row', { hasText: friend.displayName });
-        await card.waitFor({ timeout: 10000 });
-        includes(await card.innerText(), 'QA Active Game', 'friend row activity');
-      } catch (err) {
-        const apiFriends = await api(world, '/api/friends', { token: owner.token });
-        const dbg = await p.page.evaluate(() => ({
-          tabs: [...document.querySelectorAll('.friends-tab')].map((t) => (t.textContent || '').trim()),
-          body: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 300),
-        }));
-        throw new Error(
-          `${err.message} | apiFriends=${JSON.stringify(
-            apiFriends.data.friends?.map((f) => ({ name: f.user?.displayName, activity: f.user?.activity, status: f.status }))
-          )} ui=${JSON.stringify(dbg)}`
-        );
-      }
-      return `Active Now shows ${friend.displayName} playing QA Active Game`;
+      await now.waitFor({ timeout: 12000 });
+      const card = p.page.locator('.friend-row', { hasText: friend.displayName });
+      await card.waitFor({ timeout: 10000 });
+      // Activity/Playing widgets were removed (never functional in Parallax).
+      eq(await p.page.locator('[data-testid="friend-activity"]').count(), 0, 'fake friend-activity removed');
+      includes(await card.innerText(), friend.username, 'friend row handle');
+      return `Online list shows ${friend.displayName} with @username; no fake activity line`;
     } finally {
       await p.ctx.close();
     }

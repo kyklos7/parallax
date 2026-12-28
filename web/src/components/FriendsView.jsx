@@ -63,18 +63,10 @@ function FriendRow({ friend, onOpenDm, onRemove, onBlock }) {
       <Avatar user={user} size={40} status={friend.status || user.presence || 'offline'} />
       <div className="friend-row-text">
         <div className="friend-row-name">{name}</div>
-        {user.activity && user.activity.name ? (
-          <div className="friend-row-activity" data-testid="friend-activity">
-            {({ 0: 'Playing', 1: 'Streaming', 2: 'Listening to', 3: 'Watching', 5: 'Competing in' }[Number(user.activity.type) || 0] || 'Playing')}{' '}
-            <strong>{user.activity.name}</strong>
-            {user.activity.details || user.activity.state ? ` · ${user.activity.details || user.activity.state}` : ''}
-          </div>
-        ) : (
-          <div className="friend-row-handle">
-            @{user.username}
-            {friend.status && friend.status !== 'offline' ? ` · ${friend.status}` : ''}
-          </div>
-        )}
+        <div className="friend-row-handle">
+          @{user.username}
+          {friend.status && friend.status !== 'offline' ? ` · ${friend.status}` : ''}
+        </div>
       </div>
       <div className="friend-row-actions">
         {onOpenDm ? (
@@ -229,16 +221,11 @@ export default function FriendsView({
   const friends = data.friends || [];
   const incoming = data.incoming || [];
   const outgoing = data.outgoing || [];
-  const isActive = (f) =>
-    (f.status || f.user?.presence || 'offline') !== 'offline' || !!(f.user && f.user.activity && f.user.activity.name);
-  const activeNow = useMemo(
-    () => friends.filter((f) => f && f.user && f.user.activity && f.user.activity.name),
-    [friends]
-  );
+  const isActive = (f) => (f.status || f.user?.presence || 'offline') !== 'offline';
 
   const counts = useMemo(
     () => ({
-      online: friends.filter((f) => (f.status || f.user?.presence || 'offline') !== 'offline' || !!(f.user && f.user.activity && f.user.activity.name)).length,
+      online: friends.filter((f) => (f.status || f.user?.presence || 'offline') !== 'offline').length,
       all: friends.length,
       pending: incoming.length + outgoing.length,
       requests: messageRequests.length,

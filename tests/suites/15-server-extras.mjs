@@ -16,66 +16,43 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
   await addMember(world, guild, owner, member2);
   const generalId = guild.generalId;
 
-  await t.check('[C21] free boosts: one per member, count/level/perks, duplicate 409', async () => {
+  await t.check('[C21] server boosting retired: GET stub, POST/DELETE 410, perks unlimited', async () => {
+    // Boosting was removed from the product (Kyklos rule change): every perk it
+    // used to gate is free/unlimited. The endpoints remain as harmless stubs so
+    // old clients do not 404, and must not create boosts.
     const initial = await api(world, `/api/guilds/${guild.id}/boosts`, { token: owner.token });
-    eq(initial.status, 200, 'GET boosts');
-    eq(initial.data.count, 0, 'initial count');
-    eq(initial.data.level, 0, 'initial level');
-    eq(initial.data.nextLevelAt, 2, 'initial nextLevelAt');
+    eq(initial.status, 200, 'GET boosts stub');
+    eq(initial.data.count, 0, 'count');
+    eq(initial.data.level, 0, 'level');
+    eq(initial.data.retired, true, 'retired flag');
+    assert(Array.isArray(initial.data.boosts) && initial.data.boosts.length === 0, 'boosts list empty');
+    eq(initial.data.perks.unlimited, true, 'perks unlimited');
+    eq(initial.data.perks.emojiLimit, null, 'emoji limit lifted');
+    eq(initial.data.perks.stickerLimit, null, 'sticker limit lifted');
 
-    const b1 = await api(world, `/api/guilds/${guild.id}/boosts`, {
+    const post = await api(world, `/api/guilds/${guild.id}/boosts`, {
       method: 'POST',
       token: owner.token,
       body: {},
     });
-    eq(b1.status, 201, 'owner boost');
-    eq(b1.data.count, 1, 'count after owner boost');
-    eq(b1.data.level, 0, 'level 0 at 1 boost');
-    eq(b1.data.perks.emojiLimit, 50, 'level 0 perk');
-
-    const dup = await api(world, `/api/guilds/${guild.id}/boosts`, {
-      method: 'POST',
-      token: owner.token,
-      body: {},
-    });
-    eq(dup.status, 409, 'duplicate boost');
-
-    const b2 = await api(world, `/api/guilds/${guild.id}/boosts`, {
-      method: 'POST',
-      token: member.token,
-      body: {},
-    });
-    eq(b2.status, 201, 'member boost');
-    eq(b2.data.count, 2, 'count after two boosts');
-    eq(b2.data.level, 1, 'level 1 at 2 boosts');
-    eq(b2.data.nextLevelAt, 7, 'nextLevelAt at level 1');
-    eq(b2.data.perks.emojiLimit, 100, 'level 1 perk');
-    eq(b2.data.boosts.length, 2, 'boost rows');
-    return '2 boosts → level 1 (emoji limit 100); duplicate 409';
-  });
-
-  await t.check('[C21] boost removal + permissions (non-member denied)', async () => {
-    const outsider = await registerUser(world, 'exout', 'Extras Outsider');
-    const denied = await api(world, `/api/guilds/${guild.id}/boosts`, {
-      method: 'POST',
-      token: outsider.token,
-      body: {},
-    });
-    eq(denied.status, 403, 'non-member boost');
+    eq(post.status, 410, 'POST boost retired');
     const del = await api(world, `/api/guilds/${guild.id}/boosts`, {
       method: 'DELETE',
-      token: member.token,
+      token: owner.token,
     });
-    eq(del.status, 204, 'remove own boost');
+    eq(del.status, 410, 'DELETE boost retired');
+
     const after = await api(world, `/api/guilds/${guild.id}/boosts`, { token: owner.token });
-    eq(after.data.count, 1, 'count after removal');
-    eq(after.data.level, 0, 'level after removal');
-    const again = await api(world, `/api/guilds/${guild.id}/boosts`, {
-      method: 'DELETE',
-      token: member.token,
-    });
-    eq(again.status, 404, 'remove missing boost');
-    return 'non-member 403; delete 204 → count 1; repeat 404';
+    eq(after.data.count, 0, 'count stays 0');
+    eq(after.data.level, 0, 'level stays 0');
+    return 'GET stub retired:true count 0 level 0 perks unlimited; POST 410; DELETE 410';
+  });
+
+  await t.check('[C21] non-member cannot read the retired boosts stub', async () => {
+    const outsider = await registerUser(world, 'exout', 'Extras Outsider');
+    const denied = await api(world, `/api/guilds/${guild.id}/boosts`, { token: outsider.token });
+    eq(denied.status, 403, 'non-member GET boosts');
+    return 'non-member GET boosts → 403';
   });
 
   await t.check('[C22] insights: owner shape; member lacks VIEW_GUILD_INSIGHTS', async () => {

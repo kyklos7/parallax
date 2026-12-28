@@ -215,10 +215,9 @@ export default async function final10Suite({ world, browser, t }) {
       assert(/np-aurora/.test(nameClass || ''), `popout display name missing np-aurora: ${nameClass}`);
       eq(await pop.getAttribute('data-effect'), 'glow', 'popout profile effect');
       eq(await pop.locator('.profile-effect-layer').count(), 1, 'profile effect layer count');
-      const board = pop.locator('[data-testid="profile-board"]');
-      await board.waitFor({ timeout: 5000 });
-      includes(await board.innerText(), 'QA profile board note', 'profile board text');
-      return `settings saved prism; message + popout show dns-prism/np-aurora, data-effect=glow with layer, Profile Board text rendered`;
+      // Profile Board widgets were removed (fake surface); the popout must not render them.
+      eq(await pop.locator('[data-testid="profile-board"]').count(), 0, 'profile board removed');
+      return `settings saved prism; message + popout show dns-prism/np-aurora, data-effect=glow with layer; no dead Profile Board widget`;
     } finally {
       await p.ctx.close();
     }

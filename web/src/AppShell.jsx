@@ -4323,13 +4323,6 @@ function memberRoleWithIcon(member, guild) {
 }
 
 function memberActivityText(member) {
-  const act = member.user && member.user.activity;
-  if (act && act.name) {
-    const verb = { playing: 'Playing', watching: 'Watching', listening: 'Listening to', competing: 'Competing in', streaming: 'Streaming' }[
-      String(act.type || 'playing').toLowerCase()
-    ] || 'Playing';
-    return `${verb} ${act.name}`;
-  }
   const cs = member.user && member.user.customStatus;
   if (cs && (cs.text || cs.emoji)) {
     if (cs.expiresAt && cs.expiresAt < Date.now()) return '';

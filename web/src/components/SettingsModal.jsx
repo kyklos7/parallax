@@ -58,12 +58,11 @@ const SECTIONS = [
   { id: 'keybinds', label: 'Keybinds', group: 'App Settings', icon: <KeyboardIcon size={18} /> },
   { id: 'language', label: 'Language', group: 'App Settings', icon: <GearIcon size={18} /> },
   { id: 'advanced', label: 'Advanced', group: 'App Settings', icon: <GearIcon size={18} /> },
-  // Activity Settings
-  { id: 'activity', label: 'Activity Status', group: 'Activity Settings', icon: <SmileIcon size={18} /> },
-  { id: 'streamer', label: 'Streamer Mode', group: 'Activity Settings', icon: <VideoIcon size={18} /> },
-  { id: 'developer', label: 'Developer', group: 'Activity Settings', icon: <GearIcon size={18} /> },
+  // App Settings
+  { id: 'streamer', label: 'Streamer Mode', group: 'App Settings', icon: <VideoIcon size={18} /> },
+  { id: 'developer', label: 'Developer', group: 'App Settings', icon: <GearIcon size={18} /> },
 ];
-const SECTION_GROUPS = ['My Account', 'App Settings', 'Activity Settings'];
+const SECTION_GROUPS = ['My Account', 'App Settings'];
 
 function LocalPrefToggle({ storageKey, label, hint, fallback = false }) {
   const [checked, setChecked] = useState(() => {
@@ -847,20 +846,6 @@ export default function SettingsModal({
           <button type="button" className="btn btn-ghost" onClick={() => onLogoutAll?.()}>
             Log Out All Known Devices
           </button>
-        ) : null}
-      </div>
-    );
-  } else if (section === 'activity') {
-    content = (
-      <div className="settings-section">
-        <LocalPrefToggle
-          storageKey="parallax_activity_status"
-          label="Display current activity as a status message"
-          hint="Show the game or activity you are playing on your profile."
-          fallback
-        />
-        {user.activity ? (
-          <div className="settings-muted">Current activity: {String(user.activity)}</div>
         ) : null}
       </div>
     );

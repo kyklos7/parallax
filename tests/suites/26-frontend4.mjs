@@ -604,7 +604,7 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F4] profile popout: activity, badge, connection, mutual server, call/message actions', async () => {
+  await t.check('[F4] profile popout: badge, connection, mutual server, message actions', async () => {
     const owner = await registerUser(world, 'ui4pf', 'UI4 Prof Owner');
     const target = await registerUser(world, 'ui4pft', 'UI4 Prof Target');
     const guild = await createGuild(world, owner, 'UI4 Profile');
@@ -636,8 +636,9 @@ export default async function frontend4Suite({ world, browser, t }) {
       await p.page.locator('.context-menu-item', { hasText: 'View Profile' }).click();
       await p.page.waitForSelector('.profile-popout', { timeout: 10000 });
       const pop = p.page.locator('.profile-popout');
-      includes(await pop.locator('.profile-activity').innerText(), 'QA Game', 'popout activity name');
-      includes(await pop.locator('.profile-activity').innerText(), 'QA Level 1', 'popout activity details');
+      // Activity/game widgets were removed from Parallax (they were never real); the
+      // popout must not render the dead profile-activity surface.
+      eq(await pop.locator('.profile-activity').count(), 0, 'profile-activity removed');
       includes(await pop.locator('.profile-badges').innerText(), 'Early Supporter', 'popout badge');
       const connLink = pop.locator('.profile-connection').first();
       await connLink.waitFor({ timeout: 8000 });
@@ -652,7 +653,7 @@ export default async function frontend4Suite({ world, browser, t }) {
       // header via "Start Voice Call". Assert it is NOT present, and keep Message/Copy.
       assert((await pop.locator('.profile-actions button', { hasText: 'Call' }).count()) === 0, 'Call action should be gone from popout');
       assert((await pop.locator('.profile-actions button', { hasText: 'Copy User ID' }).count()) >= 1, 'Copy User ID action missing');
-      return 'popout shows QA Game activity, Early Supporter badge, Website connection, shared guild, Message/Copy actions (Call trimmed)';
+      return 'popout shows Early Supporter badge, Website connection, shared guild, Message/Copy actions; no dead activity widget; Call trimmed';
     } finally {
       await p.ctx.close();
     }

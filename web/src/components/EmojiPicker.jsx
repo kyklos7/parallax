@@ -510,10 +510,23 @@ export default function EmojiPicker({
             )
           ) : (
             <>
-              <div className="emoji-section-title">
-                {tab === 0 ? 'Frequently Used' : EMOJI_CATEGORIES[tab - 1]}
-              </div>
-              {grid(tab === 0 ? reactionFrequent : results)}
+              {tab === 0 ? (
+                <>
+                  <div className="emoji-section-title">Frequently Used</div>
+                  {grid(reactionFrequent)}
+                  {categories.map((cat) => (
+                    <React.Fragment key={cat.name}>
+                      <div className="emoji-section-title">{cat.name}</div>
+                      {grid(cat.items)}
+                    </React.Fragment>
+                  ))}
+                </>
+              ) : (
+                <>
+                  <div className="emoji-section-title">{EMOJI_CATEGORIES[tab - 1]}</div>
+                  {grid(results)}
+                </>
+              )}
             </>
           )
         ) : tab === 'stickers' ? (
@@ -680,10 +693,10 @@ export default function EmojiPicker({
           )
         ) : (
           <>
-            {isCategory && tab === 0 && recents.length ? (
+            {isCategory && tab === 0 ? (
               <>
                 <div className="emoji-section-title">Frequently used</div>
-                {grid(recents)}
+                {grid(reactionFrequent)}
               </>
             ) : null}
             <div className="emoji-section-title">{EMOJI_CATEGORIES[tab]}</div>

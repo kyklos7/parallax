@@ -586,7 +586,10 @@ export function invitePublic(row) {
     temporary: !!row.temporary,
     maxUses: row.max_uses ?? 0,
     expiresAt: row.expires_at || null,
-    guild: guild ? { id: guild.id, name: guild.name, icon: guild.icon || null } : null,
+    banner: guild ? guild.banner || null : null,
+    icon: guild ? guild.icon || null : null,
+    description: guild ? guild.description || '' : '',
+    guild: guild ? { id: guild.id, name: guild.name, icon: guild.icon || null, banner: guild.banner || null, description: guild.description || '' } : null,
     channel: channel ? { id: channel.id, name: channel.name, type: channel.type } : null,
     inviter: inviter ? userWithLivePresence(inviter) : null,
   };

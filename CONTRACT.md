@@ -712,6 +712,11 @@ Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniff
 - **Thread-aware `in:` search (E30/L17)**: search `in:` tokens now match channel **and thread names** (case-insensitive substring; optional leading `#`) in addition to channel ids, across guild, channel, and `/api/users/@me/search` scopes.
 - **Voice active timer**: `VoiceState.joinedAt` (epoch ms when the connection joined the current voice channel; reset on move) is included in `VOICE_STATE_UPDATE`, `VOICE_STATE_LIST`, and `READY.voiceStates`.
 
+## Phase 10 additions (public banner DTOs, link preview unfurl)
+
+- **Public banner fields**: `GET /api/invites/:code` (anonymous) now includes top-level `banner`, `icon`, `description` plus `guild.banner` / `guild.icon` / `guild.description` alongside the existing fields; discovery cards (`GET /api/discovery/guilds`, `GET /api/discovery/guilds/:id`) and `GET /api/vanity/:code` include `banner` (with existing `icon`, `description`). All shapes remain backward-compatible (additive fields only).
+- **Link preview unfurl**: `GET /api/link-preview?url=<http(s) URL>` (auth required, 20/min per user) → `{url,title,description,siteName,image,favicon}` (strings or `null`). Only `http:`/`https:` accepted (`400` for other schemes/invalid URL); each hostname is resolved and **all** resolved addresses must be public (private/loopback/link-local/CGNAT/metadata/IPv6 ULA/link-local/multicast rejected, enforced again at connection time and for each redirect hop); redirects followed ≤3; total timeout 5s; body capped at 512KB; non-HTML responses and failures return `200` with `null` fields (never 500). Extracts `<title>` (og:title preferred), `description` (og:description preferred), `og:site_name`, `og:image`/`twitter:image`, favicon; relative URLs resolved against the final URL; results cached in-memory for 1 hour (max 500 entries).
+
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).
 

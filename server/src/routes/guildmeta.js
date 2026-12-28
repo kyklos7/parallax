@@ -65,6 +65,7 @@ router.post('/api/guilds/:id/templates', authRequired, (req, res) => {
   const snapshot = {
     name: guild.name,
     icon: guild.icon || null,
+    banner: guild.banner || null,
     description: guild.description || '',
     roles: roles.map((r) => ({
       name: r.name,
@@ -214,6 +215,7 @@ function discoveryCard(guild) {
     id: guild.id,
     name: guild.name,
     icon: guild.icon || null,
+    banner: guild.banner || null,
     description: guild.description || '',
     memberCount: memberCount(guild.id),
     onlineCount: 0,

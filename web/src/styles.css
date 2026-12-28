@@ -8425,10 +8425,14 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 }
 
 .user-panel-device-wrap .device-menu-chevron {
-  width: 14px;
-  height: 32px;
+  /* WCAG 2.2 target-size: hit area stays >= 24x24 CSS px */
+  width: 24px;
+  height: 24px;
   padding: 0;
-  margin-left: -4px;
+  margin-left: -8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   opacity: 0.7;
 }
 

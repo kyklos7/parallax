@@ -98,10 +98,15 @@ router.post('/api/friends/requests', authRequired, (req, res) => {
     .get(req.user.id, target.id);
   if (outgoing) throw httpError(409, 'Friend request already pending');
 
+  let note = null;
+  if (body.note !== undefined && body.note !== null) {
+    if (typeof body.note !== 'string') throw httpError(400, 'note must be a string');
+    note = body.note.trim().slice(0, 140) || null;
+  }
   const id = snowflake();
   db.prepare(
-    "INSERT INTO friend_requests (id, from_id, to_id, status, created_at) VALUES (?, ?, ?, 'pending', ?)"
-  ).run(id, req.user.id, target.id, now);
+    "INSERT INTO friend_requests (id, from_id, to_id, status, created_at, note) VALUES (?, ?, ?, 'pending', ?, ?)"
+  ).run(id, req.user.id, target.id, now, note);
   const row = db.prepare('SELECT * FROM friend_requests WHERE id = ?').get(id);
   const payload = friendRequestPublic(row);
   sendToUser(target.id, { type: 'FRIEND_REQUEST', data: payload });

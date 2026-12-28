@@ -489,6 +489,8 @@ export function initHub(server) {
           threadCounts,
           guildFolders: (() => { try { const v = user.guild_folders ? JSON.parse(user.guild_folders) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           guildOrder: (() => { try { const v = user.guild_order ? JSON.parse(user.guild_order) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
+          pinnedDms: (() => { try { const v = user.pinned_dms ? JSON.parse(user.pinned_dms) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
+          pinnedChannels: (() => { try { const v = user.pinned_channels ? JSON.parse(user.pinned_channels) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           heartbeatInterval: 30000,
         },
       })

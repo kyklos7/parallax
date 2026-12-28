@@ -804,6 +804,39 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 14) {
+  const migrate = db.transaction(() => {
+    addColumn('bookmarks', 'reminder_at', 'reminder_at INTEGER');
+    addColumn('bookmarks', 'reminder_fired', 'reminder_fired INTEGER NOT NULL DEFAULT 0');
+    addColumn('friend_requests', 'note', 'note TEXT');
+    addColumn('users', 'pinned_dms', 'pinned_dms TEXT');
+    addColumn('users', 'pinned_channels', 'pinned_channels TEXT');
+    addColumn('users', 'profile_visibility', "profile_visibility TEXT NOT NULL DEFAULT 'everyone'");
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS scheduled_messages (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        guild_id TEXT,
+        content TEXT NOT NULL DEFAULT '',
+        attachment_ids TEXT NOT NULL DEFAULT '[]',
+        reply_to TEXT,
+        nonce TEXT,
+        scheduled_at INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        error TEXT,
+        sent_message_id TEXT,
+        created_at INTEGER NOT NULL,
+        sent_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled_messages(status, scheduled_at);
+      CREATE INDEX IF NOT EXISTS idx_scheduled_user ON scheduled_messages(user_id, status);
+    `);
+    db.pragma('user_version = 14');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 13) {
   const migrate = db.transaction(() => {
     addColumn('messages', 'system', 'system TEXT');

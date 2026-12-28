@@ -495,6 +495,8 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `VOICE_SIGNAL` | `{fromUserId,data}` |
 | `CHANNEL_FOLLOW_ADD` / `CHANNEL_FOLLOW_REMOVE` | `Follower` / `{sourceChannelId,targetChannelId,guildId}` |
 | `MESSAGE_CROSSPOST` | `{messageId,sourceChannelId,guildId,crosspostedTo:[{channelId,guildId,messageId}]}` |
+| `SCHEDULED_MESSAGE_CREATE` / `SCHEDULED_MESSAGE_SENT` / `SCHEDULED_MESSAGE_FAILED` / `SCHEDULED_MESSAGE_CANCEL` | Scheduled DTO (SENT adds `messageId,message`; FAILED adds `error`; CANCEL `{id,channelId}`) — sent to the owning user only |
+| `REMINDER_FIRE` | `{bookmark:{messageId,channelId,guildId,reminderAt},message:Message}` (to the owning user) |
 | `STAGE_STATE_UPDATE` | `{channelId,speakers:[userId],requests:[{userId,requestedAt}],audienceCount}` |
 | `ACTIVITY_STATE_UPDATE` | `{channelId,activity:{kind,url,positionMs,playing,hostId,startedAt,updatedAt}\|null}` |
 | `THREAD_UPDATE` | `{guildId,thread:Channel}` (rename/archive/unarchive/lock/pin/tags or message activity updates) |
@@ -638,6 +640,26 @@ System rows are not editable (`PATCH /api/messages/:id` → `403 System messages
 
 ### Guild folders / order sync
 `PATCH /api/users/@me` accepts `guildFolders` (≤50 `{id,name,color,guildIds:[guildId]}`) and `guildOrder` (≤1000 guild ids); stored per user and returned as `User.guildFolders` / `User.guildOrder` on `GET /api/users/@me` and in `READY.guildFolders` / `READY.guildOrder` (empty arrays until set).
+
+## Phase 7 additions (2026 delta: L1/L2/L3/L4/L5/L6/L21)
+
+### Scheduled messages (L2)
+`POST /api/channels/:id/scheduled-messages {content?,attachmentIds?,replyTo?,nonce?,scheduledAt}` (SEND_MESSAGES/ATTACH_FILES, VIEW, same validation as send; `scheduledAt` epoch ms, ≥ now+1000, ≤ 1 year ahead) → `201 Scheduled {id,channelId,guildId,userId,content,attachmentIds,replyTo,nonce,scheduledAt,status:"PENDING",error,sentMessageId,createdAt,sentAt}`; emits `SCHEDULED_MESSAGE_CREATE` to the owner. `GET /api/users/@me/scheduled-messages?status=PENDING|SENT|FAILED|CANCELED` → `[Scheduled]` (default PENDING); `DELETE /api/scheduled-messages/:id` → `204` (owner, pending only; status CANCELED, emits `SCHEDULED_MESSAGE_CANCEL`). A 5s server tick dispatches due rows: re-checks channel existence, membership, VIEW_CHANNEL + SEND_MESSAGES (+ATTACH_FILES, thread locked, timeout/AutoMod, attachment ownership/unused), applies slowmode by retrying shortly; on loss of access/permission marks `FAILED` with `error` (`SCHEDULED_MESSAGE_FAILED`) and never sends; success inserts a normal type-0 message (same mentions/broadcast/thread activity) and emits `SCHEDULED_MESSAGE_SENT`. Rate limit: 30/min per user.
+
+### Reminders & bookmarks (L1)
+`PUT /api/messages/:id/bookmark {reminderAt?}` — future epoch ms sets/updates the reminder (`reminderAt:null` clears it); a due 5s tick fires once → `REMINDER_FIRE` WS to the owner, an inbox entry with `type:"reminder"`, and a Web Push if subscribed (skipped if message/channel no longer visible). `GET /api/users/@me/reminders` → `[{messageId,channelId,guildId,reminderAt,fired,createdAt,message}]` (accessible bookmarks with a reminder, ascending); `POST /api/users/@me/reminders/:messageId/done` → `204` (clears reminder, keeps bookmark); `DELETE /api/users/@me/reminders/:messageId` → `204`.
+
+### Pinned DMs & channels (L3/L4)
+`PATCH /api/users/@me {pinnedDms:[channelId],pinnedChannels:[channelId]}` (≤200/≤300 strings, deduped) stored per user and returned as `User.pinnedDms` / `User.pinnedChannels` on `GET /api/users/@me` and `READY.pinnedDms` / `READY.pinnedChannels`.
+
+### Private profile (L5)
+`PATCH /api/users/@me {profileVisibility:"everyone"|"small_servers"|"friends", bio}` — bio limit raised to 300 chars; `User.profileVisibility`. Visibility semantics for other viewers: `everyone` = always; `small_servers` = viewer shares ≥1 guild with the user; `friends` = accepted friendship exists; self always sees. `GET /api/users/:id` returns `bio:""` + `bioHidden:true` and `connections:[]` + `connectionsHidden:true` when hidden, otherwise `bio` and visible `connections` (`visibility=1`); `GET /api/users/:id/connections` returns `[]` when hidden. (Frontend `users/@me` always sees own full profile.)
+
+### Friend request note (L6)
+`POST /api/friends/requests {username|userId, note?}` — note trimmed to ≤140 chars; included as `note` on incoming/outgoing `FriendRequest` DTOs, `GET /api/friends`, and in the `FRIEND_REQUEST` WS event.
+
+### Attachment cap (L21)
+Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniffing/allowlist and server-derived extensions still apply.
 
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).

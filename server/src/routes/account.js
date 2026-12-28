@@ -18,7 +18,7 @@ import {
   signToken,
 } from '../auth.js';
 import { cleanText, httpError, publicUser, snowflake } from '../util.js';
-import { selfUser, userWithLivePresence } from '../serialize.js';
+import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
 import { generateTotpSecret, verifyTotp, otpauthUrl } from '../totp.js';
 import { getNotificationSettings, getHighlights } from '../notify.js';
 import { kickSessions } from '../hub.js';
@@ -408,6 +408,10 @@ router.get('/api/users/@me/connections', authRequired, (req, res) => {
 router.get('/api/users/:id/connections', authRequired, (req, res) => {
   const target = getUserRow(req.params.id);
   if (!target) throw httpError(404, 'Unknown User');
+  if (req.params.id !== req.user.id && !canViewProfile(req.user.id, target)) {
+    res.json([]);
+    return;
+  }
   const rows =
     req.params.id === req.user.id
       ? db.prepare('SELECT * FROM connections WHERE user_id = ? ORDER BY created_at ASC').all(req.params.id)

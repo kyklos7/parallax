@@ -19,6 +19,8 @@ import guildmetaRoutes from './routes/guildmeta.js';
 import accountRoutes from './routes/account.js';
 import voiceRoutes from './routes/voice.js';
 import announcementRoutes from './routes/announcements.js';
+import scheduleRoutes from './routes/schedule.js';
+import { runSchedulerTick } from './scheduler.js';
 import messagingRoutes from './routes/messaging.js';
 import pushRoutes from './routes/push.js';
 import serverExtrasRoutes from './routes/serverextras.js';
@@ -120,9 +122,15 @@ app.use(guildmetaRoutes);
 app.use(accountRoutes);
 app.use(voiceRoutes);
 app.use(announcementRoutes);
+app.use(scheduleRoutes);
 app.use(messagingRoutes);
 app.use(pushRoutes);
 app.use(serverExtrasRoutes);
+
+// scheduled message + reminder dispatch (every 5s)
+const schedulerTimer = setInterval(() => runSchedulerTick(), 5000);
+if (schedulerTimer.unref) schedulerTimer.unref();
+setTimeout(() => runSchedulerTick(), 1200).unref?.();
 
 // recurring event materialization (lazy on reads, plus periodic)
 const materializeTimer = setInterval(() => {

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { db, getUserRow } from '../db.js';
 import { authRequired, hashPassword, hashToken, issueAuth, verifyPassword } from '../auth.js';
 import { cleanText, httpError, normalizeHexColor, publicUser, customStatusPublic, snowflake } from '../util.js';
-import { selfUser, userWithLivePresence } from '../serialize.js';
+import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
 import { uploadImage, saveUploadedFile } from '../storage.js';
 import { broadcastPresenceForUser } from '../hub.js';
 import { setStatus, VALID_STATUS, getStatus } from '../presence.js';
@@ -146,7 +146,7 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     args.push(dn);
   }
   if (Object.prototype.hasOwnProperty.call(body, 'bio')) {
-    const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 190) : '';
+    const bio = typeof body.bio === 'string' ? body.bio.trim().slice(0, 300) : '';
     sets.push('bio = ?');
     args.push(bio);
   }
@@ -234,6 +234,27 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     sets.push('guild_order = ?');
     args.push(JSON.stringify(body.guildOrder.map(String)));
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'profileVisibility')) {
+    if (!['everyone', 'small_servers', 'friends'].includes(body.profileVisibility)) {
+      throw httpError(400, 'profileVisibility must be everyone, small_servers or friends');
+    }
+    sets.push('profile_visibility = ?');
+    args.push(body.profileVisibility);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'pinnedDms')) {
+    if (!Array.isArray(body.pinnedDms) || body.pinnedDms.length > 200) {
+      throw httpError(400, 'pinnedDms must be an array of channel ids');
+    }
+    sets.push('pinned_dms = ?');
+    args.push(JSON.stringify([...new Set(body.pinnedDms.map(String))]));
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'pinnedChannels')) {
+    if (!Array.isArray(body.pinnedChannels) || body.pinnedChannels.length > 300) {
+      throw httpError(400, 'pinnedChannels must be an array of channel ids');
+    }
+    sets.push('pinned_channels = ?');
+    args.push(JSON.stringify([...new Set(body.pinnedChannels.map(String))]));
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'allowDms')) {
     if (!['everyone', 'friends', 'server_members'].includes(body.allowDms)) {
       throw httpError(400, 'allowDms must be everyone, friends or server_members');
@@ -284,10 +305,32 @@ router.get('/api/users/:id', authRequired, (req, res) => {
   const friend = !!db
     .prepare('SELECT 1 AS ok FROM friends WHERE user_id = ? AND friend_id = ?')
     .get(req.user.id, user.id);
+  const visible = canViewProfile(req.user.id, user);
   const payload = userWithLivePresence(user);
-  if (friend) {
-    payload.mutualFriends = 1;
+  if (!visible) {
+    payload.bio = '';
+    payload.bioHidden = true;
+  } else {
+    payload.bioHidden = false;
   }
+  const connRows = visible
+    ? req.params.id === req.user.id
+      ? db.prepare('SELECT * FROM connections WHERE user_id = ? ORDER BY created_at ASC').all(user.id)
+      : db.prepare('SELECT * FROM connections WHERE user_id = ? AND visibility = 1 ORDER BY created_at ASC').all(user.id)
+    : [];
+  payload.connections = connRows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    name: r.name || r.type,
+    url: r.url || null,
+    username: r.username || null,
+    verified: !!r.verified,
+    visibility: r.visibility,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at || r.created_at,
+  }));
+  if (!visible) payload.connectionsHidden = true;
+  if (friend) payload.mutualFriends = 1;
   res.json(payload);
 });
 

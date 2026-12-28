@@ -227,12 +227,28 @@ router.get('/api/users/@me/bookmarks', authRequired, (req, res) => {
 
 router.put('/api/messages/:id/bookmark', authRequired, (req, res) => {
   const { row } = requireMessageWithAccess(req.params.id, req.user.id);
-  db.prepare('INSERT OR IGNORE INTO bookmarks (user_id, message_id, channel_id, created_at) VALUES (?, ?, ?, ?)').run(
-    req.user.id,
-    row.id,
-    row.channel_id,
-    Date.now()
-  );
+  const body = req.body || {};
+  const hasReminder = Object.prototype.hasOwnProperty.call(body, 'reminderAt');
+  let reminderAt = null;
+  if (hasReminder && body.reminderAt !== null && body.reminderAt !== '') {
+    const n = Number(body.reminderAt);
+    if (!Number.isFinite(n) || n <= Date.now()) throw httpError(400, 'reminderAt must be a future timestamp');
+    reminderAt = Math.trunc(n);
+  }
+  const existing = db.prepare('SELECT * FROM bookmarks WHERE user_id = ? AND message_id = ?').get(req.user.id, row.id);
+  if (existing) {
+    if (hasReminder) {
+      db.prepare('UPDATE bookmarks SET reminder_at = ?, reminder_fired = 0 WHERE user_id = ? AND message_id = ?').run(
+        reminderAt,
+        req.user.id,
+        row.id
+      );
+    }
+  } else {
+    db.prepare(
+      'INSERT INTO bookmarks (user_id, message_id, channel_id, created_at, reminder_at, reminder_fired) VALUES (?, ?, ?, ?, ?, 0)'
+    ).run(req.user.id, row.id, row.channel_id, Date.now(), reminderAt);
+  }
   res.status(204).end();
 });
 

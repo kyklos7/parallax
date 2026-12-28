@@ -13,7 +13,7 @@ function makeUpload(maxBytes) {
   });
 }
 
-export const uploadAny = makeUpload(25 * 1024 * 1024);
+export const uploadAny = makeUpload(20 * 1024 * 1024);
 export const uploadImage = makeUpload(8 * 1024 * 1024);
 
 // Only these types are ever stored, and the stored extension is derived server-side.

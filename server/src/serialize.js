@@ -30,6 +30,25 @@ function parseJsonArray(raw) {
   }
 }
 
+export function canViewProfile(viewerId, targetRow) {
+  if (!targetRow) return false;
+  if (viewerId === targetRow.id) return true;
+  const vis = targetRow.profile_visibility || 'everyone';
+  if (vis === 'everyone') return true;
+  if (vis === 'friends') {
+    return !!db.prepare('SELECT 1 AS ok FROM friends WHERE user_id = ? AND friend_id = ?').get(viewerId, targetRow.id);
+  }
+  if (vis === 'small_servers') {
+    return !!db
+      .prepare(
+        `SELECT 1 AS ok FROM guild_members a JOIN guild_members b ON a.guild_id = b.guild_id
+         WHERE a.user_id = ? AND b.user_id = ? LIMIT 1`
+      )
+      .get(viewerId, targetRow.id);
+  }
+  return true;
+}
+
 export function selfUser(row) {
   if (!row) return null;
   const live = getStatus(row.id);
@@ -40,8 +59,11 @@ export function selfUser(row) {
     emailVerified: !!row.email_verified,
     totpEnabled: !!row.totp_enabled,
     allowDms: row.allow_dms || 'everyone',
+    profileVisibility: row.profile_visibility || 'everyone',
     guildFolders: parseJsonArray(row.guild_folders),
     guildOrder: parseJsonArray(row.guild_order),
+    pinnedDms: parseJsonArray(row.pinned_dms),
+    pinnedChannels: parseJsonArray(row.pinned_channels),
   };
 }
 
@@ -273,6 +295,7 @@ export function friendRequestPublic(row) {
     from: userWithLivePresence(from),
     to: userWithLivePresence(to),
     status: row.status,
+    note: row.note || null,
     createdAt: row.created_at,
   };
 }

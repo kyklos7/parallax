@@ -811,8 +811,7 @@
     height: 44px;
   }
   .composer-icon[aria-label="Gift"],
-  .composer-icon[aria-label="GIF"],
-  .composer-icon[aria-label="Sticker"] {
+  .composer-icon[aria-label="GIF"] {
     display: none;
   }
 

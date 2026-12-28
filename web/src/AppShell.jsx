@@ -111,6 +111,8 @@ import {
   fetchDms,
   fetchFriends,
   fetchGuild,
+  fetchGuildEmojis,
+  fetchGuildStickers,
   fetchGuilds,
   fetchInbox,
   fetchMessages,
@@ -781,6 +783,7 @@ function MessageRow({
   highlighted,
   blocked,
   revealed,
+  reactionPop,
   onReveal,
   onEditStart,
   onEditChange,
@@ -950,6 +953,18 @@ function MessageRow({
                 ) : null}
               </div>
               <MessageAttachments message={message} onOpenImage={onOpenImage} />
+              {message.sticker ? (
+                <div className="msg-sticker-wrap">
+                  <img
+                    className="msg-sticker"
+                    src={mediaUrl(message.sticker.url)}
+                    alt={message.sticker.name || 'Sticker'}
+                    title={message.sticker.name || 'Sticker'}
+                    draggable="false"
+                    loading="lazy"
+                  />
+                </div>
+              ) : null}
               {message.poll ? (
                 <PollCard
                   poll={message.poll}
@@ -963,18 +978,41 @@ function MessageRow({
           )}
           {!editing && message.reactions && message.reactions.length ? (
             <div className="msg-reactions">
-              {message.reactions.map((r) => (
-                <button
-                  key={r.emoji}
-                  type="button"
-                  className={`reaction ${r.me ? 'me' : ''}`}
-                  title={`${r.count} reaction${r.count === 1 ? '' : 's'}`}
-                  onClick={() => onToggleReaction && onToggleReaction(message, r.emoji)}
-                >
-                  <span className="reaction-emoji">{r.emoji}</span>
-                  <span className="reaction-count">{r.count}</span>
-                </button>
-              ))}
+              {message.reactions.map((r) => {
+                const key = String(r.emoji || '');
+                const names = (r.users || [])
+                  .map((id) => {
+                    const u = ctx && ctx.usersById && ctx.usersById[id];
+                    return u ? u.displayName || u.username : null;
+                  })
+                  .filter(Boolean);
+                let emojiEl = r.emoji;
+                if (key.startsWith(':') && key.endsWith(':')) {
+                  const ce = ctx && ctx.customEmoji && ctx.customEmoji[key.slice(1, -1)];
+                  emojiEl =
+                    ce && ce.url ? (
+                      <img className="emoji-custom-img reaction-custom-img" src={mediaUrl(ce.url)} alt={key} draggable="false" />
+                    ) : (
+                      <span className="reaction-missing-emoji" title="That emoji is no longer available">
+                        ?
+                      </span>
+                    );
+                }
+                const popping = !!(reactionPop && reactionPop.emoji === r.emoji);
+                return (
+                  <button
+                    key={r.emoji}
+                    type="button"
+                    className={`reaction ${r.me ? 'me' : ''} ${popping ? 'pop' : ''}`}
+                    title={names.length ? names.join(', ') : `${r.count} reaction${r.count === 1 ? '' : 's'}`}
+                    onClick={() => onToggleReaction && onToggleReaction(message, r.emoji)}
+                  >
+                    <span className="reaction-emoji">{emojiEl}</span>
+                    <span className="reaction-count">{r.count}</span>
+                    {names.length ? <span className="reaction-tooltip">{names.join(', ')}</span> : null}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
         </div>
@@ -1010,6 +1048,8 @@ function Chat({
   loading,
   user,
   blockedIds,
+  customEmojis,
+  stickers,
   typingUsers,
   display,
   newDividerId,
@@ -1048,6 +1088,8 @@ function Chat({
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [pickerTab, setPickerTab] = useState(null);
+  const [reactionPops, setReactionPops] = useState({});
   const [emojiQuery, setEmojiQuery] = useState(null);
   const [emojiResults, setEmojiResults] = useState([]);
   const [emojiIndex, setEmojiIndex] = useState(0);
@@ -1111,8 +1153,12 @@ function Chat({
     (roles || []).forEach((r) => {
       rolesById[r.id] = r;
     });
-    return { usersById, channelsById, rolesById };
-  }, [members, channels, roles, user]);
+    const customEmoji = {};
+    (customEmojis || []).forEach((e) => {
+      if (e && e.name) customEmoji[e.name] = e;
+    });
+    return { usersById, channelsById, rolesById, customEmoji };
+  }, [members, channels, roles, user, customEmojis]);
 
   useEffect(() => {
     atBottomRef.current = true;
@@ -1347,7 +1393,13 @@ function Chat({
       setEmojiResults([]);
       return;
     }
-    const results = autocompleteEmojis(m[1], 8);
+    const q = m[1].toLowerCase();
+    const unicode = autocompleteEmojis(q, 8);
+    const custom = (customEmojis || [])
+      .filter((e) => e && e.name && e.name.toLowerCase().includes(q))
+      .slice(0, 4)
+      .map((e) => ({ e: `:${e.name}:`, n: e.name, custom: e }));
+    const results = [...custom, ...unicode];
     setEmojiQuery(m[1]);
     setEmojiResults(results);
     setEmojiIndex(0);
@@ -1387,6 +1439,25 @@ function Chat({
   function pickAutocomplete(item) {
     const tokenLen = (emojiQuery ? emojiQuery.length : 0) + 1;
     insertAtCursor(`:${item.n}: `, tokenLen);
+  }
+
+  function reactWithPop(message, emoji) {
+    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, ts: Date.now() } }));
+    setTimeout(() => {
+      setReactionPops((prev) => {
+        if (!prev[message.id] || prev[message.id].ts !== prev[message.id].ts) return prev;
+        const next = { ...prev };
+        if (next[message.id] && next[message.id].emoji === emoji) delete next[message.id];
+        return next;
+      });
+    }, 750);
+    if (onToggleReaction) onToggleReaction(message, emoji);
+  }
+
+  function openPickerWithTab(nextTab) {
+    setPickerTab(nextTab);
+    setEmojiOpen(true);
+    setComposerMenu(false);
   }
 
   async function submit() {
@@ -1656,6 +1727,7 @@ function Chat({
         highlighted={highlightId === m.id}
         blocked={!!(blockedIds && blockedIds.has(m.author.id)) && m.type !== 1 && !m.system}
         revealed={revealed.has(m.id) || revealed.has('all')}
+        reactionPop={reactionPops[m.id] || null}
         onReveal={(id) => setRevealed((prev) => new Set(prev).add(id))}
         onEditStart={startEdit}
         onEditChange={setEditDraft}
@@ -1664,7 +1736,7 @@ function Chat({
         onDelete={onDelete}
         onOpenImage={(src, alt) => setLightbox({ src, alt })}
         onOpenMenu={openMessageMenu}
-        onToggleReaction={onToggleReaction}
+        onToggleReaction={reactWithPop}
         onJump={jumpTo}
         pollUserId={user.id}
         onPollVote={onPollVote}
@@ -1839,18 +1911,33 @@ function Chat({
         {emojiOpen ? (
           <div className="composer-pop">
             <EmojiPicker
+              customEmojis={customEmojis}
+              stickers={stickers}
+              initialTab={pickerTab}
               onPick={(char) => {
                 if (reactionFor) {
                   const target = messages.find((m) => m.id === reactionFor);
-                  if (target && onToggleReaction) onToggleReaction(target, char);
+                  if (target) reactWithPop(target, char);
                   setReactionFor(null);
                 } else {
                   insertAtCursor(char, 0);
                 }
                 setEmojiOpen(false);
+                setPickerTab(null);
+              }}
+              onPickSticker={(sticker) => {
+                setEmojiOpen(false);
+                setPickerTab(null);
+                if (isDm) {
+                  onToast && onToast('Stickers can only be sent in server channels.');
+                  return;
+                }
+                onSend('', replyTarget ? replyTarget.id : null, { stickerId: sticker.id }).catch(() => {});
+                setReplyTarget(null);
               }}
               onClose={() => {
                 setEmojiOpen(false);
+                setPickerTab(null);
                 setReactionFor(null);
               }}
             />
@@ -1889,7 +1976,13 @@ function Chat({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pickAutocomplete(item)}
               >
-                <span className="emoji-suggestion-char">{item.e}</span>
+                <span className="emoji-suggestion-char">
+                  {item.custom && item.custom.url ? (
+                    <img className="emoji-custom-img" src={mediaUrl(item.custom.url)} alt="" draggable="false" />
+                  ) : (
+                    item.e
+                  )}
+                </span>
                 <span className="emoji-suggestion-name">:{item.n}:</span>
               </button>
             ))}
@@ -1922,7 +2015,7 @@ function Chat({
                 type="button"
                 onClick={() => {
                   const target = messages.find((m) => m.id === reactionPicker.messageId);
-                  if (target && onToggleReaction) onToggleReaction(target, e);
+                  if (target) reactWithPop(target, e);
                   setReactionPicker(null);
                 }}
               >
@@ -2038,17 +2131,30 @@ function Chat({
               aria-label="Emoji"
               title="Emoji"
               onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => setEmojiOpen((v) => !v)}
+              onClick={() => {
+                if (emojiOpen && pickerTab === null) {
+                  setEmojiOpen(false);
+                } else {
+                  openPickerWithTab(null);
+                }
+              }}
             >
               <SmileIcon size={22} />
             </button>
-            <button className="composer-icon" aria-label="Gift" title="Gift (coming soon)">
-              <GiftIcon size={22} />
-            </button>
-            <button className="composer-icon" aria-label="GIF" title="GIF (coming soon)">
+            <button
+              className="composer-icon composer-gif"
+              aria-label="GIF"
+              title="GIFs"
+              onClick={() => openPickerWithTab('gif')}
+            >
               <GIFIcon size={22} />
             </button>
-            <button className="composer-icon" aria-label="Sticker" title="Sticker (coming soon)">
+            <button
+              className="composer-icon composer-sticker"
+              aria-label="Sticker"
+              title="Stickers"
+              onClick={() => openPickerWithTab('stickers')}
+            >
               <StickerIcon size={22} />
             </button>
           </div>
@@ -2463,6 +2569,8 @@ function UserModal({ user, onClose, onLogout }) {
 export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUnauthorized, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
   const [guilds, setGuilds] = useState([]);
   const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
+  const [customEmojis, setCustomEmojis] = useState([]);
+  const [customStickers, setCustomStickers] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -2936,6 +3044,30 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }, 1500);
     return () => clearInterval(t);
   }, []);
+
+  // Custom emoji + stickers from every server the user is in (usable anywhere).
+  useEffect(() => {
+    if (!guilds.length) {
+
+      setCustomEmojis([]);
+      setCustomStickers([]);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      const batch = guilds.slice(0, 60);
+      const [emojiLists, stickerLists] = await Promise.all([
+        Promise.all(batch.map((g) => fetchGuildEmojis(g.id).catch(() => []))),
+        Promise.all(batch.map((g) => fetchGuildStickers(g.id).catch(() => []))),
+      ]);
+      if (cancelled) return;
+      setCustomEmojis(emojiLists.flat().filter(Boolean));
+      setCustomStickers(stickerLists.flat().filter(Boolean));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [guilds]);
 
   // Gateway event handling (always reads the latest closure).
   handlersRef.current = (msg) => {
@@ -3774,13 +3906,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const attachmentIds = Array.isArray(opts.attachmentIds) ? opts.attachmentIds.filter(Boolean) : [];
       const msg =
-        opts.tts || attachmentIds.length
+        opts.tts || attachmentIds.length || opts.stickerId
           ? await sendMessageFull(cid, {
               content,
               nonce,
               ...(replyTo ? { replyTo } : {}),
               ...(opts.tts ? { tts: true } : {}),
               ...(attachmentIds.length ? { attachmentIds } : {}),
+              ...(opts.stickerId ? { stickerId: opts.stickerId } : {}),
             })
           : await sendMessage(cid, content, nonce, replyTo);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
@@ -4736,6 +4869,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               jumpMessageId={messageId}
               onSend={handleSend}
               blockedIds={blockedIds}
+              customEmojis={customEmojis}
+              stickers={customStickers}
               onEdit={handleEdit}
               onDelete={handleDelete}
               onTyping={onTyping}
@@ -4808,6 +4943,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   jumpMessageId={messageId}
                   onSend={handleSend}
               blockedIds={blockedIds}
+              customEmojis={customEmojis}
+              stickers={customStickers}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onTyping={onTyping}

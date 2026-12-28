@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckIcon, CopyIcon } from '../icons.jsx';
 import { emojiForShortcode } from './emoji.js';
+import { mediaUrl } from '../api.js';
 
 // Formatting tokens may not span angle brackets, so literal HTML-ish text is
 // preserved verbatim (and never re-interpreted).
@@ -139,8 +140,20 @@ function renderInline(text, ctx, depth = 0) {
       out.push(<React.Fragment key={k}>{formatTimestamp(token)}</React.Fragment>);
     } else if (token.startsWith(':')) {
       const name = token.slice(1, -1);
+      const custom = ctx.customEmoji && ctx.customEmoji[name];
       const emoji = emojiForShortcode(name);
-      if (emoji) {
+      if (custom && custom.url) {
+        out.push(
+          <img
+            key={k}
+            className="md-custom-emoji"
+            src={mediaUrl(custom.url)}
+            alt={`:${name}:`}
+            title={`:${name}:`}
+            draggable="false"
+          />
+        );
+      } else if (emoji) {
         out.push(
           <span key={k} className="md-emoji" role="img" aria-label={name}>
             {emoji}

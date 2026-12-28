@@ -1784,6 +1784,7 @@ function Chat({
   const [editDraft, setEditDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState(null);
+  const [pickerQuery, setPickerQuery] = useState('');
   const [reactionPops, setReactionPops] = useState({});
   const [emojiQuery, setEmojiQuery] = useState(null);
   const [emojiResults, setEmojiResults] = useState([]);
@@ -2331,8 +2332,9 @@ function Chat({
     if (onToggleReaction) onToggleReaction(message, emoji, { super: isSuper });
   }
 
-  function openPickerWithTab(nextTab) {
+  function openPickerWithTab(nextTab, nextQuery = '') {
     setPickerTab(nextTab);
+    setPickerQuery(nextQuery || '');
     setEmojiOpen(true);
     setComposerMenu(false);
   }
@@ -2383,6 +2385,13 @@ function Chat({
           text = `${args} (╯°□°）╯︵ ┻━┻`.trim();
         } else if (name === 'unflip') {
           text = `${args} ┬─┬ノ( º _ ºノ)`.trim();
+        } else if (name === 'gif') {
+          setDraft('');
+          setEmojiQuery(null);
+          setEmojiResults([]);
+          setCmdIndex(0);
+          openPickerWithTab('gif', args);
+          return;
         } else {
           runExternal = { name, args };
         }
@@ -3077,6 +3086,8 @@ function Chat({
               customEmojis={customEmojis}
               stickers={stickers}
               initialTab={pickerTab}
+              initialQuery={pickerQuery}
+              currentUser={user}
               onPick={(char) => {
                 if (reactionFor) {
                   const target = messages.find((m) => m.id === reactionFor);
@@ -3088,10 +3099,12 @@ function Chat({
                 }
                 setEmojiOpen(false);
                 setPickerTab(null);
+                setPickerQuery('');
               }}
               onPickSticker={(sticker) => {
                 setEmojiOpen(false);
                 setPickerTab(null);
+                setPickerQuery('');
                 if (isDm) {
                   onToast && onToast('Stickers can only be sent in server channels.');
                   return;
@@ -3099,9 +3112,31 @@ function Chat({
                 onSend('', replyTarget ? replyTarget.id : null, { stickerId: sticker.id }).catch(() => {});
                 setReplyTarget(null);
               }}
+              onPickGif={(url, { insertOnly } = {}) => {
+                setEmojiOpen(false);
+                setPickerTab(null);
+                setPickerQuery('');
+                if (insertOnly) {
+                  insertAtCursor(url);
+                  requestAnimationFrame(() => {
+                    if (taRef.current) taRef.current.focus();
+                  });
+                  return;
+                }
+                if (postingDisabled) {
+                  onToast && onToast('You cannot send messages in this channel right now.');
+                  return;
+                }
+                const replyId = replyTarget ? replyTarget.id : null;
+                setReplyTarget(null);
+                onSend(url, replyId, {}).catch((err) => {
+                  onToast && onToast((err && err.message) || 'Could not send GIF');
+                });
+              }}
               onClose={() => {
                 setEmojiOpen(false);
                 setPickerTab(null);
+                setPickerQuery('');
                 setReactionFor(null);
                 setSuperReaction(false);
               }}

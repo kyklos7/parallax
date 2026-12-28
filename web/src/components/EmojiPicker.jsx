@@ -12,17 +12,49 @@ import {
 import { CloseIcon, GIFIcon, SearchIcon, SmileIcon, StickerIcon } from '../icons.jsx';
 import { storageGet, storageSet } from '../lib/storage.js';
 import { mediaUrl } from '../api.js';
+import { fetchGifConfig, fetchTrendingGifs, searchGifs, shareGif } from '../lib/klipy.js';
+
+function classifyGifError(err) {
+  const status = err && err.status;
+  if (status === 401 || status === 403) {
+    return {
+      kind: 'auth',
+      message: "GIF search was rejected by KLIPY — this server's GIF key isn't valid.",
+      retry: false,
+    };
+  }
+  if (status === 429) {
+    return {
+      kind: 'rate',
+      message: 'GIF search is rate-limited right now (KLIPY testing keys allow 100 requests/hour). Try again later.',
+      retry: false,
+    };
+  }
+  if (err && (err.network || err.timeout)) {
+    return {
+      kind: 'network',
+      message: err.timeout
+        ? 'KLIPY timed out. Check your connection and retry.'
+        : "Couldn't reach KLIPY. Check your connection and retry.",
+      retry: true,
+    };
+  }
+  return { kind: 'other', message: (err && err.message) || 'Could not load GIFs.', retry: true };
+}
 
 export default function EmojiPicker({
   onPick,
   onPickSticker,
+  onPickGif,
   onClose,
   customEmojis = [],
   stickers = [],
   initialTab = null,
+  initialQuery = '',
+  currentUser = null,
   gifAvailable = false,
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => initialQuery || '');
   const [tab, setTab] = useState(() => {
     if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') return initialTab;
     return 0;
@@ -31,6 +63,112 @@ export default function EmojiPicker({
   const [toneOpen, setToneOpen] = useState(false);
   const [recents, setRecents] = useState(() => loadRecents());
   const ref = useRef(null);
+
+  // GIF tab state (KLIPY — loaded directly from the browser, see lib/klipy.js).
+  const [gifConfig, setGifConfig] = useState(undefined); // undefined = loading, null = no provider
+  const [gifConfigError, setGifConfigError] = useState(null);
+  const [gifConfigAttempt, setGifConfigAttempt] = useState(0);
+  const [gifItems, setGifItems] = useState([]);
+  const [gifPage, setGifPage] = useState(1);
+  const [gifHasNext, setGifHasNext] = useState(false);
+  const [gifStatus, setGifStatus] = useState('idle');
+  const [gifError, setGifError] = useState(null);
+  const [gifLoadingMore, setGifLoadingMore] = useState(false);
+  const [gifReload, setGifReload] = useState(0);
+  const gifReqRef = useRef(0);
+
+  useEffect(() => {
+    if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    if (initialTab === 'gif') setQuery(initialQuery || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab, initialQuery]);
+
+  useEffect(() => {
+    if (tab !== 'gif' || gifConfig !== undefined) return undefined;
+    let cancelled = false;
+    setGifConfigError(null);
+    fetchGifConfig()
+      .then((cfg) => {
+        if (!cancelled) setGifConfig(cfg || null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const status = err && err.status;
+        setGifConfigError({
+          message:
+            status === 401 || status === 403
+              ? "GIF search isn't available right now — try signing in again."
+              : "Couldn't load GIF settings. Check your connection and retry.",
+          retry: true,
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, gifConfig, gifConfigAttempt]);
+
+  useEffect(() => {
+    if (tab !== 'gif' || !gifConfig) return undefined;
+    const q = query.trim();
+    const req = ++gifReqRef.current;
+    setGifError(null);
+    setGifLoadingMore(false);
+    setGifStatus('loading');
+    const run = () => {
+      const p = q ? searchGifs(gifConfig.appKey, q, 1) : fetchTrendingGifs(gifConfig.appKey, 1);
+      p.then((r) => {
+        if (req !== gifReqRef.current) return;
+        setGifItems(r.items);
+        setGifPage(1);
+        setGifHasNext(!!r.hasNext);
+        setGifStatus('ready');
+      }).catch((err) => {
+        if (req !== gifReqRef.current) return;
+        setGifItems([]);
+        setGifHasNext(false);
+        setGifError(classifyGifError(err));
+        setGifStatus('error');
+      });
+    };
+    const timer = setTimeout(run, q ? 300 : 0);
+    return () => clearTimeout(timer);
+  }, [tab, query, gifConfig, gifReload]);
+
+  async function loadMoreGifs() {
+    if (!gifConfig || gifLoadingMore || !gifHasNext || gifStatus !== 'ready') return;
+    const q = query.trim();
+    const nextPage = gifPage + 1;
+    const req = gifReqRef.current;
+    setGifLoadingMore(true);
+    try {
+      const r = q
+        ? await searchGifs(gifConfig.appKey, q, nextPage)
+        : await fetchTrendingGifs(gifConfig.appKey, nextPage);
+      if (req !== gifReqRef.current) return;
+      setGifItems((prev) => [...prev, ...r.items]);
+      setGifPage(nextPage);
+      setGifHasNext(!!r.hasNext);
+    } catch (err) {
+      if (req !== gifReqRef.current) return;
+      setGifError(classifyGifError(err));
+    } finally {
+      if (req === gifReqRef.current) setGifLoadingMore(false);
+    }
+  }
+
+  function handleGifClick(item, url, shiftKey) {
+    if (!url) return;
+    if (shiftKey) {
+      onPickGif?.(url, { insertOnly: true });
+      return;
+    }
+    // Fire-and-forget share ping — only on send, never on insert.
+    shareGif(gifConfig && gifConfig.appKey, item && item.slug, currentUser && currentUser.id, query.trim());
+    onPickGif?.(url, { insertOnly: false });
+  }
 
   const categories = useMemo(() => emojiCategories(), []);
   const results = useMemo(() => {
@@ -117,8 +255,8 @@ export default function EmojiPicker({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search emoji"
-            aria-label="Search emoji"
+            placeholder={tab === 'gif' ? 'Search KLIPY' : 'Search emoji'}
+            aria-label={tab === 'gif' ? 'Search GIFs' : 'Search emoji'}
             autoFocus
           />
           {query ? (
@@ -239,10 +377,107 @@ export default function EmojiPicker({
             </div>
           )
         ) : tab === 'gif' ? (
-          <div className="emoji-empty">
-            {gifAvailable
-              ? 'GIF search is loading…'
-              : "GIF search isn't set up yet — this server has no GIF provider configured."}
+          <div className="gif-tab" data-testid="gif-tab">
+            {gifConfigError ? (
+              <div className="gif-status" role="alert">
+                <span>{gifConfigError.message}</span>
+                {gifConfigError.retry ? (
+                  <button
+                    type="button"
+                    className="gif-retry"
+                    data-testid="gif-retry"
+                    onClick={() => {
+                      setGifConfigError(null);
+                      setGifConfigAttempt((n) => n + 1);
+                    }}
+                  >
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : gifConfig === undefined ? (
+              <div className="gif-status">Loading GIFs…</div>
+            ) : gifConfig === null ? (
+              <div className="emoji-empty">
+                {gifAvailable
+                  ? 'GIF search is loading…'
+                  : "GIF search isn't set up yet — this server has no GIF provider configured."}
+              </div>
+            ) : gifStatus === 'error' ? (
+              <div className="gif-status" role="alert" data-testid="gif-error">
+                <span>{gifError ? gifError.message : 'Could not load GIFs.'}</span>
+                {gifError && gifError.retry ? (
+                  <button
+                    type="button"
+                    className="gif-retry"
+                    data-testid="gif-retry"
+                    onClick={() => setGifReload((n) => n + 1)}
+                  >
+                    Retry
+                  </button>
+                ) : null}
+              </div>
+            ) : gifStatus === 'loading' && !gifItems.length ? (
+              <div className="gif-status">Loading GIFs…</div>
+            ) : gifItems.length ? (
+              <>
+                <div className="gif-grid" data-testid="gif-grid">
+                  {gifItems.map((item, idx) => {
+                    const preview =
+                      (item && item.file && item.file.sm && item.file.sm.webp && item.file.sm.webp.url) ||
+                      (item && item.file && item.file.sm && item.file.sm.gif && item.file.sm.gif.url) ||
+                      '';
+                    const sendUrl =
+                      (item && item.file && item.file.hd && item.file.hd.gif && item.file.hd.gif.url) ||
+                      (item && item.file && item.file.md && item.file.md.gif && item.file.md.gif.url) ||
+                      '';
+                    return (
+                      <button
+                        key={`${(item && (item.id || item.slug)) || 'gif'}-${idx}`}
+                        type="button"
+                        className="gif-cell"
+                        title={(item && item.title) || 'GIF'}
+                        aria-label={(item && item.title) || 'GIF'}
+                        data-testid="gif-item"
+                        data-gif-slug={(item && item.slug) || ''}
+                        onClick={(e) => handleGifClick(item, sendUrl, e.shiftKey)}
+                      >
+                        {preview ? (
+                          <img src={preview} alt={(item && item.title) || 'GIF'} loading="lazy" draggable="false" />
+                        ) : (
+                          <span className="gif-fallback">GIF</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {gifError ? (
+                  <div className="gif-inline-error" role="alert">
+                    <span>{gifError.message}</span>
+                    {gifError.retry ? (
+                      <button type="button" className="gif-retry" onClick={loadMoreGifs}>
+                        Retry
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {gifHasNext ? (
+                  <button
+                    type="button"
+                    className="gif-load-more"
+                    data-testid="gif-load-more"
+                    disabled={gifLoadingMore}
+                    onClick={loadMoreGifs}
+                  >
+                    {gifLoadingMore ? 'Loading…' : 'Load more'}
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <div className="emoji-empty">
+                {query.trim() ? `No GIFs matched “${query.trim()}”.` : 'No trending GIFs right now.'}
+              </div>
+            )}
           </div>
         ) : tab === 'custom' ? (
           customResults.length ? (
@@ -289,7 +524,18 @@ export default function EmojiPicker({
       </div>
 
       <div className="emoji-picker-foot">
-        <span className="emoji-picker-hint">Type :name: in chat for quick emoji</span>
+        {tab === 'gif' ? (
+          <a
+            className="gif-attribution"
+            href="https://klipy.com"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Powered by KLIPY
+          </a>
+        ) : (
+          <span className="emoji-picker-hint">Type :name: in chat for quick emoji</span>
+        )}
       </div>
     </div>
   );

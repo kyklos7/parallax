@@ -954,13 +954,14 @@ function MessageEmbeds({ embeds }) {
     <div className="msg-bot-embeds">
       {embeds.slice(0, 10).map((e, i) => {
         if (!e || typeof e !== 'object') return null;
+        const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u.trim()) ? u.trim() : null);
         const color = typeof e.color === 'number' ? `#${(e.color & 0xffffff).toString(16).padStart(6, '0')}` : null;
         return (
           <div className="bot-embed" key={i} style={color ? { borderLeftColor: color } : undefined}>
             {e.author?.name ? <div className="bot-embed-author">{e.author.name}</div> : null}
             {e.title ? (
-              e.url ? (
-                <a className="bot-embed-title" href={e.url} target="_blank" rel="noreferrer noopener">
+              safeUrl(e.url) ? (
+                <a className="bot-embed-title" href={safeUrl(e.url)} target="_blank" rel="noreferrer noopener">
                   {e.title}
                 </a>
               ) : (
@@ -978,7 +979,7 @@ function MessageEmbeds({ embeds }) {
                 ))}
               </div>
             ) : null}
-            {e.image?.url ? <img className="bot-embed-image" src={e.image.url} alt="" loading="lazy" /> : null}
+            {safeUrl(e.image?.url) ? <img className="bot-embed-image" src={safeUrl(e.image.url)} alt="" loading="lazy" /> : null}
             {e.footer?.text ? <div className="bot-embed-footer">{e.footer.text}</div> : null}
           </div>
         );

@@ -34,9 +34,12 @@ export default async function final10Suite({ world, browser, t }) {
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       const imageName = `qa-spoiler-${world.tag}.png`;
+      // Upload moved under the composer "+" menu (Upload a File).
+      await p.page.click('button[aria-label="More options"]');
+      await p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).waitFor({ timeout: 5000 });
       const [chooser] = await Promise.all([
         p.page.waitForEvent('filechooser', { timeout: 10000 }),
-        p.page.click('button[aria-label="Attach files"]'),
+        p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).click(),
       ]);
       await chooser.setFiles([{ name: imageName, mimeType: 'image/png', buffer: tinyPng() }]);
       await p.page.waitForSelector(`.attach-item[data-name="${imageName}"][data-status="done"]`, {

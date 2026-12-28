@@ -274,23 +274,40 @@ export default async function frontend5UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] scheduled messages UI: Send Later modal + Saved panel Cancel', async () => {
+  await t.check('[F5] scheduled messages: Send Later trimmed from composer menu; Saved panel Cancel still works', async () => {
+    // Send Later was deliberately trimmed from the composer "+" menu in the
+    // Discord-shaped overhaul. Assert it is gone, then exercise the surviving
+    // Saved → Scheduled cancel path (message created via API) so the feature's
+    // remaining UI surface is still covered.
     const content = `qa-sched-ui-${world.tag}`;
     const p = await openGuildChannel(browser, world, owner.token, guild, general);
     try {
       await p.page.fill('textarea[aria-label^="Message #"]', content);
       await p.page.click('button[aria-label="More options"]');
-      await p.page.click('[data-testid="composer-send-later"]');
-      await p.page.waitForSelector('[data-testid="schedule-modal"]', { timeout: 8000 });
-      const when = await localDatetime(p.page, 2 * 60 * 1000);
-      await p.page.fill('#schedule-when', when);
-      await p.page.locator('[data-testid="schedule-modal"] button[type="submit"]').click();
+      await p.page.waitForSelector('.composer-menu', { timeout: 8000 });
+      const menuText = await p.page.locator('.composer-menu').innerText();
+      assert(!/send later/i.test(menuText), `Send Later still in composer menu: ${menuText}`);
+      assert((await p.page.locator('[data-testid="composer-send-later"]').count()) === 0, 'Send Later testid still present');
+      await p.page.keyboard.press('Escape');
+
+      const when = Date.now() + 2 * 60 * 1000;
+      const created = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
+        method: 'POST',
+        token: owner.token,
+        body: { content, scheduledAt: when },
+      });
+      eq(created.status, 201, 'create scheduled message fixture');
+      const sched = created.data;
+
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await p.page.click('[data-testid="dm-saved-link"]');
       await p.page.waitForSelector('[data-testid="saved-panel"]', { timeout: 10000 });
+      await p.page.locator('[data-testid="saved-panel"] .saved-tab', { hasText: 'Scheduled' }).click();
       const row = p.page.locator('[data-testid="saved-panel"] .saved-row', { hasText: content });
       await row.waitFor({ timeout: 10000 });
       const pending = await api(world, '/api/users/@me/scheduled-messages?status=PENDING', { token: owner.token });
-      const sched = pending.data.find((s) => s.content === content);
-      assert(sched, 'scheduled message not persisted from UI');
+      assert(pending.data.find((s) => s.content === content), 'scheduled message not listed PENDING');
 
       await row.locator('button', { hasText: 'Cancel' }).click();
       await waitToast(p.page, 'Scheduled message cancelled');
@@ -305,13 +322,13 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       assert(canceled.data.some((s) => s.id === sched.id), 'scheduled row not CANCELED');
       const stillPending = await api(world, '/api/users/@me/scheduled-messages?status=PENDING', { token: owner.token });
       assert(!stillPending.data.some((s) => s.id === sched.id), 'canceled row still pending');
-      return `Send Later created ${sched.id}; Saved panel Cancel → toast + CANCELED`;
+      return `Send Later UI trimmed from composer menu (confirmed absent); Saved panel Cancel → toast + CANCELED for ${sched.id}`;
     } finally {
       await p.ctx.close();
     }
   });
 
-  await t.check('[F5] pinned channel + pinned DM appear at top of their lists', async () => {
+  await t.check('[F5] pinned channel (trimmed section) + pinned DM still above Direct Messages', async () => {
     const pinOwner = await registerUser(world, 'f5po', 'F5 Pin Owner');
     const pinOther = await registerUser(world, 'f5pp', 'F5 Pin Pal');
     const pinGuild = await createGuild(world, pinOwner, 'F5 Pins');
@@ -337,14 +354,22 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await row.waitFor({ timeout: 15000 });
       await row.click({ button: 'right' });
       await clickMenu(p.page, /^Pin Channel$/);
-      await p.page.waitForSelector('.pinned-category', { timeout: 8000 });
-      const ordered = await p.page.evaluate(() => {
-        const rows = [...document.querySelectorAll('.channels-scroll .channel-row .channel-name')];
-        return rows.map((e) => (e.textContent || '').trim());
-      });
-      const pinIdx = ordered.indexOf(second.name);
-      const genIdx = ordered.indexOf('general');
-      assert(pinIdx >= 0 && genIdx >= 0 && pinIdx < genIdx, `pinned channel order wrong: ${ordered.join(',')}`);
+      // The pinned-channels section was removed on purpose in the Discord-shaped
+      // overhaul (non-Discord). Pin Channel remains in the channel menu and still
+      // persists the pref; assert the section is gone and the pref is saved.
+      await p.page.waitForFunction(
+        () => document.querySelectorAll('.channel-row').length > 0 && !document.querySelector('.pinned-category'),
+        null,
+        { timeout: 5000 }
+      );
+      assert((await p.page.locator('.pinned-category').count()) === 0, 'pinned-category section should be trimmed');
+      let me = null;
+      for (let i = 0; i < 24; i++) {
+        me = await api(world, '/api/users/@me', { token: pinOwner.token });
+        if (me.data.pinnedChannels.includes(second.id)) break;
+        await sleep(250);
+      }
+      assert(me.data.pinnedChannels.includes(second.id), 'pinnedChannels not persisted');
 
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
@@ -359,15 +384,13 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       const pinHead = heads.indexOf('Pinned');
       const dmHead = heads.indexOf('Direct Messages');
       assert(pinHead >= 0 && dmHead >= 0 && pinHead < dmHead, `pinned DM section not above Direct Messages: ${heads.join(',')}`);
-      let me = null;
       for (let i = 0; i < 24; i++) {
         me = await api(world, '/api/users/@me', { token: pinOwner.token });
-        if (me.data.pinnedChannels.includes(second.id) && me.data.pinnedDms.includes(dm.id)) break;
+        if (me.data.pinnedDms.includes(dm.id)) break;
         await sleep(250);
       }
-      assert(me.data.pinnedChannels.includes(second.id), 'pinnedChannels not persisted');
       assert(me.data.pinnedDms.includes(dm.id), 'pinnedDms not persisted');
-      return `pinned #${second.name} renders above #general; pinned DM above Direct Messages; API prefs persisted`;
+      return `pinned-channels section trimmed (Pin Channel still offered + API pref persisted); pinned DM above Direct Messages; API prefs persisted`;
     } finally {
       await p.ctx.close();
     }
@@ -426,6 +449,8 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await tp.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await tp.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       await openSettings(tp.page);
+      // Profile visibility + bio/status moved to the Profiles pane (settings IA overhaul).
+      await tp.page.click('.settings-nav-item:has-text("Profiles")');
       await tp.page.selectOption('#settings-profile-visibility', 'friends');
       await tp.page.click('.settings-save-row button[type="submit"]');
       let me = null;

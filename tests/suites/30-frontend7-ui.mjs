@@ -94,12 +94,15 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F7] Server Settings Overview uploads banner + splash and persists them', async () => {
+  await t.check('[F7] Server Settings → Server Profile uploads banner + splash and persists them', async () => {
     const owner = await registerUser(world, 'f7bo', 'F7 Brand Owner');
     const guild = await createGuild(world, owner, 'F7 Branding');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       await openServerSettings(p.page, guild.name);
+      // Discord-shaped server settings IA: banner/splash/icon live in the
+      // Server Profile pane (Overview is trimmed to basic fields).
+      await p.page.locator('.settings-nav-item', { hasText: 'Server Profile' }).click();
       await p.page.waitForSelector('[data-testid="gs-banner-preview"]', { timeout: 10000 });
       await p.page.locator('input[aria-label="Upload server banner"]').setInputFiles([
         { name: 'qa-banner.png', mimeType: 'image/png', buffer: tinyPng() },

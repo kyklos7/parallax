@@ -438,15 +438,17 @@ export default async function finalUiSuite({ world, browser, t }) {
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       await openSettings(p.page);
+      // Settings IA overhaul: bio + badges moved into the Profiles pane.
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
       await p.page.fill('#settings-bio', '**QA bold bio** https://example.com');
       const preview = p.page.locator('[data-testid="bio-preview"]');
       await preview.waitFor({ timeout: 8000 });
       await preview.locator('strong', { hasText: 'QA bold bio' }).waitFor({ timeout: 5000 });
-      await p.page.click('.settings-nav-item:has-text("Badges")');
       const progress = p.page.locator('[data-testid="badge-progress"]');
       await progress.waitFor({ timeout: 8000 });
       includes(await progress.innerText(), '/5', 'badge progress slots');
-      await p.page.click('.settings-nav-item:has-text("Video Background")');
+      // Video Background moved into the Voice & Video pane.
+      await p.page.click('.settings-nav-item:has-text("Voice & Video")');
       await p.page.waitForSelector('[data-testid="video-background-settings"]', { timeout: 8000 });
       await p.page.waitForSelector('[data-testid="video-bg-mode"]', { timeout: 8000 });
       return 'bio markdown preview rendered; badge progress shows x/5 slots; Video Background mode control present';

@@ -176,7 +176,9 @@ export default async function frontend4Suite({ world, browser, t }) {
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       await p.page.waitForSelector('button[aria-label="User settings"]', { timeout: 10000 });
       await openSettings(p.page);
-      await p.page.click('.settings-nav-item:has-text("Account Security")');
+      // Settings IA overhaul: Account Security merged into My Account, which now
+      // holds the password/2FA/passkey/session/device SecuritySection.
+      await p.page.click('.settings-nav-item:has-text("My Account")');
       await p.page.waitForSelector('button:has-text("Add Passkey")', { timeout: 10000 });
       await p.page.click('button:has-text("Add Passkey")');
       await p.page.locator('.sec-row', { hasText: 'Passkey 1' }).waitFor({ timeout: 15000 });
@@ -184,7 +186,8 @@ export default async function frontend4Suite({ world, browser, t }) {
       eq(list.status, 200, 'GET passkeys');
       assert(list.data.some((x) => x.name === 'Passkey 1'), 'Passkey 1 missing from API list');
 
-      await p.page.locator('.settings-nav-foot').getByRole('button', { name: 'Log Out', exact: true }).click();
+      // Log Out moved from the old settings nav footer to the My Account pane.
+      await p.page.locator('.settings-logout-row button', { hasText: 'Log Out' }).click();
       await p.page.waitForSelector('#login', { timeout: 15000 });
       await p.page.fill('#login', pkUser.username);
       await p.page.click('.auth-passkey');
@@ -249,9 +252,13 @@ export default async function frontend4Suite({ world, browser, t }) {
         await route.continue();
       });
       const imageName = `qa-picker-${world.tag}.png`;
+      // Upload now lives in the composer "+" menu (More options → Upload a File);
+      // the standalone paperclip button was removed in the Discord-shaped composer.
+      await p.page.click('button[aria-label="More options"]');
+      await p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).waitFor({ timeout: 5000 });
       const [chooser] = await Promise.all([
         p.page.waitForEvent('filechooser', { timeout: 10000 }),
-        p.page.click('button[aria-label="Attach files"]'),
+        p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).click(),
       ]);
       await chooser.setFiles([pngPayload(imageName)]);
       await p.page.waitForSelector(`.attach-item[data-name="${imageName}"][data-status="uploading"]`, {
@@ -640,9 +647,12 @@ export default async function frontend4Suite({ world, browser, t }) {
       await pop.locator(`.profile-mutual-server[title="${guild.name}"]`).waitFor({ timeout: 10000 });
       includes(await pop.locator('.profile-mutual-servers').innerText(), guild.name, 'popout mutual server');
       assert((await pop.locator('.profile-actions button', { hasText: 'Message' }).count()) >= 1, 'Message action missing');
-      assert((await pop.locator('.profile-actions button', { hasText: 'Call' }).count()) >= 1, 'Call action missing');
+      // Call was deliberately removed from the profile popout in the Discord-shaped
+      // overhaul (non-Discord action); DM voice calls remain reachable from the DM
+      // header via "Start Voice Call". Assert it is NOT present, and keep Message/Copy.
+      assert((await pop.locator('.profile-actions button', { hasText: 'Call' }).count()) === 0, 'Call action should be gone from popout');
       assert((await pop.locator('.profile-actions button', { hasText: 'Copy User ID' }).count()) >= 1, 'Copy User ID action missing');
-      return 'popout shows QA Game activity, Early Supporter badge, Website connection, shared guild, Message/Call/Copy actions';
+      return 'popout shows QA Game activity, Early Supporter badge, Website connection, shared guild, Message/Copy actions (Call trimmed)';
     } finally {
       await p.ctx.close();
     }
@@ -655,6 +665,9 @@ export default async function frontend4Suite({ world, browser, t }) {
     try {
       await p.page.waitForSelector('button[aria-label="User settings"]', { timeout: 15000 });
       await openSettings(p.page);
+      // Custom status + profile visibility now live in the Profiles pane
+      // (AccountSection was moved there in the settings IA overhaul).
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
       const statusText = `QA status ${world.tag}`;
       const before = Date.now();
       await p.page.fill('#settings-status-text', statusText);

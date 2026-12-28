@@ -300,8 +300,12 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     });
     try {
       await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      // Upload moved under the composer "+" menu (Upload a File) in the
+      // Discord-shaped composer; the standalone paperclip was removed.
+      await p.page.click('button[aria-label="More options"]');
+      await p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).waitFor({ timeout: 5000 });
       const files = p.page.waitForEvent('filechooser', { timeout: 8000 });
-      await p.page.click('button[aria-label="Attach files"]');
+      await p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).click();
       const chooser = await files;
       await chooser.setFiles([
         {
@@ -409,7 +413,8 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     try {
       await memberPage.page.click('button[aria-label="User settings"]');
       await memberPage.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
-      await memberPage.page.click('.settings-nav-item:has-text("My Reports")');
+      // Settings IA overhaul: My Reports moved into the Privacy & Safety pane.
+      await memberPage.page.click('.settings-nav-item:has-text("Privacy & Safety")');
       const content = memberPage.page.locator('.settings-content');
       await content.locator('.settings-section', { hasText: reportDetails }).waitFor({ timeout: 10000 });
       const text = await content.innerText();

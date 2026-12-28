@@ -77,7 +77,9 @@ export default async function realtimeSuite({ world, browser, t }) {
       editedText = `${world.messages.liveA} edited`;
       const row = messageRow(pageA, world.messages.liveA);
       await row.hover();
-      await row.locator('button[aria-label="Edit message"]').click();
+      // Discord-shaped toolbar: edit/delete live in the message "More" menu.
+      await row.locator('button[aria-label="More"]').click();
+      await pageA.locator('.context-menu-item', { hasText: 'Edit Message' }).click();
       const box = row.locator('.msg-edit textarea');
       await box.waitFor({ timeout: 10000 });
       await box.fill(editedText);
@@ -91,7 +93,10 @@ export default async function realtimeSuite({ world, browser, t }) {
     await t.check('A deletes own message via UI; B gets realtime MESSAGE_DELETE', async () => {
       const row = messageRow(pageA, editedText);
       await row.hover();
-      await row.locator('button[aria-label="Delete message"]').click();
+      await row.locator('button[aria-label="More"]').click();
+      await pageA.locator('.context-menu-item', { hasText: 'Delete Message' }).click();
+      // Delete now asks for confirmation in a modal.
+      await pageA.locator('.confirm-modal .btn-danger', { hasText: 'Delete' }).click();
       await pageB.waitForFunction(
         (text) => {
           const nodes = document.querySelectorAll('.msg-content');

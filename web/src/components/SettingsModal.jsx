@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import {
   BellIcon,
@@ -14,12 +14,16 @@ import {
   MembersIcon,
   MicIcon,
   PinIcon,
+  SearchIcon,
   SmileIcon,
 } from '../icons.jsx';
 import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
+import AppearanceSection from './AppearanceSettings.jsx';
+import AdvancedSettings from './AdvancedSettings.jsx';
+import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
 import { VoiceDeviceSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
 import {
@@ -47,13 +51,6 @@ const SECTIONS = [
   { id: 'language', label: 'Language', icon: <GearIcon size={18} /> },
   { id: 'advanced', label: 'Advanced', icon: <GearIcon size={18} /> },
 ];
-
-const THEME_SWATCHES = {
-  light: { frame: '#FBFBFB', low: '#F3F3F4', lower: '#FBFBFB', text: '#2E2E34' },
-  ash: { frame: '#36373E', low: '#2C2D32', lower: '#323339', text: '#F3F3F4' },
-  dark: { frame: '#202024', low: '#121214', lower: '#1A1A1E', text: '#EFEFF1' },
-  onyx: { frame: '#000000', low: '#000000', lower: '#000000', text: '#D4D5D8' },
-};
 
 function ToggleRow({ label, hint, checked, onChange, disabled = false }) {
   return (
@@ -349,73 +346,6 @@ function AccountSection({
   );
 }
 
-function AppearanceSection({ theme, onThemeChange, messageDisplay, onMessageDisplayChange }) {
-  return (
-    <div className="settings-section">
-      <div className="settings-subhead">Theme</div>
-      <div className="theme-grid">
-        {THEMES.map((t) => {
-          const sw = THEME_SWATCHES[t.id] || THEME_SWATCHES.dark;
-          return (
-            <button
-              key={t.id}
-              className={`theme-card ${theme === t.id ? 'active' : ''}`}
-              onClick={() => onThemeChange?.(t.id)}
-              aria-pressed={theme === t.id}
-            >
-              <span className="theme-preview" style={{ background: sw.frame }}>
-                <span className="theme-preview-rail" style={{ background: sw.low }} />
-                <span className="theme-preview-side" style={{ background: sw.lower }} />
-                <span className="theme-preview-chat" style={{ background: sw.low }}>
-                  <span className="theme-preview-line" style={{ background: sw.text }} />
-                  <span className="theme-preview-line short" style={{ background: sw.text }} />
-                </span>
-              </span>
-              <span className="theme-card-label">
-                {theme === t.id ? <CheckIcon size={14} /> : null} {t.label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="settings-subhead">Message Display</div>
-      <div className="display-grid">
-        <button
-          className={`display-card ${messageDisplay === 'cozy' ? 'active' : ''}`}
-          onClick={() => onMessageDisplayChange?.('cozy')}
-          aria-pressed={messageDisplay === 'cozy'}
-        >
-          <div className="display-preview cozy">
-            <span className="dp-avatar" />
-            <span className="dp-lines">
-              <span className="dp-line strong" />
-              <span className="dp-line" />
-            </span>
-          </div>
-          <div className="display-card-title">Cozy</div>
-          <div className="display-card-sub">Comfortable spacing with avatars and timestamps.</div>
-        </button>
-        <button
-          className={`display-card ${messageDisplay === 'compact' ? 'active' : ''}`}
-          onClick={() => onMessageDisplayChange?.('compact')}
-          aria-pressed={messageDisplay === 'compact'}
-        >
-          <div className="display-preview compact">
-            <span className="dp-time" />
-            <span className="dp-lines">
-              <span className="dp-line strong" />
-              <span className="dp-line short" />
-            </span>
-          </div>
-          <div className="display-card-title">Compact</div>
-          <div className="display-card-sub">Fit more messages on screen, single-line groups.</div>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export default function SettingsModal({
   user,
   theme,
@@ -439,15 +369,56 @@ export default function SettingsModal({
 }) {
   const onLogoutLegacyToast = onToast;
   const [section, setSection] = useState('account');
+  const [sectionSearch, setSectionSearch] = useState('');
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [appearanceDraft, setAppearanceDraft] = useState(() => loadAppearancePrefs());
+  const savedAppearanceRef = useRef(loadAppearancePrefs());
+  const appearanceDirty = JSON.stringify(appearanceDraft) !== JSON.stringify(savedAppearanceRef.current);
+
+  function updateAppearance(next) {
+    setAppearanceDraft(next);
+    applyAppearancePrefs(next, theme);
+  }
+
+  function saveAppearance() {
+    saveAppearancePrefs(appearanceDraft);
+    savedAppearanceRef.current = appearanceDraft;
+    setAppearanceDraft({ ...appearanceDraft });
+    onLogoutLegacyToast?.('Appearance saved', 'success');
+  }
+
+  function resetAppearance() {
+    const saved = savedAppearanceRef.current;
+    setAppearanceDraft(saved);
+    applyAppearancePrefs(saved, theme);
+  }
+
+  function requestClose() {
+    if (appearanceDirty) {
+      if (!window.confirm('Discard your unsaved appearance changes?')) return;
+      applyAppearancePrefs(savedAppearanceRef.current, theme);
+    }
+    onClose?.();
+  }
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape') onClose?.();
+      if (e.key !== 'Escape') return;
+      if (appearanceDirty) {
+        if (!window.confirm('Discard your unsaved appearance changes?')) return;
+        applyAppearancePrefs(savedAppearanceRef.current, theme);
+      }
+      onClose?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, appearanceDirty, theme]);
+
+  const visibleSections = useMemo(() => {
+    const q = sectionSearch.trim().toLowerCase();
+    if (!q) return SECTIONS;
+    return SECTIONS.filter((s) => s.label.toLowerCase().includes(q));
+  }, [sectionSearch]);
 
   const current = SECTIONS.find((s) => s.id === section) || SECTIONS[0];
 
@@ -484,10 +455,22 @@ export default function SettingsModal({
   } else if (section === 'appearance') {
     content = (
       <AppearanceSection
+        draft={appearanceDraft}
+        onChange={updateAppearance}
         theme={theme}
         onThemeChange={onThemeChange}
         messageDisplay={messageDisplay}
         onMessageDisplayChange={onMessageDisplayChange}
+        toast={onLogoutLegacyToast}
+      />
+    );
+  } else if (section === 'advanced') {
+    content = (
+      <AdvancedSettings
+        draft={appearanceDraft}
+        onChange={updateAppearance}
+        user={user}
+        toast={onLogoutLegacyToast}
       />
     );
   } else if (section === 'voice') {
@@ -552,7 +535,6 @@ export default function SettingsModal({
   } else {
     const placeholders = {
       devices: ['Devices', 'Sessions and devices are listed under Account Security, where you can revoke them.'],
-      advanced: ['Advanced', 'Developer tools and diagnostics for this build.'],
     };
     const [title, body] = placeholders[section] || ['', ''];
     content = (
@@ -566,12 +548,26 @@ export default function SettingsModal({
   }
 
   return (
-    <div className="settings-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+    <div className="settings-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="settings-card" role="dialog" aria-modal="true" aria-label="User settings">
         <nav className="settings-nav" aria-label="Settings sections">
+          <div className="settings-search">
+            <SearchIcon size={15} />
+            <input
+              value={sectionSearch}
+              onChange={(e) => setSectionSearch(e.target.value)}
+              placeholder="Search settings"
+              aria-label="Search settings"
+            />
+            {sectionSearch ? (
+              <button type="button" aria-label="Clear settings search" onClick={() => setSectionSearch('')}>
+                <CloseIcon size={14} />
+              </button>
+            ) : null}
+          </div>
           <div className="settings-nav-scroll">
             <div className="settings-nav-group">User Settings</div>
-            {SECTIONS.map((s) => (
+            {visibleSections.map((s) => (
               <button
                 key={s.id}
                 className={`settings-nav-item ${section === s.id ? 'active' : ''}`}
@@ -581,9 +577,12 @@ export default function SettingsModal({
                 <span>{s.label}</span>
               </button>
             ))}
+            {visibleSections.length === 0 ? (
+              <div className="settings-nav-empty">No sections match “{sectionSearch}”.</div>
+            ) : null}
           </div>
           <div className="settings-nav-foot">
-            <button className="btn btn-primary" onClick={onClose}>
+            <button className="btn btn-primary" onClick={requestClose}>
               Done
             </button>
             <button className="btn btn-ghost" onClick={() => onLogout?.()}>
@@ -597,8 +596,21 @@ export default function SettingsModal({
         <div className="settings-content">
           <h2 className="settings-title">{current.label}</h2>
           {content}
+          {appearanceDirty ? (
+            <div className="settings-unsaved" role="status">
+              <span>Careful — you have unsaved changes!</span>
+              <div className="settings-unsaved-actions">
+                <button type="button" className="btn btn-ghost btn-small" onClick={resetAppearance}>
+                  Reset
+                </button>
+                <button type="button" className="btn btn-primary btn-small" onClick={saveAppearance}>
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
-        <button className="settings-close" aria-label="Close settings" onClick={onClose}>
+        <button className="settings-close" aria-label="Close settings" onClick={requestClose}>
           <CloseIcon size={22} />
         </button>
       </div>

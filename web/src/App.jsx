@@ -19,6 +19,7 @@ import {
 } from './api.js';
 import { signInWithPasskey } from './lib/webauthn.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
+import { applyAppearancePrefs, loadAppearancePrefs } from './lib/prefs.js';
 import { storageSet } from './lib/storage.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
 
@@ -807,6 +808,21 @@ export default function App() {
 
   useEffect(() => {
     applyTheme(theme);
+    applyAppearancePrefs(loadAppearancePrefs(), theme);
+    if (theme !== 'sync') return undefined;
+    let mq;
+    try {
+      mq = window.matchMedia('(prefers-color-scheme: dark)');
+    } catch {
+      return undefined;
+    }
+    const onChange = () => applyTheme('sync');
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+      else if (mq.removeListener) mq.removeListener(onChange);
+    };
   }, [theme]);
 
   const setTheme = useCallback((id) => {

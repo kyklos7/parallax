@@ -2,11 +2,13 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { applyTheme, loadTheme } from './lib/theme.js';
+import { applyAppearancePrefs, loadAppearancePrefs } from './lib/prefs.js';
 import './styles.css';
 import './mobile.css';
 
-// Apply theme before first paint to avoid a flash.
-applyTheme(loadTheme());
+// Apply theme + appearance before first paint to avoid a flash.
+const bootTheme = applyTheme(loadTheme());
+applyAppearancePrefs(loadAppearancePrefs(), bootTheme);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

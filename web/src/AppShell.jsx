@@ -3125,7 +3125,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'MESSAGE_CREATE': {
         if (!data) break;
-        if (data.author && data.author.id !== user.id) {
+        const streamerOn =
+          typeof document !== 'undefined' && document.documentElement.dataset.streamer === 'true';
+        if (data.author && data.author.id !== user.id && !streamerOn) {
           try {
             const mentioned = Array.isArray(data.mentions) && data.mentions.some((m) => m && m.id === user.id);
             const viewing =

@@ -11,7 +11,7 @@ import {
 } from '../lib/emoji.js';
 import { CloseIcon, GIFIcon, SearchIcon, SmileIcon, StickerIcon } from '../icons.jsx';
 import { storageGet, storageSet } from '../lib/storage.js';
-import { mediaUrl } from '../api.js';
+import { gifMediaUrl, mediaUrl } from '../api.js';
 import { fetchGifConfig, fetchTrendingGifs, searchGifs, shareGif } from '../lib/klipy.js';
 
 function classifyGifError(err) {
@@ -19,27 +19,70 @@ function classifyGifError(err) {
   if (status === 401 || status === 403) {
     return {
       kind: 'auth',
-      message: "GIF search was rejected by KLIPY — this server's GIF key isn't valid.",
+      message: "GIF search isn't available right now — try signing in again.",
       retry: false,
     };
   }
   if (status === 429) {
     return {
       kind: 'rate',
-      message: 'GIF search is rate-limited right now (KLIPY testing keys allow 100 requests/hour). Try again later.',
+      message: 'GIF search is rate-limited right now. Try again later.',
+      retry: false,
+    };
+  }
+  if (status === 404 || status === 503) {
+    return {
+      kind: 'unavailable',
+      message: "GIF search isn't set up yet — this server has no GIF provider configured.",
       retry: false,
     };
   }
   if (err && (err.network || err.timeout)) {
     return {
       kind: 'network',
-      message: err.timeout
-        ? 'KLIPY timed out. Check your connection and retry.'
-        : "Couldn't reach KLIPY. Check your connection and retry.",
+      message: "Couldn't load GIFs. Check your connection and retry.",
       retry: true,
     };
   }
   return { kind: 'other', message: (err && err.message) || 'Could not load GIFs.', retry: true };
+}
+
+function GifThumb({ previewUrl, fallbackUrl, title }) {
+  const primary = gifMediaUrl(previewUrl || fallbackUrl);
+  const second = fallbackUrl && fallbackUrl !== previewUrl ? gifMediaUrl(fallbackUrl) : '';
+  const [src, setSrc] = useState(primary);
+  const [failed, setFailed] = useState(false);
+  const attemptsRef = useRef(0);
+
+  useEffect(() => {
+    setSrc(primary);
+    setFailed(false);
+    attemptsRef.current = 0;
+  }, [primary]);
+
+  if (failed || !src) return <span className="gif-fallback">GIF</span>;
+
+  return (
+    <img
+      src={src}
+      alt={title || 'GIF'}
+      loading="lazy"
+      draggable="false"
+      onError={() => {
+        // Retry once through the media proxy before giving up on this thumb.
+        if (attemptsRef.current === 0) {
+          attemptsRef.current = 1;
+          if (second && second !== src) {
+            setSrc(second);
+          } else {
+            setSrc(`${primary}${primary.includes('?') ? '&' : '?'}retry=1`);
+          }
+        } else {
+          setFailed(true);
+        }
+      }}
+    />
+  );
 }
 
 export default function EmojiPicker({
@@ -64,7 +107,7 @@ export default function EmojiPicker({
   const [recents, setRecents] = useState(() => loadRecents());
   const ref = useRef(null);
 
-  // GIF tab state (KLIPY — loaded directly from the browser, see lib/klipy.js).
+  // GIF tab state (all requests go through the Parallax API, see lib/klipy.js).
   const [gifConfig, setGifConfig] = useState(undefined); // undefined = loading, null = no provider
   const [gifConfigError, setGifConfigError] = useState(null);
   const [gifConfigAttempt, setGifConfigAttempt] = useState(0);
@@ -118,7 +161,7 @@ export default function EmojiPicker({
     setGifLoadingMore(false);
     setGifStatus('loading');
     const run = () => {
-      const p = q ? searchGifs(gifConfig.appKey, q, 1) : fetchTrendingGifs(gifConfig.appKey, 1);
+      const p = q ? searchGifs(q, 1) : fetchTrendingGifs(1);
       p.then((r) => {
         if (req !== gifReqRef.current) return;
         setGifItems(r.items);
@@ -144,9 +187,7 @@ export default function EmojiPicker({
     const req = gifReqRef.current;
     setGifLoadingMore(true);
     try {
-      const r = q
-        ? await searchGifs(gifConfig.appKey, q, nextPage)
-        : await fetchTrendingGifs(gifConfig.appKey, nextPage);
+      const r = q ? await searchGifs(q, nextPage) : await fetchTrendingGifs(nextPage);
       if (req !== gifReqRef.current) return;
       setGifItems((prev) => [...prev, ...r.items]);
       setGifPage(nextPage);
@@ -166,7 +207,7 @@ export default function EmojiPicker({
       return;
     }
     // Fire-and-forget share ping — only on send, never on insert.
-    shareGif(gifConfig && gifConfig.appKey, item && item.slug, currentUser && currentUser.id, query.trim());
+    shareGif(item && item.slug, query.trim());
     onPickGif?.(url, { insertOnly: false });
   }
 
@@ -423,14 +464,8 @@ export default function EmojiPicker({
               <>
                 <div className="gif-grid" data-testid="gif-grid">
                   {gifItems.map((item, idx) => {
-                    const preview =
-                      (item && item.file && item.file.sm && item.file.sm.webp && item.file.sm.webp.url) ||
-                      (item && item.file && item.file.sm && item.file.sm.gif && item.file.sm.gif.url) ||
-                      '';
-                    const sendUrl =
-                      (item && item.file && item.file.hd && item.file.hd.gif && item.file.hd.gif.url) ||
-                      (item && item.file && item.file.md && item.file.md.gif && item.file.md.gif.url) ||
-                      '';
+                    const preview = (item && (item.previewUrl || item.url)) || '';
+                    const sendUrl = (item && item.url) || '';
                     return (
                       <button
                         key={`${(item && (item.id || item.slug)) || 'gif'}-${idx}`}
@@ -443,7 +478,11 @@ export default function EmojiPicker({
                         onClick={(e) => handleGifClick(item, sendUrl, e.shiftKey)}
                       >
                         {preview ? (
-                          <img src={preview} alt={(item && item.title) || 'GIF'} loading="lazy" draggable="false" />
+                          <GifThumb
+                            previewUrl={item && item.previewUrl}
+                            fallbackUrl={item && item.url}
+                            title={item && item.title}
+                          />
                         ) : (
                           <span className="gif-fallback">GIF</span>
                         )}

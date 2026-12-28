@@ -201,6 +201,7 @@ import {
   wsUrl,
 } from './api.js';
 import { applyStarterTemplate, STARTER_TEMPLATES } from './lib/serverTemplates.js';
+import { embedSources, singleMediaEmbed } from './lib/mediaEmbeds.js';
 
 // ---------------------------------------------------------------------------
 // formatting helpers
@@ -1014,7 +1015,67 @@ function FileAttachmentCard({ url, name, size, contentType }) {
   );
 }
 
-function MessageAttachments({ message, onOpenImage }) {
+function EmbedImage({ sources, alt, onFail }) {
+  const [idx, setIdx] = useState(0);
+  const [dead, setDead] = useState(false);
+  const key = (sources || []).join('|');
+  useEffect(() => {
+    setIdx(0);
+    setDead(false);
+  }, [key]);
+  if (dead || !sources || !sources.length) return null;
+  const src = sources[Math.min(idx, sources.length - 1)];
+  return (
+    <img
+      src={src}
+      alt={alt || ''}
+      loading="lazy"
+      draggable="false"
+      onError={() => {
+        if (idx + 1 < sources.length) setIdx(idx + 1);
+        else {
+          setDead(true);
+          onFail && onFail();
+        }
+      }}
+    />
+  );
+}
+
+function EmbedVideo({ sources, onFail }) {
+  const [idx, setIdx] = useState(0);
+  const [dead, setDead] = useState(false);
+  const key = (sources || []).join('|');
+  useEffect(() => {
+    setIdx(0);
+    setDead(false);
+  }, [key]);
+  if (dead || !sources || !sources.length) return null;
+  const src = sources[Math.min(idx, sources.length - 1)];
+  return (
+    <video
+      className="msg-video"
+      src={src}
+      controls
+      preload="metadata"
+      onError={() => {
+        if (idx + 1 < sources.length) setIdx(idx + 1);
+        else {
+          setDead(true);
+          onFail && onFail();
+        }
+      }}
+    />
+  );
+}
+
+function MessageAttachments({
+  message,
+  onOpenImage,
+  singleEmbed = null,
+  singleEmbedFailed = false,
+  onSingleEmbedFail,
+}) {
   const [revealed, setRevealed] = useState({});
   const voice = message.voiceMessage || message.voice_message || null;
   const allAttachments = (message.attachments || []).map((a) =>
@@ -1032,7 +1093,27 @@ function MessageAttachments({ message, onOpenImage }) {
     if (voiceAttachment) attachments = allAttachments.filter((a) => a !== voiceAttachment);
   }
   const voiceSrc = voiceAttachment ? mediaUrl(voiceAttachment.url) : voice && voice.localUrl ? voice.localUrl : null;
-  const embeds = detectEmbeds(message.content, attachments.length > 0);
+  let embeds;
+  if (singleEmbedFailed) {
+    // The single-URL embed failed: MessageRow falls back to the normal link.
+    embeds = [];
+  } else if (singleEmbed) {
+    const sources = embedSources(singleEmbed.url, {
+      kind: singleEmbed.kind,
+      proxy: singleEmbed.proxy,
+    });
+    embeds = [
+      {
+        type: singleEmbed.kind,
+        url: singleEmbed.url,
+        displayUrl: sources[0],
+        sources,
+        single: true,
+      },
+    ];
+  } else {
+    embeds = detectEmbeds(message.content, attachments.length > 0);
+  }
   if (!attachments.length && !embeds.length && !voice) return null;
   const imageAttachments = attachments.filter((a) => {
     const ct = a.contentType || a.content_type || '';
@@ -1097,10 +1178,20 @@ function MessageAttachments({ message, onOpenImage }) {
                 type="button"
                 key={i}
                 className="msg-image-btn embed"
-                onClick={() => onOpenImage(emb.url, 'embed')}
+                onClick={() => onOpenImage(emb.displayUrl || emb.url, 'embed')}
               >
-                <img src={emb.url} alt="" loading="lazy" draggable="false" />
+                <EmbedImage
+                  sources={emb.sources || [emb.url]}
+                  alt=""
+                  onFail={emb.single ? onSingleEmbedFail : undefined}
+                />
               </button>
+            ) : emb.type === 'video' ? (
+              <EmbedVideo
+                key={i}
+                sources={emb.sources || [emb.url]}
+                onFail={emb.single ? onSingleEmbedFail : undefined}
+              />
             ) : (
               <a key={i} className="msg-embed-card" href={emb.url} target="_blank" rel="noreferrer noopener">
                 <img
@@ -1285,6 +1376,16 @@ function MessageRow({
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
   const hasContent = message.content != null && message.content !== '';
+  const singleEmbed = useMemo(() => singleMediaEmbed(message.content), [message.content]);
+  const [singleEmbedFailed, setSingleEmbedFailed] = useState(false);
+  useEffect(() => {
+    setSingleEmbedFailed(false);
+  }, [message.content]);
+  const attachmentCount = Array.isArray(message.attachments) ? message.attachments.length : 0;
+  const hasVoice = !!(message.voiceMessage || message.voice_message);
+  const showSingleEmbed =
+    !!singleEmbed && !singleEmbedFailed && attachmentCount === 0 && !hasVoice;
+  const hideRawLink = showSingleEmbed;
   const rowRef = useRef(null);
   const lastTapRef = useRef(0);
   const lp = useLongPress(({ clientX, clientY }) => {
@@ -1511,7 +1612,7 @@ function MessageRow({
                     </span>
                   </span>
                 ) : null}
-                {hasContent ? <Markdown content={message.content} ctx={ctx} /> : null}
+                {hasContent && !hideRawLink ? <Markdown content={message.content} ctx={ctx} /> : null}
                 {message.editedAt ? (
                   <span className="edited-tag" title={formatFull(message.editedAt)}>
                     (edited)
@@ -1523,11 +1624,19 @@ function MessageRow({
                   </span>
                 ) : null}
               </div>
-              <MessageAttachments message={message} onOpenImage={onOpenImage} />
+              <MessageAttachments
+                message={message}
+                onOpenImage={onOpenImage}
+                singleEmbed={showSingleEmbed ? singleEmbed : null}
+                singleEmbedFailed={singleEmbedFailed}
+                onSingleEmbedFail={() => setSingleEmbedFailed(true)}
+              />
               <MessageEmbeds embeds={message.embeds} />
               <MessageComponents message={message} components={message.components} ctx={ctx} />
               <LinkPreviewCards content={message.content} ctx={ctx} />
-              <LinkPreviewCard content={message.content} messageId={message.id} />
+              {showSingleEmbed ? null : (
+                <LinkPreviewCard content={message.content} messageId={message.id} />
+              )}
               {message.pending || message.failed ? (
                 <div className={`msg-send-state ${message.failed ? 'failed' : 'pending'}`} data-testid="msg-send-state">
                   {message.failed ? (

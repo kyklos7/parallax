@@ -128,6 +128,13 @@ export function mediaUrl(url) {
   if (/^(https?:|blob:|data:)/i.test(url)) return url;
   return `${API_BASE}${url.startsWith('/') ? url : `/${url}`}`;
 }
+
+// Public, cached proxy for KLIPY media. Browsers only ever need to reach
+// parallax-api.kyklos.dev, even when api.klipy.com / static.klipy.com are blocked.
+export function gifMediaUrl(url) {
+  if (!url) return '';
+  return `${API_BASE}/api/gifs/media?url=${encodeURIComponent(url)}`;
+}
 export const sendMessage = (channelId, content, nonce, replyTo) =>
   api(`/api/channels/${channelId}/messages`, {
     method: 'POST',

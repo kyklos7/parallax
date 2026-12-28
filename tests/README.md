@@ -19,10 +19,10 @@ node tests/run.mjs
 ```
 
 Exit code is `0` only when every non-skipped check passes; failures print a
-summary and exit `1`. Runtime is ~2 minutes for the full M0 + phase-1/2/3/4 +
-launch-quality + frontend-4/phase-7/audit-2 suite (final run 6 full run:
-212 passed, 1 skipped, 213 checks in 109.4s; can take ~160s when the shared
-auth-reset bucket is saturated and the retry waits out the 60s window).
+summary and exit `1`. Runtime is ~2.5 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
+frontend-4/phase-7/audit-2 + frontend-5 suite (final run 7 full run: 231
+passed, 1 skipped, 232 checks in 163.4s; can take longer when the shared
+auth-reset bucket waits out its 60s window).
 
 Launch-quality checks also have standalone scripts:
 
@@ -204,6 +204,25 @@ Node lookup table (`tests/lib/net.mjs`).
     activity/badge/connection/mutual server/Message/Call; status expiry via
     settings + expired status hiding; auto-idle via `page.clock` fast-forward.
     Tags: F4.
+27. **27-frontend5-ui** — frontend-5 browser UI: forums (New Post modal,
+    tagged post list/filter by tag, API `appliedTags`); announcement channel
+    Follow into target + message Publish/crosspost rendered in target; message
+    Bookmark + Saved Messages panel; Reminder modal + Saved Reminders list;
+    reminder fired toast + `Fired` row; Send Later modal + Saved Scheduled
+    Cancel (`CANCELED`); pinned channel and pinned DM sorted to top of their
+    lists; friend request optional note (Pending row + DTO); private profile
+    visibility effect in profile popout (friends-only hides bio/connections);
+    spoiler channel gate + Reveal Channel persistence; `/join/:code`
+    logged-out invite landing + login handoff (`pending_invite`) and invite
+    preview card. Tags: F5.
+28. **28-frontend5-voice-admin** — frontend-5 voice/admin: `/tts` message
+    playback button (speech synthesis stub); stage UI (join audience, raise
+    hand, moderator Accept → speaker); Watch Together start + host Pause sync
+    across two voice contexts; soundboard upload + playback event reaches
+    another participant (fake media, `HTMLMediaElement.play` spy); attachment
+    20MB UI cap (>20MB picker rejected before upload); role color on member
+    list name; admin smoke: AutoMod rule listed in Server Settings and My
+    Reports row for a submitted report. Tags: F5.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 

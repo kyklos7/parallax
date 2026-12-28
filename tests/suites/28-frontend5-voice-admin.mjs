@@ -1,0 +1,424 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api, newPage } from '../lib/helpers.mjs';
+import {
+  addMember,
+  createChannel,
+  createGuild,
+  postMessage,
+  registerUser,
+  sleep,
+  uploadFile,
+} from '../lib/p2.mjs';
+
+async function openGuildChannel(browser, world, token, guild, channel, opts = {}) {
+  const p = await newPage(browser, { token, ...opts });
+  await p.page.goto(`${world.web}/channels/${guild.id}/${channel.id}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+  return p;
+}
+
+function tinyWav() {
+  const b = Buffer.alloc(44);
+  b.write('RIFF', 0);
+  b.writeUInt32LE(36, 4);
+  b.write('WAVE', 8);
+  b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24);
+  b.writeUInt32LE(8000, 28);
+  b.writeUInt16LE(1, 32);
+  b.writeUInt16LE(8, 34);
+  b.write('data', 36);
+  b.writeUInt32LE(0, 40);
+  return b;
+}
+
+async function joinVoice(page, { call = true } = {}) {
+  await page.locator('.voice-lobby button', { hasText: 'Join Voice' }).click();
+  if (call) await page.waitForSelector('[data-voice-call] [data-voice-tile]', { timeout: 20000 });
+  else await page.waitForSelector('[data-testid="voice-leave"]', { timeout: 20000 });
+}
+
+export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
+  await t.check('[F5] TTS playback button for /tts message invokes speech synthesis', async () => {
+    const owner = await registerUser(world, 'f5tts', 'F5 TTS');
+    const guild = await createGuild(world, owner, 'F5 TTS');
+    const p = await openGuildChannel(browser, world, owner.token, guild, {
+      id: guild.generalId,
+      name: 'general',
+    });
+    try {
+      await p.page.addInitScript(() => {
+        window.__qaSpoken = [];
+        const stub = {
+          cancel() {},
+          speak(u) {
+            window.__qaSpoken.push(String((u && u.text) || ''));
+          },
+        };
+        try {
+          if (window.speechSynthesis) {
+            window.speechSynthesis.cancel = () => {};
+            window.speechSynthesis.speak = (u) => window.__qaSpoken.push(String((u && u.text) || ''));
+          } else {
+            Object.defineProperty(window, 'speechSynthesis', { value: stub, configurable: true });
+          }
+        } catch {
+          try {
+            Object.defineProperty(window, 'speechSynthesis', { value: stub, configurable: true });
+          } catch {
+            /* ignore */
+          }
+        }
+        if (!window.SpeechSynthesisUtterance) {
+          window.SpeechSynthesisUtterance = function Utterance(text) {
+            this.text = String(text || '');
+          };
+        }
+      });
+      await p.page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      const text = `qa-tts-${world.tag}`;
+      await p.page.fill('textarea[aria-label^="Message #"]', `/tts ${text}`);
+      await p.page.press('textarea[aria-label^="Message #"]', 'Enter');
+      const row = p.page.locator('.msg', { hasText: text });
+      await row.waitFor({ timeout: 12000 });
+      const btn = row.locator('[data-testid="tts-play"]');
+      await btn.waitFor({ timeout: 8000 });
+      await btn.click();
+      await p.page.waitForFunction(() => (window.__qaSpoken || []).length > 0, null, { timeout: 5000 });
+      const spoken = await p.page.evaluate(() => window.__qaSpoken || []);
+      assert(spoken.some((s) => s.includes(text)), `spoken text missing: ${JSON.stringify(spoken)}`);
+      return `message.tts rendered TTS button; click spoke ${JSON.stringify(spoken[0].slice(0, 40))}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F5] stage UI: join audience, raise hand, moderator approves speaker', async () => {
+    const owner = await registerUser(world, 'f5so', 'F5 Stage Host');
+    const member = await registerUser(world, 'f5sm', 'F5 Stage Member');
+    const guild = await createGuild(world, owner, 'F5 Stage');
+    await addMember(world, guild, owner, member);
+    const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `qa-speaker-${world.tag}`, permissions: String(1n << 32n) },
+    });
+    eq(roleRes.status, 201, 'speaker role create');
+    const assign = await api(
+      world,
+      `/api/guilds/${guild.id}/members/${member.id}/roles/${roleRes.data.id}`,
+      { method: 'PUT', token: owner.token }
+    );
+    eq(assign.status, 200, 'assign speaker role');
+    const stageRes = await createChannel(world, owner.token, guild.id, {
+      name: `qa-stage-${world.tag}`,
+      type: 13,
+    });
+    eq(stageRes.status, 201, 'stage channel create');
+    const stage = stageRes.data;
+
+    const a = await newPage(browser, { token: owner.token });
+    const b = await newPage(browser, { token: member.token });
+    try {
+      const url = `${world.web}/channels/${guild.id}/${stage.id}`;
+      await Promise.all([
+        a.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        b.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ]);
+      await Promise.all([
+        a.page.waitForSelector('[data-stage-view]', { timeout: 20000 }),
+        b.page.waitForSelector('[data-stage-view]', { timeout: 20000 }),
+      ]);
+      await a.page.click('[data-testid="stage-join"]');
+      await a.page.waitForSelector('[data-testid="stage-leave"]', { timeout: 15000 });
+      await b.page.click('[data-testid="stage-join"]');
+      await b.page.waitForSelector('[data-testid="stage-leave"]', { timeout: 15000 });
+
+      const hand = b.page.locator('[data-testid="stage-raise-hand"]');
+      await hand.waitFor({ timeout: 8000 });
+      await b.page.waitForFunction(
+        () => {
+          const el = document.querySelector('[data-testid="stage-raise-hand"]');
+          return el && !el.disabled;
+        },
+        null,
+        { timeout: 8000 }
+      );
+      await hand.click();
+      const reqRow = a.page.locator('.stage-request-row', { hasText: member.displayName });
+      await reqRow.waitFor({ timeout: 10000 });
+      includes(await a.page.locator('[data-testid="stage-requests"]').innerText(), member.displayName, 'request name');
+      await reqRow.locator('button', { hasText: 'Accept' }).click();
+      await a.page.locator('.stage-speakers', { hasText: member.displayName }).waitFor({ timeout: 10000 });
+      await b.page.waitForSelector('[data-testid="stage-raise-hand"]', { state: 'detached', timeout: 10000 });
+      return `audience joins; ${member.displayName} raised hand; host accepted → speaker tile appears`;
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+  await t.check('[F5] Watch Together start/sync across two voice contexts', async () => {
+    const owner = await registerUser(world, 'f5wo', 'F5 Watch Host');
+    const member = await registerUser(world, 'f5wm', 'F5 Watch Member');
+    const guild = await createGuild(world, owner, 'F5 Watch');
+    await addMember(world, guild, owner, member);
+    const voiceRes = await createChannel(world, owner.token, guild.id, {
+      name: `qa-watch-${world.tag}`,
+      type: 2,
+    });
+    eq(voiceRes.status, 201, 'watch voice channel create');
+    const voice = voiceRes.data;
+    const a = await newPage(browser, { token: owner.token });
+    const b = await newPage(browser, { token: member.token });
+    try {
+      const url = `${world.web}/channels/${guild.id}/${voice.id}`;
+      await Promise.all([
+        a.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        b.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ]);
+      await Promise.all([
+        a.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+        b.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+      ]);
+      await joinVoice(a.page);
+      await joinVoice(b.page);
+
+      await a.page.click('[data-testid="voice-toggle-activity"]');
+      await a.page.waitForSelector('[data-testid="watch-together"]', { timeout: 10000 });
+      const videoUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+      await a.page.fill('input[aria-label="Watch Together video URL"]', videoUrl);
+      await a.page.locator('[data-testid="watch-together"] button[type="submit"]').click();
+      const panelText = async (pg) =>
+        pg.locator('[data-testid="watch-together"]').innerText().catch(() => '<no panel>');
+      await a.page.waitForSelector('[data-testid="watch-together"] .watch-stage', { timeout: 10000 });
+      try {
+        await a.page.waitForSelector('.watch-state:has-text("Playing")', { timeout: 10000 });
+      } catch (e) {
+        throw new Error(`A watch state timeout: ${JSON.stringify((await panelText(a.page)).slice(0, 300))}`);
+      }
+
+      await b.page.click('[data-testid="voice-toggle-activity"]');
+      await b.page.waitForSelector('[data-testid="watch-together"] .watch-stage', { timeout: 10000 });
+      try {
+        await b.page.waitForSelector('.watch-state:has-text("Playing")', { timeout: 10000 });
+      } catch (e) {
+        throw new Error(`B watch state timeout: ${JSON.stringify((await panelText(b.page)).slice(0, 300))}`);
+      }
+      includes(await b.page.locator('.watch-host').innerText(), 'Host controls playback', 'non-host label');
+
+      await a.page.locator('.watch-controls button', { hasText: /^Pause$/ }).click();
+      await b.page.waitForSelector('.watch-state:has-text("Paused")', { timeout: 10000 });
+      return `host started ${videoUrl}; viewer saw Playing then Paused in sync`;
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+  await t.check('[F5] soundboard playback event reaches another voice participant', async () => {
+    const owner = await registerUser(world, 'f5bo', 'F5 Board Host');
+    const member = await registerUser(world, 'f5bm', 'F5 Board Member');
+    const guild = await createGuild(world, owner, 'F5 Board');
+    await addMember(world, guild, owner, member);
+    const voiceRes = await createChannel(world, owner.token, guild.id, {
+      name: `qa-board-${world.tag}`,
+      type: 2,
+    });
+    eq(voiceRes.status, 201, 'soundboard voice channel create');
+    const voice = voiceRes.data;
+    const soundName = `qa-sound-${world.tag}`;
+    const up = await uploadFile(world, `/api/guilds/${guild.id}/soundboard`, {
+      token: owner.token,
+      fields: { name: soundName, volume: '100' },
+      file: { filename: 'qa-sound.wav', contentType: 'audio/wav', data: tinyWav() },
+    });
+    eq(up.status, 201, 'soundboard sound upload');
+    const sound = up.data;
+
+    const a = await newPage(browser, { token: owner.token });
+    const b = await newPage(browser, { token: member.token });
+    try {
+      await b.page.addInitScript(() => {
+        window.__qaMedia = [];
+        try {
+          HTMLMediaElement.prototype.play = function play() {
+            try {
+              window.__qaMedia.push(String(this.currentSrc || this.src || ''));
+            } catch {
+              /* ignore */
+            }
+            return Promise.resolve();
+          };
+        } catch {
+          /* ignore */
+        }
+      });
+      const url = `${world.web}/channels/${guild.id}/${voice.id}`;
+      await Promise.all([
+        a.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        b.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ]);
+      await Promise.all([
+        a.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+        b.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+      ]);
+      await joinVoice(a.page);
+      await joinVoice(b.page);
+
+      await a.page.waitForSelector('button[aria-label="Open soundboard"]', { timeout: 12000 });
+      await a.page.click('button[aria-label="Open soundboard"]');
+      await a.page.waitForSelector('.soundboard-modal', { timeout: 8000 });
+      await a.page.locator('.soundboard-btn', { hasText: soundName }).click();
+      await b.page.waitForFunction(
+        (suffix) => (window.__qaMedia || []).some((u) => String(u).includes(suffix)),
+        sound.url,
+        { timeout: 10000 }
+      );
+      const media = await b.page.evaluate(() => window.__qaMedia || []);
+      assert(media.some((u) => String(u).includes(sound.url)), `sound URL not played: ${JSON.stringify(media.slice(-5))}`);
+      return `soundboard button played ${sound.url} on other participant`;
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+    }
+  });
+
+  await t.check('[F5] attachment 20MB UI cap rejects an over-20MB file before upload', async () => {
+    const owner = await registerUser(world, 'f5cap', 'F5 Cap');
+    const guild = await createGuild(world, owner, 'F5 Cap');
+    const p = await openGuildChannel(browser, world, owner.token, guild, {
+      id: guild.generalId,
+      name: 'general',
+    });
+    try {
+      await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      const files = p.page.waitForEvent('filechooser', { timeout: 8000 });
+      await p.page.click('button[aria-label="Attach files"]');
+      const chooser = await files;
+      await chooser.setFiles([
+        {
+          name: `qa-over20-${world.tag}.bin`,
+          mimeType: 'application/octet-stream',
+          buffer: Buffer.alloc(20 * 1024 * 1024 + 1, 0x61),
+        },
+      ]);
+      await p.page.waitForSelector('.toast:has-text("over 20 MB")', { timeout: 8000 });
+      eq(await p.page.locator('.attach-item').count(), 0, 'oversize file should not be queued');
+      return '20MB+1 picker selection rejected client-side with "over 20 MB" toast; not queued';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F5] role color renders on member list name', async () => {
+    const owner = await registerUser(world, 'f5co', 'F5 Color Owner');
+    const member = await registerUser(world, 'f5cm', 'F5 Color Member');
+    const guild = await createGuild(world, owner, 'F5 Color');
+    await addMember(world, guild, owner, member);
+    const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `qa-red-${world.tag}`, permissions: '0', color: 16711680 },
+    });
+    eq(roleRes.status, 201, 'role color create');
+    const assign = await api(
+      world,
+      `/api/guilds/${guild.id}/members/${member.id}/roles/${roleRes.data.id}`,
+      { method: 'PUT', token: owner.token }
+    );
+    eq(assign.status, 200, 'assign color role');
+    const p = await openGuildChannel(browser, world, owner.token, guild, {
+      id: guild.generalId,
+      name: 'general',
+    });
+    try {
+      const row = p.page.locator('.member-row', { hasText: member.displayName });
+      await row.waitFor({ timeout: 15000 });
+      const color = await row.locator('.member-name').evaluate((el) => getComputedStyle(el).color);
+      eq(color, 'rgb(255, 0, 0)', 'member name color');
+      return `member name colored rgb(255, 0, 0) from role #ff0000`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F5] admin UI smoke: AutoMod tab shows rule; My Reports shows submitted report', async () => {
+    const owner = await registerUser(world, 'f5ao', 'F5 Admin Owner');
+    const member = await registerUser(world, 'f5am', 'F5 Admin Member');
+    const guild = await createGuild(world, owner, 'F5 Admin');
+    await addMember(world, guild, owner, member);
+    const ruleName = `qa-am-${world.tag}`;
+    const rule = await api(world, `/api/guilds/${guild.id}/automod/rules`, {
+      method: 'POST',
+      token: owner.token,
+      body: {
+        name: ruleName,
+        triggerType: 'KEYWORD',
+        triggerMetadata: { keywords: ['qaspamblock'] },
+        actions: [{ type: 'BLOCK_MESSAGE' }],
+        enabled: true,
+      },
+    });
+    eq(rule.status, 201, 'automod rule create');
+    const targetMsg = await postMessage(world, owner.token, guild.generalId, {
+      content: `qa-report-target-${world.tag}`,
+    });
+    eq(targetMsg.status, 201, 'report target message');
+    const reportDetails = `qa-report-${world.tag}`;
+    const report = await api(world, '/api/reports', {
+      method: 'POST',
+      token: member.token,
+      body: {
+        targetType: 'message',
+        targetId: targetMsg.data.id,
+        reason: 'spam',
+        details: reportDetails,
+        guildId: guild.id,
+      },
+    });
+    eq(report.status, 201, 'report create');
+
+    const ownerPage = await openGuildChannel(browser, world, owner.token, guild, {
+      id: guild.generalId,
+      name: 'general',
+    });
+    try {
+      await ownerPage.page.locator(`.rail-guild[title="${guild.name}"]`).click({ button: 'right' });
+      await ownerPage.page.locator('.context-menu-item', { hasText: 'Server Settings' }).click();
+      await ownerPage.page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 10000 });
+      await ownerPage.page.click('.settings-nav-item:has-text("AutoMod")');
+      await ownerPage.page.waitForSelector('.automod-tab', { timeout: 10000 });
+      await ownerPage.page.locator('.am-rule', { hasText: ruleName }).waitFor({ timeout: 10000 });
+      includes(await ownerPage.page.locator('.automod-tab').innerText(), ruleName, 'automod rule name');
+    } finally {
+      await ownerPage.ctx.close();
+    }
+
+    const memberPage = await openGuildChannel(browser, world, member.token, guild, {
+      id: guild.generalId,
+      name: 'general',
+    });
+    try {
+      await memberPage.page.click('button[aria-label="User settings"]');
+      await memberPage.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await memberPage.page.click('.settings-nav-item:has-text("My Reports")');
+      const content = memberPage.page.locator('.settings-content');
+      await content.locator('.settings-section', { hasText: reportDetails }).waitFor({ timeout: 10000 });
+      const text = await content.innerText();
+      includes(text, reportDetails, 'report details');
+      includes(text, 'spam', 'report reason');
+      assert(/\bopen\b/i.test(text), `report status open missing: ${text.slice(0, 200)}`);
+      return `AutoMod tab lists ${ruleName}; My Reports lists spam report with details/status`;
+    } finally {
+      await memberPage.ctx.close();
+    }
+  });
+}

@@ -120,10 +120,26 @@ export default async function voiceUiSuite({ world, browser, t }) {
       await pageA.waitForSelector('.dm-voice-strip-wrap [data-voice-strip] [data-voice-tile]', {
         timeout: 15000,
       });
-      await pageB.click('.dm-chat-header button[aria-label="Start Voice Call"]');
+      // Frontend-5: joining a DM channel rings the other participant with an
+      // incoming-call modal; accept it instead of clicking Start Voice Call.
+      const ring = await pageB.waitForSelector('[data-testid="incoming-call"]', { timeout: 15000 });
+      assert(/incoming call/i.test(await ring.innerText()), `incoming call kicker missing: ${await ring.innerText()}`);
+      includes(await ring.innerText(), v1.displayName, 'incoming call caller');
+      await pageB.click('.incoming-call-btn.accept');
       await pageB.waitForSelector('.dm-voice-strip-wrap [data-voice-strip] [data-voice-tile]', {
         timeout: 15000,
       });
+      await pageA.waitForFunction(
+        (ids) => {
+          const tiles = [
+            ...document.querySelectorAll('.dm-voice-strip-wrap [data-voice-strip] [data-voice-tile]'),
+          ];
+          const got = new Set(tiles.map((t) => t.getAttribute('data-voice-tile')));
+          return ids.every((id) => got.has(id));
+        },
+        [v1.user.id, v2.user.id],
+        { timeout: 15000 }
+      );
       for (const [label, page] of [
         ['A', pageA],
         ['B', pageB],
@@ -145,7 +161,7 @@ export default async function voiceUiSuite({ world, browser, t }) {
       includes(stripA, v2.displayName, 'DM strip A name v2');
       const countA = await pageA.locator('.dm-voice-strip-wrap [data-voice-tile]').count();
       eq(countA, 2, 'DM strip tile count');
-      return `DM strip shows ${countA} tiles with both names`;
+      return `ring modal (caller ${v1.displayName}) accepted; DM strip shows ${countA} tiles with both names`;
     });
 
     await t.check('[K2] no page errors during voice UI smoke', async () => {

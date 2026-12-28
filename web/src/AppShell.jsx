@@ -779,6 +779,9 @@ function MessageRow({
   ctx,
   compact,
   highlighted,
+  blocked,
+  revealed,
+  onReveal,
   onEditStart,
   onEditChange,
   onEditSave,
@@ -807,6 +810,34 @@ function MessageRow({
         stopPropagation() {},
       });
   });
+
+  if (blocked && !revealed) {
+    return (
+      <div
+        className={`msg msg-blocked ${newGroup ? 'msg-group-start' : ''} ${showDay ? 'msg-after-day' : ''} ${
+          compact ? 'msg-compact' : ''
+        }`}
+        data-message-id={message.id}
+        data-blocked="1"
+      >
+        {showDay ? (
+          <div className="day-divider" role="separator">
+            <span className="day-line" />
+            <span className="day-label">{formatDay(message.createdAt)}</span>
+            <span className="day-line" />
+          </div>
+        ) : null}
+        <div className="msg-inner">
+          <div className="msg-avatar-gap" aria-hidden="true" />
+          <div className="msg-body">
+            <button type="button" className="blocked-msg-btn" onClick={() => onReveal && onReveal(message.id)}>
+              Blocked message — click to reveal
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -978,6 +1009,7 @@ function Chat({
   messages,
   loading,
   user,
+  blockedIds,
   typingUsers,
   display,
   newDividerId,
@@ -1025,6 +1057,7 @@ function Chat({
   const [highlightId, setHighlightId] = useState(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
+  const [revealed, setRevealed] = useState(() => new Set());
   const [attachments, setAttachments] = useState([]);
   const [dragOver, setDragOver] = useState(false);
   const attachInputRef = useRef(null);
@@ -1110,6 +1143,7 @@ function Chat({
     setReactionFor(null);
     setComposerMenu(false);
     setPollOpen(false);
+    setRevealed(new Set());
     lastTypingRef.current = 0;
   }, [channel.id]);
 
@@ -1620,6 +1654,9 @@ function Chat({
         ctx={ctx}
         compact={display === 'compact'}
         highlighted={highlightId === m.id}
+        blocked={!!(blockedIds && blockedIds.has(m.author.id)) && m.type !== 1 && !m.system}
+        revealed={revealed.has(m.id) || revealed.has('all')}
+        onReveal={(id) => setRevealed((prev) => new Set(prev).add(id))}
         onEditStart={startEdit}
         onEditChange={setEditDraft}
         onEditSave={saveEdit}
@@ -3429,7 +3466,47 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return updated;
   }
 
+  // Auto-idle: after 5 minutes without any input, an "online" user flips to
+  // idle; the next interaction flips them back. Manual statuses are untouched
+  // and the custom status stays set throughout.
+  const manualPresenceRef = useRef(user.presence && user.presence !== 'offline' ? user.presence : 'online');
+  const autoIdleRef = useRef(false);
+  const lastActivityRef = useRef(Date.now());
+
+  useEffect(() => {
+    const bump = () => {
+      lastActivityRef.current = Date.now();
+      if (!autoIdleRef.current) return;
+      autoIdleRef.current = false;
+      if (manualPresenceRef.current === 'online') {
+        updateProfile({ presence: 'online' })
+          .then((updated) => updated && onUserUpdate?.(updated))
+          .catch(() => {});
+      }
+    };
+    const opts = { passive: true };
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'pointerdown', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, bump, opts));
+    const iv = setInterval(() => {
+      if (autoIdleRef.current) return;
+      if (manualPresenceRef.current !== 'online') return;
+      if (Date.now() - lastActivityRef.current >= 5 * 60 * 1000) {
+        autoIdleRef.current = true;
+        updateProfile({ presence: 'idle' })
+          .then((updated) => updated && onUserUpdate?.(updated))
+          .catch(() => {});
+      }
+    }, 15000);
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, bump, opts));
+      clearInterval(iv);
+    };
+  }, [onUserUpdate]);
+
   async function setPresence(status) {
+    manualPresenceRef.current = status;
+    autoIdleRef.current = false;
+    lastActivityRef.current = Date.now();
     try {
       const updated = await updateProfile({ presence: status });
       onUserUpdate?.(updated);
@@ -3879,6 +3956,18 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
+  async function callUser(targetUser) {
+    if (!targetUser || targetUser.id === user.id) return;
+    try {
+      const channel = await createDm(targetUser.id);
+      setDms((prev) => [channel, ...prev.filter((c) => c.id !== channel.id)]);
+      navigate(`/channels/@me/${channel.id}`);
+      handleStartDmCall(channel, { video: false });
+    } catch (err) {
+      showToast(err.message || 'Could not start that call');
+    }
+  }
+
   async function refreshUser() {
     try {
       const me = await fetchMe();
@@ -4282,6 +4371,21 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setMobileTab(tab);
   }
 
+  const blockedIds = useMemo(() => {
+    const set = new Set();
+    (blocks || []).forEach((b) => {
+      const id = b && (b.user ? b.user.id : b.userId || b.id);
+      if (id) set.add(id);
+    });
+    return set;
+  }, [blocks]);
+
+  const membersGuild = useMemo(() => {
+    const src = guildDetail || activeGuild;
+    if (!src || !Array.isArray(src.members) || blockedIds.size === 0) return src;
+    return { ...src, members: src.members.filter((m) => !(m.user && blockedIds.has(m.user.id))) };
+  }, [guildDetail, activeGuild, blockedIds]);
+
   const guildBadges = useMemo(() => {
     const out = {};
     for (const g of guilds) {
@@ -4380,7 +4484,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const mobileOverlayTab = isMobile && (mobileTab === 'notifications' || mobileTab === 'you');
 
   const memberListHandlers = {
-    guild: guildDetail || activeGuild,
+    guild: membersGuild,
     userId: user.id,
     onMemberClick: (m, e) => {
       const rect = e.currentTarget.getBoundingClientRect();
@@ -4631,6 +4735,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               newDividerId={newDividerId}
               jumpMessageId={messageId}
               onSend={handleSend}
+              blockedIds={blockedIds}
               onEdit={handleEdit}
               onDelete={handleDelete}
               onTyping={onTyping}
@@ -4702,6 +4807,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   newDividerId={newDividerId}
                   jumpMessageId={messageId}
                   onSend={handleSend}
+              blockedIds={blockedIds}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onTyping={onTyping}
@@ -4989,6 +5095,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onBannerRemove={handleBannerRemove}
           onRefreshDms={refreshDms}
           onRefreshUser={refreshUser}
+          guilds={guilds}
           onToast={showToast}
         />
       ) : null}
@@ -5058,6 +5165,19 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 }
               : null
           }
+          onCall={
+            profilePopout.member && profilePopout.member.user.id !== user.id
+              ? (u) => {
+                  setProfilePopout(null);
+                  callUser(u);
+                }
+              : null
+          }
+          myUserId={user.id}
+          guilds={guilds}
+          friends={friendsData.friends || []}
+          isFriend={(friendsData.friends || []).some((f) => (f.user ? f.user.id : f.id) === profilePopout.member.user.id)}
+          isBlocked={blockedIds.has(profilePopout.member.user.id)}
         />
       ) : null}
       {contextMenu ? (

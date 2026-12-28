@@ -3581,6 +3581,7 @@ a:hover {
 
 .profile-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
 }
@@ -6105,4 +6106,265 @@ a:hover {
 
 .rail-drop-end.is-over {
   background: rgba(88, 101, 242, 0.25);
+}
+
+/* blocked messages + profile extras ------------------------------------ */
+
+.blocked-msg-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.blocked-msg-btn:hover {
+  color: var(--text-normal);
+  background: var(--hover-strong);
+}
+
+.profile-activity {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text-normal);
+}
+
+.profile-activity-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  margin-top: 5px;
+  flex: 0 0 auto;
+}
+
+.profile-activity-detail {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profile-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 12px;
+  color: var(--text-normal);
+}
+
+.profile-connections {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-connection {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  text-decoration: none;
+  color: var(--text-normal);
+  font-size: 13px;
+}
+
+.profile-connection:hover {
+  background: var(--hover-strong);
+}
+
+.profile-connection-type {
+  font-weight: 600;
+  min-width: 70px;
+}
+
+.profile-connection-name {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-mutual-servers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-mutual-server {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.profile-mutual-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 700;
+  overflow: hidden;
+}
+
+.profile-mutual-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile-mutual-friends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-mutual-friend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+}
+
+.profile-friend-tag,
+.profile-blocked-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: rgba(88, 101, 242, 0.25);
+  color: #c9cdfb;
+}
+
+.profile-blocked-tag {
+  background: rgba(242, 63, 67, 0.22);
+  color: #ffa09b;
+}
+
+/* settings: badges + server profile */
+
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.badge-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  color: var(--text-normal);
+  text-align: left;
+}
+
+.badge-card:hover {
+  border-color: var(--border-strong);
+}
+
+.badge-card.active {
+  border-color: var(--blurple);
+  background: rgba(88, 101, 242, 0.14);
+}
+
+.badge-card:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.badge-card-icon {
+  font-size: 22px;
+}
+
+.badge-card-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.badge-card-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.badge-card-desc {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.badge-card-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--hover-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  flex: 0 0 auto;
+}
+
+.badge-card-check.on {
+  background: var(--blurple);
+  color: #fff;
+}
+
+.sp-preview {
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--input-bg);
+  margin-bottom: 12px;
+}
+
+.sp-preview-banner {
+  height: 72px;
+  background-size: cover;
+  background-position: center;
+}
+
+.sp-preview-body {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 12px 12px;
+  margin-top: -20px;
+}
+
+.sp-preview-body .avatar-wrap {
+  border: 4px solid var(--modal);
+  border-radius: 50%;
+}
+
+.sp-preview-name {
+  font-weight: 600;
 }

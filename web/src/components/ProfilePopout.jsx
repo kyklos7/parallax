@@ -1,12 +1,66 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Avatar, { colorFor } from '../Avatar.jsx';
-import { CopyIcon, ReplyIcon } from '../icons.jsx';
-import { mediaUrl } from '../api.js';
+import { CopyIcon, PhoneIcon, ReplyIcon } from '../icons.jsx';
+import {
+  fetchGuildMemberProfile,
+  fetchUserBadges,
+  fetchUserConnections,
+  mediaUrl,
+} from '../api.js';
+import { fetchGuildMemberIds } from '../lib/membersCache.js';
 
-export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose, onCopyId, onMessage }) {
+const CONNECTION_LABELS = {
+  github: 'GitHub',
+  steam: 'Steam',
+  twitch: 'Twitch',
+  youtube: 'YouTube',
+  x: 'X',
+  twitter: 'Twitter',
+  spotify: 'Spotify',
+  reddit: 'Reddit',
+  tiktok: 'TikTok',
+  roblox: 'Roblox',
+  epic: 'Epic Games',
+  riot: 'Riot Games',
+  blizzard: 'Blizzard',
+  website: 'Website',
+  other: 'Link',
+};
+
+function activityLine(activity) {
+  if (!activity || !activity.name) return null;
+  const verbs = { playing: 'Playing', watching: 'Watching', listening: 'Listening to', competing: 'Competing in', streaming: 'Streaming' };
+  return {
+    verb: verbs[String(activity.type || 'playing').toLowerCase()] || 'Playing',
+    name: activity.name,
+    details: activity.details || activity.state || '',
+  };
+}
+
+export default function ProfilePopout({
+  member,
+  guild,
+  x = 200,
+  y = 200,
+  onClose,
+  onCopyId,
+  onMessage,
+  onCall,
+  myUserId,
+  guilds = [],
+  friends = [],
+  isFriend = false,
+  isBlocked = false,
+}) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
+  const [connections, setConnections] = useState([]);
+  const [badges, setBadges] = useState([]);
+  const [mutualGuilds, setMutualGuilds] = useState(null);
+  const [serverProfile, setServerProfile] = useState(null);
   const user = member && member.user ? member.user : null;
+  const userId = user && user.id;
+  const guildId = guild && guild.id;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -35,28 +89,113 @@ export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose
     };
   }, [onClose]);
 
+  useEffect(() => {
+    if (!userId) return undefined;
+    let alive = true;
+    setConnections([]);
+    setBadges([]);
+    fetchUserConnections(userId)
+      .then((list) => alive && setConnections(Array.isArray(list) ? list : []))
+      .catch(() => {});
+    fetchUserBadges(userId)
+      .then((list) => alive && setBadges(Array.isArray(list) ? list : []))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  // Per-server profile (avatar/banner/bio overrides for this server).
+  useEffect(() => {
+    if (!userId || !guildId) {
+      setServerProfile(null);
+      return undefined;
+    }
+    if (member && member.profile) {
+      setServerProfile(member.profile);
+      return undefined;
+    }
+    let alive = true;
+    fetchGuildMemberProfile(guildId, userId)
+      .then((p) => alive && setServerProfile(p || null))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [userId, guildId, member]);
+
+  // Mutual servers: check which of my guilds list this user as a member.
+  useEffect(() => {
+    if (!userId || !myUserId || userId === myUserId || !guilds.length) {
+      setMutualGuilds(null);
+      return undefined;
+    }
+    let alive = true;
+    setMutualGuilds(null);
+    (async () => {
+      const shared = [];
+      const batch = guilds.slice(0, 40);
+      await Promise.all(
+        batch.map(async (g) => {
+          try {
+            const ids = await fetchGuildMemberIds(g.id);
+            if (ids && ids.has(userId)) shared.push(g);
+          } catch {
+            /* skip guilds we can't read */
+          }
+        })
+      );
+      if (alive) setMutualGuilds(shared);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [userId, myUserId, guilds]);
+
+  // Friends of mine who share one of those servers (closest thing we can show
+  // without a dedicated mutual-friends endpoint).
+  const friendsInShared = useMemo(() => {
+    if (!mutualGuilds || !mutualGuilds.length || !friends.length) return [];
+    // Without per-guild member lists here, fall back to friends already flagged
+    // as sharing a guild via `friend.mutualGuilds` when the API provides it.
+    return friends.filter((f) => (f.mutualGuilds || f.mutualServers || 0) > 0).slice(0, 6);
+  }, [mutualGuilds, friends]);
+
   if (!user) return null;
   const name = (member.nickname || user.displayName || user.username) || 'User';
   const roleObjs = (guild && guild.roles ? guild.roles : []).filter(
     (r) => Array.isArray(member.roles) && member.roles.includes(r.id) && r.name !== '@everyone'
   );
-  const banner = user.banner ? mediaUrl(user.banner) : null;
+  const sp = serverProfile || {};
+  const avatarUser = {
+    ...user,
+    avatar: sp.avatar || user.avatar,
+    displayName: name,
+  };
+  const banner = sp.banner || user.banner ? mediaUrl(sp.banner || user.banner) : null;
   const accent = user.accentColor || colorFor(user.id);
   const custom = user.customStatus;
+  const bio = sp.bio || user.bio;
+  const act = activityLine(user.activity);
+  const isSelf = userId && myUserId === userId;
 
   return (
-    <div className="profile-popout" ref={ref} style={{ left: pos.left, top: pos.top }} role="dialog" aria-label={`${name} profile`}>
+    <div className="profile-popout" ref={ref} style={{ left: pos.left, top: top }} role="dialog" aria-label={`${name} profile`}>
       <div
         className="profile-banner"
         style={banner ? { backgroundImage: `url(${banner})` } : { background: `linear-gradient(135deg, ${accent}, #5865f2)` }}
       />
       <div className="profile-body">
         <div className="profile-avatar-row">
-          <Avatar user={{ ...user, displayName: name }} size={80} status={member.status || 'offline'} />
+          <Avatar user={avatarUser} size={80} status={member.status || 'offline'} />
         </div>
         <div className="profile-names">
           <div className="profile-display-name">{name}</div>
-          <div className="profile-username">@{user.username}</div>
+          <div className="profile-username">
+            @{user.username}
+            {isFriend ? <span className="profile-friend-tag">Friend</span> : null}
+            {isBlocked ? <span className="profile-blocked-tag">Blocked</span> : null}
+          </div>
         </div>
         {custom && (custom.text || custom.emoji) ? (
           <div className="profile-custom-status">
@@ -64,10 +203,91 @@ export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose
             {custom.text ? <span>{custom.text}</span> : null}
           </div>
         ) : null}
-        {user.bio ? (
+        {act ? (
+          <div className="profile-activity">
+            <span className="profile-activity-dot" />
+            <span className="profile-activity-text">
+              {act.verb} <strong>{act.name}</strong>
+              {act.details ? <span className="profile-activity-detail">{act.details}</span> : null}
+            </span>
+          </div>
+        ) : null}
+        {badges.length ? (
+          <div className="profile-section profile-badges">
+            <div className="profile-section-title">Badges</div>
+            <div className="profile-badge-row">
+              {badges.map((b) => (
+                <span key={b.id} className="profile-badge" title={`${b.name}${b.description ? ` — ${b.description}` : ''}`}>
+                  <span className="profile-badge-icon">{b.icon || '🏅'}</span>
+                  <span className="profile-badge-name">{b.name}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {bio ? (
           <div className="profile-section">
             <div className="profile-section-title">About me</div>
-            <p className="profile-bio">{user.bio}</p>
+            <p className="profile-bio">{bio}</p>
+          </div>
+        ) : null}
+        {connections.length ? (
+          <div className="profile-section">
+            <div className="profile-section-title">Connections</div>
+            <div className="profile-connections">
+              {connections.map((c) => (
+                <a
+                  key={c.id || `${c.type}-${c.name}`}
+                  className="profile-connection"
+                  href={c.url || '#'}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  onClick={(e) => {
+                    if (!c.url) e.preventDefault();
+                  }}
+                >
+                  <span className="profile-connection-type">{CONNECTION_LABELS[c.type] || c.type}</span>
+                  <span className="profile-connection-name">{c.username || c.name || c.url || '—'}</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {!isSelf ? (
+          <div className="profile-section">
+            <div className="profile-section-title">Mutual servers</div>
+            {mutualGuilds === null ? (
+              <div className="profile-meta">Looking up shared servers…</div>
+            ) : mutualGuilds.length ? (
+              <div className="profile-mutual-servers">
+                {mutualGuilds.map((g) => (
+                  <span key={g.id} className="profile-mutual-server" title={g.name}>
+                    <span
+                      className="profile-mutual-icon"
+                      style={g.icon ? undefined : { background: colorFor(g.id) }}
+                    >
+                      {g.icon ? <img src={mediaUrl(g.icon)} alt="" /> : (g.name || '?').slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="profile-mutual-name">{g.name}</span>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="profile-meta">No shared servers.</div>
+            )}
+          </div>
+        ) : null}
+        {!isSelf && mutualGuilds && mutualGuilds.length && friendsInShared.length ? (
+          <div className="profile-section">
+            <div className="profile-section-title">Mutual friends</div>
+            <div className="profile-mutual-friends">
+              {friendsInShared.map((f) => (
+                <span key={f.id || f.user?.id} className="profile-mutual-friend">
+                  <Avatar user={f.user || f} size={20} />
+                  <span>{(f.user || f).displayName || (f.user || f).username}</span>
+                </span>
+              ))}
+            </div>
           </div>
         ) : null}
         <div className="profile-section">
@@ -93,7 +313,7 @@ export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose
           </div>
         ) : null}
         <div className="profile-actions">
-          {onMessage ? (
+          {onMessage && !isSelf ? (
             <button
               className="btn btn-primary btn-small"
               onClick={() => {
@@ -101,6 +321,16 @@ export default function ProfilePopout({ member, guild, x = 200, y = 200, onClose
               }}
             >
               <ReplyIcon size={14} /> Message
+            </button>
+          ) : null}
+          {onCall && !isSelf ? (
+            <button
+              className="btn btn-ghost btn-small"
+              onClick={() => {
+                onCall(user);
+              }}
+            >
+              <PhoneIcon size={14} /> Call
             </button>
           ) : null}
           <button

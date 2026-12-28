@@ -18,6 +18,7 @@ import {
 } from '../icons.jsx';
 import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
+import { ProfilesSection } from './ProfileSettings.jsx';
 import { VoiceDeviceSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
 import {
@@ -82,6 +83,7 @@ function AccountSection({
   const [bio, setBio] = useState(user.bio || '');
   const [statusText, setStatusText] = useState(user.customStatus?.text || '');
   const [statusEmoji, setStatusEmoji] = useState(user.customStatus?.emoji || '');
+  const [statusExpiry, setStatusExpiry] = useState(0);
   const [accent, setAccent] = useState(user.accentColor || '#5865F2');
   const [uploadBusy, setUploadBusy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,6 +96,7 @@ function AccountSection({
     setBio(user.bio || '');
     setStatusText(user.customStatus?.text || '');
     setStatusEmoji(user.customStatus?.emoji || '');
+    setStatusExpiry(0);
     setAccent(user.accentColor || '#5865F2');
   }, [user.id]);
 
@@ -129,7 +132,14 @@ function AccountSection({
     setBusy(true);
     setError('');
     setSaved(false);
-    const custom = statusText.trim() || statusEmoji.trim() ? { text: statusText.trim(), emoji: statusEmoji.trim() || undefined } : null;
+    const custom =
+      statusText.trim() || statusEmoji.trim()
+        ? {
+            text: statusText.trim(),
+            emoji: statusEmoji.trim() || undefined,
+            ...(Number(statusExpiry) > 0 ? { expiresAt: Date.now() + Number(statusExpiry) } : {}),
+          }
+        : null;
     try {
       await onUpdateProfile({
         displayName: displayName.trim(),
@@ -306,6 +316,23 @@ function AccountSection({
           />
         </div>
       </div>
+      <div className="field">
+        <label htmlFor="settings-status-expiry">CLEAR STATUS AFTER</label>
+        <select id="settings-status-expiry" value={statusExpiry} onChange={(e) => setStatusExpiry(Number(e.target.value))}>
+          <option value={0}>Don't clear</option>
+          <option value={1800000}>30 minutes</option>
+          <option value={3600000}>1 hour</option>
+          <option value={14400000}>4 hours</option>
+          <option value={28800000}>8 hours</option>
+          <option value={86400000}>24 hours</option>
+          <option value={604800000}>7 days</option>
+        </select>
+        {user.customStatus && user.customStatus.expiresAt ? (
+          <div className="settings-row-hint">
+            Current status clears {new Date(user.customStatus.expiresAt).toLocaleString()}. Picking a duration starts a new countdown from now.
+          </div>
+        ) : null}
+      </div>
       <div className="settings-save-row">
         <button type="submit" className="btn btn-primary" disabled={busy || !displayName.trim()}>
           {busy ? 'Saving…' : saved ? (
@@ -406,6 +433,7 @@ export default function SettingsModal({
   onBannerRemove,
   onRefreshDms,
   onRefreshUser,
+  guilds,
   onToast,
 }) {
   const onLogoutLegacyToast = onToast;
@@ -509,6 +537,15 @@ export default function SettingsModal({
         </p>
       </div>
     );
+  } else if (section === 'profiles') {
+    content = (
+      <ProfilesSection
+        user={user}
+        guilds={guilds || []}
+        toast={onLogoutLegacyToast}
+        onRefreshUser={onRefreshUser}
+      />
+    );
   } else if (section === 'notifications') {
     content = (
       <div className="settings-section">
@@ -519,7 +556,6 @@ export default function SettingsModal({
     );
   } else {
     const placeholders = {
-      profiles: ['Server Profiles', 'Per-server display names, avatars and bios will show up here.'],
       devices: ['Devices', 'Sessions and devices are listed under Account Security, where you can revoke them.'],
       advanced: ['Advanced', 'Developer tools and diagnostics for this build.'],
     };

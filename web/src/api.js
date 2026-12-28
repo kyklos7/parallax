@@ -446,3 +446,26 @@ export const fetchBookmarks = () => api('/api/users/@me/bookmarks');
 export const bookmarkMessage = (id) => api(`/api/messages/${id}/bookmark`, { method: 'PUT', body: {} });
 export const unbookmarkMessage = (id) => api(`/api/messages/${id}/bookmark`, { method: 'DELETE' });
 export const fetchGuildTheme = (guildId) => api(`/api/guilds/${guildId}/theme`);
+
+// Profiles, badges, highlights, push
+export const fetchUserConnections = (userId) => api(`/api/users/${userId}/connections`);
+export const fetchBadgeCatalog = () => api('/api/badges', { token: '' });
+export const fetchMyBadges = () => api('/api/users/@me/badges');
+export const fetchUserBadges = (userId) => api(`/api/users/${userId}/badges`);
+export const addMyBadge = (badgeId) => api(`/api/users/@me/badges/${encodeURIComponent(badgeId)}`, { method: 'PUT', body: {} });
+export const removeMyBadge = (badgeId) => api(`/api/users/@me/badges/${encodeURIComponent(badgeId)}`, { method: 'DELETE' });
+export const fetchGuildMemberProfile = (guildId, userId) =>
+  api(`/api/guilds/${guildId}/members/${userId}/profile`);
+export const patchGuildMemberProfile = (guildId, userId, payload) =>
+  api(`/api/guilds/${guildId}/members/${userId}/profile`, { method: 'PATCH', body: payload });
+
+export const fetchHighlights = () => api('/api/users/@me/highlights');
+export const saveHighlights = (words) => api('/api/users/@me/highlights', { method: 'PUT', body: { words } });
+
+export const fetchPushConfig = () => api('/api/push/config', { token: '' });
+export const fetchPushSubscriptions = () => api('/api/push/subscriptions');
+export const pushSubscribe = (subscription) =>
+  api('/api/push/subscribe', { method: 'POST', body: { subscription } });
+export const pushUnsubscribe = (endpoint) =>
+  api('/api/push/subscribe', { method: 'DELETE', body: { endpoint } });
+export const pushTest = () => api('/api/push/test', { method: 'POST', body: {} });

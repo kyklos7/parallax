@@ -243,13 +243,13 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 ## K. Non-functional / launch quality
 - [ ] K1 Performance: <100ms message round-trip, virtualized long message lists, avatars lazy-loaded
 - [ ] K2 Security: scrypt passwords, JWT expiry/refresh, rate limits, input validation, XSS-safe markdown, permission checks on every REST/WS action, upload type/size checks
-- [ ] K3 Data integrity: SQLite migrations, backups, foreign keys, message ordering/IDs
+- [x] K3 Data integrity: SQLite migrations, backups, foreign keys, message ordering/IDs
 - [ ] K4 Accessibility audit (axe), keyboard-only navigation, focus management in modals
 - [ ] K5 Cross-browser check (Chromium, Firefox, Safari-ish via WebKit engine), screen sizes 360px→4K
 - [x] K6 E2E regression suite (qa) covering every milestone's golden path
 - [ ] K7 Visual parity QA: side-by-side screenshots vs current Discord at 1440×900 (rail/sidebar/header/message tokens), pixel diffs reviewed
 - [x] K8 Load test: 100 concurrent WS clients, message fan-out, reconnect storm
-- [ ] K9 Docs: README, CONTRACT.md, PROGRESS.md, runbook (restart, backups, teardown)
+- [x] K9 Docs: README, CONTRACT.md, PROGRESS.md, runbook (restart, backups, teardown)
 - [x] K10 Cert check: GitHub Pages cert renewal for parallax.kyklos.dev (bad_authz at M0; verify before 2027-01-07)
 
 ## L. 2025–2026 Discord delta (Scout `research/parallax-discord-2026-delta.md`, 2026-12-28; build the cheap ones first)

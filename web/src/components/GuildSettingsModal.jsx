@@ -411,8 +411,23 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             >
               {banner ? null : <span className="gs-brand-empty">No banner image</span>}
             </div>
-            {banner ? (
-              <div className="gs-icon-actions">
+            <div className="gs-icon-actions">
+              <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
+                {banner ? 'Change Banner' : 'Upload Banner'}
+                <input
+                  type="file"
+                  hidden
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  disabled={!canManage}
+                  aria-label="Upload server banner"
+                  onChange={(e) => {
+                    const f = e.target.files && e.target.files[0];
+                    e.target.value = '';
+                    uploadBrandImage('banner', f);
+                  }}
+                />
+              </label>
+              {banner ? (
                 <button
                   type="button"
                   className="btn btn-ghost btn-small"
@@ -421,8 +436,8 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                 >
                   Remove
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </div>
 
           <div className="gs-profile-section">

@@ -353,7 +353,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       const row = p.page.locator('.channel-row', { hasText: second.name });
       await row.waitFor({ timeout: 15000 });
       await row.click({ button: 'right' });
-      await clickMenu(p.page, /^Pin Channel$/);
+      await clickMenu(p.page, /^(Pin Channel to Top|Unpin Channel from Top)$/);
       // The pinned-channels section was removed on purpose in the Discord-shaped
       // overhaul (non-Discord). Pin Channel remains in the channel menu and still
       // persists the pref; assert the section is gone and the pref is saved.

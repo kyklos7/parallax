@@ -4236,10 +4236,11 @@ function TemplateCodeModal({ onClose, navigate }) {
 }
 
 function CreateServerModal({ onClose, onSubmit, goto }) {
+  const [step, setStep] = useState('choose');
   const [name, setName] = useState('');
   const [iconFile, setIconFile] = useState(null);
   const [iconPreview, setIconPreview] = useState('');
-  const [template, setTemplate] = useState('friends');
+  const [template, setTemplate] = useState(null);
   const [serverFor, setServerFor] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -4283,13 +4284,72 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
     }
   }
 
+  if (step === 'choose') {
+    const cards = STARTER_TEMPLATES.filter((tpl) => ['gaming', 'friends', 'study', 'school'].includes(tpl.id));
+    return (
+      <Modal
+        title="Create Your Server"
+        subtitle="Your server is where you and your friends hang out. Make yours and start talking."
+        onClose={onClose}
+        wide
+      >
+        <div className="create-server-choose" data-testid="create-server-choose">
+          <button
+            type="button"
+            className="server-template-option create-server-own"
+            data-testid="create-server-own"
+            onClick={() => {
+              setTemplate(null);
+              setStep('form');
+            }}
+          >
+            <span className="server-template-emoji" aria-hidden="true">🛠️</span>
+            <span className="server-template-copy">
+              <strong>Create My Own</strong>
+            </span>
+            <span className="create-server-chev" aria-hidden="true">›</span>
+          </button>
+          <div className="create-server-choose-label">Start from a template</div>
+          <div className="server-template-picker create-server-template-list" role="radiogroup" aria-label="Server template">
+            {cards.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                role="radio"
+                aria-checked={template === tpl.id}
+                className={`server-template-option create-server-template-card ${template === tpl.id ? 'active' : ''}`}
+                data-testid={`server-template-${tpl.id}`}
+                onClick={() => {
+                  setTemplate(tpl.id);
+                  setStep('form');
+                }}
+              >
+                <span className="server-template-emoji" aria-hidden="true">{tpl.emoji}</span>
+                <span className="server-template-copy">
+                  <strong>{tpl.name}</strong>
+                </span>
+                <span className="create-server-chev" aria-hidden="true">›</span>
+              </button>
+            ))}
+          </div>
+          <div className="create-server-invite-row">
+            <div className="create-server-invite-title">Have an invite already?</div>
+            <button type="button" className="btn btn-ghost create-server-join" onClick={() => goto('join')}>
+              Join a Server
+            </button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
     <Modal
-      title="Create a server"
+      title="Create Your Server"
       subtitle="Give your new server a name. You can add more channels and invite people after."
       onClose={onClose}
     >
-      <form onSubmit={submit}>
+      <form onSubmit={submit} data-testid="create-server-form">
         <div className="field">
           <label>SERVER ICON (OPTIONAL)</label>
           <div className="create-server-icon-row">
@@ -4408,7 +4468,7 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
         </div>
         {error ? <div className="field-error">{error}</div> : null}
         <div className="modal-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => goto('add')}>
+          <button type="button" className="btn btn-ghost" onClick={() => setStep('choose')}>
             Back
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || name.trim().length < 2}>

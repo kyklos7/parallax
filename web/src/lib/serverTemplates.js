@@ -7,9 +7,21 @@ import { createGuildChannel, fetchGuild } from '../api.js';
  */
 export const STARTER_TEMPLATES = [
   {
+    id: 'gaming',
+    name: 'Gaming',
+    emoji: '🎮',
+    tagline: 'A squad hub with a voice room for game nights',
+    description: 'General chat, gaming voice rooms and a clips channel.',
+    channels: [
+      { name: 'general', type: 0 },
+      { name: 'gaming-voice', type: 2 },
+      { name: 'clips', type: 0 },
+    ],
+  },
+  {
     id: 'friends',
     name: 'Friends',
-    emoji: '🎮',
+    emoji: '💖',
     tagline: 'A cozy hangout for you and your friends',
     description: 'General chat, two voice rooms and a clips channel — ready for game nights.',
     channels: [
@@ -17,6 +29,59 @@ export const STARTER_TEMPLATES = [
       { name: 'voice-lounge', type: 2 },
       { name: 'gaming-voice', type: 2 },
       { name: 'clips', type: 0 },
+    ],
+  },
+  {
+    id: 'club',
+    name: 'Club',
+    emoji: '🎨',
+    tagline: 'For hobby clubs, teams and events',
+    description: 'Announcements, an events channel, a voice room and a stage for talks.',
+    channels: [
+      { name: 'general', type: 0 },
+      { name: 'announcements', type: 5 },
+      { name: 'events', type: 0 },
+      { name: 'club-voice', type: 2 },
+      { name: 'stage', type: 13 },
+    ],
+  },
+  {
+    id: 'study',
+    name: 'Study Group',
+    emoji: '📚',
+    tagline: 'Focused rooms for studying together',
+    description: 'General chat, a study-voice room and a resources channel.',
+    channels: [
+      { name: 'general', type: 0 },
+      { name: 'study-voice', type: 2 },
+      { name: 'resources', type: 0 },
+    ],
+  },
+  {
+    id: 'school',
+    name: 'School Club',
+    emoji: '🏫',
+    tagline: 'A home for a club or student org',
+    description: 'Announcements, general chat and a club voice room.',
+    channels: [
+      { name: 'general', type: 0 },
+      { name: 'announcements', type: 5 },
+      { name: 'club-voice', type: 2 },
+    ],
+  },
+  {
+    id: 'community',
+    name: 'Community',
+    emoji: '🌐',
+    tagline: 'A public hub with rules and support',
+    description: 'Rules, help, announcements, a town square voice room and a community stage.',
+    channels: [
+      { name: 'general', type: 0 },
+      { name: 'announcements', type: 5 },
+      { name: 'rules', type: 0 },
+      { name: 'help', type: 0 },
+      { name: 'town-square', type: 2 },
+      { name: 'community-stage', type: 13 },
     ],
   },
   {

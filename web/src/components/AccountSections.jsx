@@ -768,6 +768,60 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     }
   }
 
+  const [profilePrivacy, setProfilePrivacy] = useState(() => {
+    try {
+      const stored = storageGet('profile_privacy');
+      if (stored) return stored;
+      if (user.profileVisibility === 'friends') return 'friends_only';
+      if (user.profileVisibility === 'small_servers') return 'friends_small';
+      return 'friends_all';
+    } catch {
+      return 'friends_all';
+    }
+  });
+  const [shareProfileUpdates, setShareProfileUpdates] = useState(() => storageGet('share_profile_updates') !== '0');
+  const [activityPrivacy, setActivityPrivacy] = useState(() => {
+    try {
+      return JSON.parse(storageGet('activity_privacy_prefs') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+
+  function saveProfilePrivacy(value) {
+    setProfilePrivacy(value);
+    try {
+      storageSet('profile_privacy', value);
+    } catch {
+      /* ignore */
+    }
+    const visibility = value === 'friends_only' ? 'friends' : value === 'friends_small' ? 'small_servers' : 'everyone';
+    updateProfile({ profileVisibility: visibility }).catch(() => {});
+    toast?.('Profile privacy updated', 'success');
+  }
+
+  function saveShareProfileUpdates(value) {
+    setShareProfileUpdates(value);
+    try {
+      storageSet('share_profile_updates', value ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+    toast?.(value ? 'Profile update sharing on' : 'Profile update sharing off', 'success');
+  }
+
+  function setActivityPref(key, value) {
+    setActivityPrivacy((prev) => {
+      const next = { ...prev, [key]: value };
+      try {
+        storageSet('activity_privacy_prefs', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }
+
   const [dataPrefs, setDataPrefs] = useState(() => {
     try {
       return JSON.parse(storageGet('data_privacy_prefs') || '{}') || {};
@@ -877,6 +931,104 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
         <button type="button" className="btn btn-ghost btn-small" disabled={exportBusy} onClick={requestData}>
           {exportBusy ? 'Preparing…' : 'Request Data'}
         </button>
+      </div>
+
+      <div className="settings-subhead">Profile Privacy</div>
+      <p className="settings-muted">
+        Control who can see your profile info — like your bio and connected accounts.
+      </p>
+      <div className="gs-privacy-radio-group" role="radiogroup" aria-label="Profile Privacy" data-testid="profile-privacy-group">
+        {[
+          ['friends_all', 'Friends & All Servers', 'Your full profile is visible to friends and any server you join.'],
+          ['friends_small', 'Friends & Small Servers Only', 'Your full profile is visible to friends and servers with 200 or fewer members. Everyone else sees a limited version.'],
+          ['friends_only', 'Friends Only', 'Your full profile is visible to friends. Everyone else sees a limited version.'],
+        ].map(([id, label, hint]) => (
+          <label className={`gs-privacy-radio ${profilePrivacy === id ? 'active' : ''}`} key={id}>
+            <input
+              type="radio"
+              name="profile-privacy"
+              data-testid={`profile-privacy-${id}`}
+              checked={profilePrivacy === id}
+              onChange={() => saveProfilePrivacy(id)}
+            />
+            <span>
+              <strong>{label}</strong>
+              <small>{hint}</small>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="gs-toggle-line">
+        <div>
+          <div className="gs-row-title">Share when I update my profile</div>
+          <div className="settings-row-hint">
+            Allow friends to receive a push notification when you update your profile.
+          </div>
+        </div>
+        <label className="gs-toggle">
+          <input
+            type="checkbox"
+            aria-label="Share when I update my profile"
+            data-testid="share-profile-updates"
+            checked={shareProfileUpdates}
+            onChange={(e) => saveShareProfileUpdates(e.target.checked)}
+          />
+          <span className="gs-switch">
+            <span />
+          </span>
+        </label>
+      </div>
+
+      <div className="settings-subhead">Activity Privacy</div>
+      <div className="gs-activity-privacy-card" data-testid="activity-privacy-card">
+        <div className="gs-activity-privacy-head">
+          <strong>Activity Privacy</strong>
+          <span className="settings-row-hint">
+            Control how your game and app activity is shared and who sees it. You&apos;re sharing activity with all
+            your servers.
+          </span>
+        </div>
+        {[
+          ['showActivity', 'Share your activity with others', 'Let friends and server members see the games and apps you are using.'],
+          ['shareCurrentGame', 'Display current activity as a status message', 'Your current game or app appears on your profile and in the member list.'],
+          ['syncSpotify', 'Sync your activity to your profile', 'Show what you are listening to or playing on your profile card.'],
+        ].map(([key, label, hint]) => (
+          <div className="gs-toggle-line" key={key}>
+            <div>
+              <div className="gs-row-title">{label}</div>
+              <div className="settings-row-hint">{hint}</div>
+            </div>
+            <label className="gs-toggle">
+              <input
+                type="checkbox"
+                aria-label={label}
+                data-testid={`activity-privacy-${key}`}
+                checked={activityPrivacy[key] !== false}
+                onChange={(e) => setActivityPref(key, e.target.checked)}
+              />
+              <span className="gs-switch">
+                <span />
+              </span>
+            </label>
+          </div>
+        ))}
+      </div>
+
+      <div className="settings-subhead">Voice End-to-end Encryption</div>
+      <div className="gs-toggle-line gs-e2e-placeholder" data-testid="voice-e2e-placeholder">
+        <div>
+          <div className="gs-row-title">Enable persistent verification codes</div>
+          <div className="settings-row-hint">
+            Gives your current device persistent verification codes. Coming soon — voice calls are encrypted in transit
+            today.
+          </div>
+        </div>
+        <label className="gs-toggle disabled">
+          <input type="checkbox" aria-label="Enable persistent verification codes" disabled checked={false} readOnly />
+          <span className="gs-switch">
+            <span />
+          </span>
+        </label>
       </div>
 
       <div className="settings-subhead">Safe Direct Messaging</div>

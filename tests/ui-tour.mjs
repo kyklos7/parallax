@@ -1065,9 +1065,9 @@ async function main() {
       await page.click('.rail-add', { timeout: 4000 });
       await requireSel(page, '.modal[role="dialog"]', 4000);
       await page.locator('.server-option', { hasText: 'Create a server' }).first().click({ timeout: 4000 });
-      await page.locator('.modal-title', { hasText: 'Create a server' }).first().waitFor({ timeout: 4000 });
+      await page.locator('.modal-title', { hasText: 'Create Your Server' }).first().waitFor({ timeout: 4000 });
       await settle(page, 400);
-      await shot(page, '50-create-server-modal.png', 'Create a Server modal from the server rail + button');
+      await shot(page, '50-create-server-modal.png', 'Create Your Server modal from the server rail + button');
       await page.locator('.modal .modal-close').first().click({ timeout: 4000 }).catch(() => {});
       await closeOverlay(page, []);
       await sleep(200);

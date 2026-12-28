@@ -316,6 +316,13 @@ export default function EmojiPicker({
 
   const searching = !!query.trim();
   const isCategory = typeof tab === 'number';
+  const kindTab = tab === 'stickers' ? 'stickers' : tab === 'gif' ? 'gif' : 'emoji';
+  const focusKindTab = (id) => {
+    setQuery('');
+    setToneOpen(false);
+    if (id === 'emoji') setTab(0);
+    else setTab(id);
+  };
   const reactionResults = reactionMode && searching ? searchEmojis(query, 180) : [];
   const reactionFrequent = recents.length
     ? recents
@@ -337,6 +344,39 @@ export default function EmojiPicker({
       role="dialog"
       aria-label={reactionMode ? 'Reaction picker' : 'Emoji picker'}
     >
+      {!reactionMode ? (
+        <div className="emoji-kind-tabs" role="tablist" aria-label="Picker content">
+          {[
+            ['emoji', 'Emoji'],
+            ['stickers', 'Stickers'],
+            ['gif', 'GIFs'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`emoji-kind-tab-${id}`}
+              aria-selected={kindTab === id}
+              aria-controls="emoji-picker-panel"
+              className={`emoji-kind-tab ${kindTab === id ? 'active' : ''}`}
+              tabIndex={kindTab === id ? 0 : -1}
+              onClick={() => focusKindTab(id)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  const ids = ['emoji', 'stickers', 'gif'];
+                  const idx = ids.indexOf(id);
+                  const nextId = ids[(idx + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length];
+                  focusKindTab(nextId);
+                  requestAnimationFrame(() => document.getElementById(`emoji-kind-tab-${nextId}`)?.focus());
+                }
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="emoji-picker-head">
         <div className="emoji-search">
           <SearchIcon size={16} />
@@ -397,7 +437,12 @@ export default function EmojiPicker({
         </div>
       ) : null}
 
-      <div className="emoji-tabs" role="tablist" style={reactionMode ? { display: 'none' } : undefined}>
+      <div
+        className="emoji-tabs"
+        role="tablist"
+        aria-label="Emoji categories"
+        style={reactionMode || kindTab !== 'emoji' ? { display: 'none' } : undefined}
+      >
         {CATEGORY_ICONS.map((icon, idx) => (
           <button
             key={EMOJI_CATEGORIES[idx]}
@@ -478,7 +523,12 @@ export default function EmojiPicker({
             </button>
           </div>
         ) : null}
-        <div className="emoji-scroll">
+        <div
+          className="emoji-scroll"
+          id="emoji-picker-panel"
+          role={reactionMode ? undefined : 'tabpanel'}
+          aria-labelledby={reactionMode ? undefined : `emoji-kind-tab-${kindTab}`}
+        >
         {reactionMode ? (
           searching ? (
             reactionResults.length || customResults.length ? (

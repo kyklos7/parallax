@@ -309,6 +309,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.goto(`${world.web}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('.no-guild button:has-text("Create a server")', { timeout: 20000 });
       await p.page.click('.no-guild button:has-text("Create a server")');
+      await p.page.click('[data-testid="create-server-own"]');
       await p.page.waitForSelector('#server-name', { timeout: 10000 });
       await p.page.locator('input[aria-label="Upload server icon"]').setInputFiles([
         { name: 'qa-server-icon.png', mimeType: 'image/png', buffer: tinyPng() },

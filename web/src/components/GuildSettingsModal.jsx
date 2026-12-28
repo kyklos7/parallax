@@ -25,6 +25,7 @@ import {
   createGuildInvite,
   createRole,
   createTemplate,
+  deleteGuild,
   deleteGuildEmoji,
   deleteGuildSticker,
   deleteInvite,
@@ -61,6 +62,7 @@ import {
   updateGuildTheme,
 } from '../api.js';
 import RoleIcon, { roleIconKind } from '../RoleIcon.jsx';
+import { storageGet, storageSet } from '../lib/storage.js';
 import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import {
@@ -132,7 +134,7 @@ function Toggle({ checked, onChange, disabled, label }) {
 // Overview
 // ---------------------------------------------------------------------------
 
-function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 'all' }) {
+function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 'all', onOpenSection, onDeleteOrLeave }) {
   const canManage = hasPerm(myPerms, 5);
   const canInsights = hasPerm(myPerms, 19);
   // Discord keeps the Overview to Server Profile fields only; tags, discovery,
@@ -245,6 +247,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   }
 
   const [boostState, reloadBoosts] = useAsync(() => fetchBoosts(guild.id), [guild.id]);
+  const [boostSplashOpen, setBoostSplashOpen] = useState(false);
   const [insightsState, reloadInsights] = useAsync(
     () => (canInsights ? fetchInsights(guild.id) : Promise.resolve(null)),
     [guild.id, canInsights]
@@ -334,6 +337,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const insights = insightsState.data;
 
   return (
+    <>
     <form className="gs-pane" onSubmit={save}>
       {showProfile && mode === 'profile' ? (
         <>
@@ -567,6 +571,66 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                   Remove
                 </button>
               ) : null}
+            </div>
+          </div>
+
+          <div className="gs-profile-section gs-profile-rows" data-testid="gs-profile-extra-rows">
+            <div className="gs-profile-row">
+              <div className="gs-profile-row-copy">
+                <div className="gs-profile-row-title">Enable Community</div>
+                <div className="settings-muted">
+                  Turn this server into a community to unlock onboarding, welcome screens and discovery.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                onClick={() => onOpenSection?.('community')}
+              >
+                Get Started
+              </button>
+            </div>
+            <div className="gs-profile-row">
+              <div className="gs-profile-row-copy">
+                <div className="gs-profile-row-title">Server Template</div>
+                <div className="settings-muted">
+                  Share a template of your server&apos;s channels and roles with others.
+                </div>
+              </div>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => onOpenSection?.('templates')}>
+                Create Template
+              </button>
+            </div>
+            <div className="gs-profile-row gs-profile-row-danger">
+              <div className="gs-profile-row-copy">
+                <div className="gs-profile-row-title">Delete Server</div>
+                <div className="settings-muted">
+                  Permanently delete this server and all of its messages, channels and members.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-danger btn-small"
+                data-testid="gs-delete-server"
+                disabled={!canManage}
+                onClick={() => {
+                  if (onDeleteOrLeave) {
+                    onDeleteOrLeave();
+                    return;
+                  }
+                  if (!window.confirm(`Delete ${guild.name}? This removes the server for everyone and can't be undone.`)) return;
+                  deleteGuild(guild.id)
+                    .then(() => {
+                      toast?.('Server deleted', 'success');
+                      window.location.href = '/friends';
+                    })
+                    .catch((err) => {
+                      toast?.(err.message || 'Could not delete that server');
+                    });
+                }}
+              >
+                Delete Server
+              </button>
             </div>
           </div>
         </div>
@@ -837,80 +901,105 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 
       {showBoosts ? (
         <>
-      <div className="gs-grid-2">
-        <div className="gs-card">
-          <div className="gs-card-head">
-            <GiftIcon size={18} /> Server Boosts
-          </div>
-          {boostState.loading ? (
-            <Spinner size={20} />
-          ) : boost ? (
-            <>
-              <div className="gs-boost-level">
-                Level {boost.level}
-                <span className="gs-boost-count">
-                  {boost.count} boost{boost.count === 1 ? '' : 's'}
-                </span>
+          <div className="gs-boosts-layout">
+            <div className="gs-boosts-main">
+              <h3 className="gs-boosts-heading">Levels</h3>
+              <p className="gs-boosts-sub">Your server will automatically level up once it has enough available Boosts.</p>
+              <div className="gs-boost-levels">
+                {[
+                  {
+                    level: 1,
+                    need: 2,
+                    perks: ['100 Emoji Slots', '24 Soundboard Slots', 'Animated Server Icon', 'Better Audio Quality', '...and more!'],
+                  },
+                  {
+                    level: 2,
+                    need: 7,
+                    perks: ['HD Streaming', '50MB File Uploads', 'Custom Role Icons', 'Server Banner', '...and more!'],
+                  },
+                  {
+                    level: 3,
+                    need: 14,
+                    perks: ['Custom Server Invite Link', '100MB File Uploads', 'Highest Audio Quality', 'Animated Server Banner', '...and more!'],
+                  },
+                ].map((tier) => (
+                  <div className={`gs-boost-tier ${boost && boost.level >= tier.level ? 'unlocked' : ''}`} key={tier.level}>
+                    <div className="gs-boost-tier-head">
+                      <span className="gs-boost-gem" aria-hidden="true">◆</span>
+                      <div className="gs-boost-tier-title">Level {tier.level}</div>
+                    </div>
+                    <ul className="gs-boost-tier-perks">
+                      {tier.perks.map((perk) => (
+                        <li key={perk}>{perk}</li>
+                      ))}
+                    </ul>
+                    <div className="gs-boost-tier-need">
+                      <span className="gs-boost-gem" aria-hidden="true">◆</span> {tier.need} Boosts
+                    </div>
+                  </div>
+                ))}
               </div>
-              {boost.nextLevelAt ? (
-                <div className="settings-row-hint">{Math.max(0, boost.nextLevelAt - boost.count)} more to level up</div>
-              ) : (
-                <div className="settings-row-hint">Max level reached</div>
-              )}
-              {Array.isArray(boost.perks) ? (
-                <ul className="gs-perks">
-                  {boost.perks.map((p, i) => (
-                    <li key={i}>{typeof p === 'string' ? p : p?.label || p?.name || JSON.stringify(p)}</li>
-                  ))}
-                </ul>
-              ) : boost.perks && typeof boost.perks === 'object' ? (
-                <ul className="gs-perks">
-                  {Object.entries(boost.perks).map(([k, v]) => (
-                    <li key={k}>
-                      {k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())}: {String(v)}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              <div className="gs-row-actions">
-                <button type="button" className="btn btn-primary btn-small" onClick={() => addBoost(guild.id).then(reloadBoosts).then(() => toast('Boost added', 'success')).catch((e) => toast(e.message))}>
-                  Boost Server
-                </button>
-                <button type="button" className="btn btn-ghost btn-small" onClick={() => removeBoost(guild.id).then(reloadBoosts).then(() => toast('Boost removed', 'success')).catch((e) => toast(e.message))}>
-                  Remove My Boost
-                </button>
-              </div>
-            </>
-          ) : (
-            <p className="settings-muted">Boost info unavailable.</p>
-          )}
-        </div>
 
-        <div className="gs-card">
-          <div className="gs-card-head">
-            <MembersIcon size={18} /> Server Insights
-          </div>
-          {!canInsights ? (
-            <p className="settings-muted">You need the View Server Insights permission.</p>
-          ) : insightsState.loading ? (
-            <Spinner size={20} />
-          ) : insights ? (
-            <div className="gs-stats">
-              <div><strong>{insights.memberCount ?? '—'}</strong><span>Members</span></div>
-              <div><strong>{insights.onlineCount ?? '—'}</strong><span>Online</span></div>
-              <div><strong>{insights.messagesTotal ?? '—'}</strong><span>Messages</span></div>
-              <div><strong>{insights.messagesLast7Days ?? '—'}</strong><span>Last 7 days</span></div>
-              <div><strong>{insights.joinsLast7Days ?? '—'}</strong><span>New joins</span></div>
-              <div>
-                <strong>{Array.isArray(insights.activeChannels) ? insights.activeChannels.length : insights.activeChannels ?? '—'}</strong>
-                <span>Active channels</span>
+              <h3 className="gs-boosts-heading">Additional Perks</h3>
+              <p className="gs-boosts-sub">Individual perks that can be unlocked using available Boosts. No level required.</p>
+              <div className="gs-boost-extra-grid">
+                {[
+                  { title: 'Server Tag', desc: "Let your members represent your server everywhere on Parallax.", cost: 3, art: 'TAG' },
+                  { title: 'Server Tag Badge Packs', desc: 'Stand out with special themed badge packs for your Server Tag.', cost: 2, art: 'BADGE' },
+                  { title: 'Enhanced Role Styles', desc: 'Make certain roles stand out with animated, vibrant gradients.', cost: 3, art: 'ROLE' },
+                ].map((perk) => (
+                  <div className="gs-boost-extra-card" key={perk.title}>
+                    <div className="gs-boost-extra-art" aria-hidden="true">{perk.art}</div>
+                    <div className="gs-boost-extra-title">{perk.title}</div>
+                    <div className="settings-row-hint">{perk.desc}</div>
+                    <div className="gs-boost-tier-need">
+                      <span className="gs-boost-gem" aria-hidden="true">◆</span> {perk.cost} Boosts
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
-          ) : (
-            <p className="settings-muted">No insights available.</p>
-          )}
-        </div>
-      </div>
+
+            <aside className="gs-boosts-rail">
+              <div className="gs-boosts-rail-head">Server Boosts</div>
+              <div className="gs-boosts-stats">
+                <div><strong>0</strong><span>Available</span></div>
+                <div><strong>{boost ? boost.count : '—'}</strong><span>Spent</span></div>
+                <div><strong>{boost ? boost.count : '—'}</strong><span>Total</span></div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary gs-boost-cta"
+                data-testid="boost-server-button"
+                onClick={() => setBoostSplashOpen(true)}
+              >
+                Boost This Server
+              </button>
+              <div className="gs-boosts-notice">
+                <div className="gs-boosts-notice-art" aria-hidden="true">BOOST</div>
+                <div className="gs-boosts-notice-title">How do Boosts work?</div>
+                <div className="settings-row-hint">
+                  Members of this server can pay to Boost it, and admins can use these Boosts to unlock new features.
+                </div>
+              </div>
+            </aside>
+          </div>
+          {boost && boost.level > 0 ? (
+            <div className="gs-row-actions">
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                onClick={() =>
+                  removeBoost(guild.id)
+                    .then(reloadBoosts)
+                    .then(() => toast('Boost removed', 'success'))
+                    .catch((e) => toast(e.message))
+                }
+              >
+                Remove My Boost
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
 
@@ -922,6 +1011,48 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
       </div>
       ) : null}
     </form>
+    {boostSplashOpen ? (
+      <div className="gs-boost-splash-overlay" onMouseDown={(e) => e.target === e.currentTarget && setBoostSplashOpen(false)}>
+        <div className="gs-boost-splash" role="dialog" aria-modal="true" aria-label="Boost this server and unlock perks" data-testid="boost-splash-modal">
+          <button type="button" className="modal-close" aria-label="Close boost splash" onClick={() => setBoostSplashOpen(false)}>
+            <CloseIcon size={18} />
+          </button>
+          <div className="gs-boost-splash-art" aria-hidden="true">BOOST</div>
+          <h2 className="gs-boost-splash-title">BOOST THIS SERVER &amp; UNLOCK PERKS</h2>
+          <p className="gs-boosts-sub">Boosts help unlock more perks for everyone in this server.</p>
+          <ul className="gs-boost-splash-perks">
+            <li>100 Emoji Slots</li>
+            <li>50MB File Uploads</li>
+            <li>HD Streaming</li>
+            <li>Custom Server Invite Link</li>
+            <li>Animated Server Banner</li>
+          </ul>
+          <div className="gs-boost-splash-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() =>
+                addBoost(guild.id)
+                  .then(reloadBoosts)
+                  .then(() => {
+                    setBoostSplashOpen(false);
+                    toast('Boost added', 'success');
+                  })
+                  .catch((e) => toast(e.message || 'Could not boost this server'))
+              }
+            >
+              Boost
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setBoostSplashOpen(false)}>
+              Maybe Later
+            </button>
+          </div>
+          <p className="settings-row-hint gs-boost-splash-note">Boosts are free in Parallax — one per member, no payment required.</p>
+        </div>
+      </div>
+    ) : null}
+    </>
   );
 }
 
@@ -1107,6 +1238,65 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
   }
 
   if (loading) return <div className="gs-pane"><Spinner /></div>;
+
+  const customRoles = ordered.filter((r) => r.id !== guild.id);
+  if (!customRoles.length && selectedId !== guild.id) {
+    const openEveryone = () => {
+      const everyone = ordered.find((r) => r.id === guild.id);
+      setSelectedId(everyone ? everyone.id : guild.id);
+    };
+    return (
+      <div className="gs-pane gs-roles-empty" data-testid="roles-empty">
+        <div className="gs-roles-empty-art" aria-hidden="true">
+          <div className="gs-roles-card gs-roles-card-a">
+            <span className="gs-roles-card-avatar" />
+            <span>
+              <strong>Member</strong>
+              <small>@member</small>
+            </span>
+          </div>
+          <div className="gs-roles-card gs-roles-card-b">
+            <span className="gs-roles-card-avatar gs-roles-card-avatar-b" />
+            <span>
+              <strong>Mood</strong>
+              <small>@mood</small>
+            </span>
+            <span className="gs-roles-card-chips">
+              <em>L1</em>
+              <em>Moderator</em>
+            </span>
+          </div>
+        </div>
+        <h3 className="gs-roles-empty-title">Organize your members</h3>
+        <p className="gs-roles-empty-sub">Use roles to group your members and assign permissions.</p>
+        <button
+          type="button"
+          className="btn btn-primary gs-roles-empty-cta"
+          disabled={!canManage}
+          onClick={addRole}
+        >
+          Create Role
+        </button>
+        <button
+          type="button"
+          className="gs-default-perms-card"
+          data-testid="default-permissions-card"
+          onClick={openEveryone}
+        >
+          <span className="gs-default-perms-icon" aria-hidden="true">
+            <MembersIcon size={18} />
+          </span>
+          <span className="gs-default-perms-copy">
+            <strong>Default Permissions</strong>
+            <small>@everyone applies to all server members</small>
+          </span>
+          <span className="gs-default-perms-arrow" aria-hidden="true">
+            ›
+          </span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="gs-roles-layout">
@@ -1607,7 +1797,12 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                   </option>
                 ))}
             </select>
-            <button type="button" className="btn btn-ghost btn-small" onClick={() => setPruneOpen((v) => !v)}>
+            <button
+              type="button"
+              className="btn btn-small gs-prune-btn"
+              data-testid="members-prune-button"
+              onClick={() => setPruneOpen((v) => !v)}
+            >
               Prune
             </button>
           </div>
@@ -1679,13 +1874,19 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                         )}
                       </td>
                       <td>
-                        <div className="gs-member-signals">
-                          {m.user.bot ? <span className="gs-role-tag">BOT</span> : null}
-                          {m.timeoutUntil && m.timeoutUntil > Date.now() ? (
-                            <span className="gs-role-tag">timed out</span>
-                          ) : null}
-                          {m.user.id === guild.ownerId ? <span className="gs-role-tag">OWNER</span> : null}
-                        </div>
+                        {m.user.bot || (m.timeoutUntil && m.timeoutUntil > Date.now()) || m.user.id === guild.ownerId ? (
+                          <div className="gs-member-signals">
+                            {m.user.bot ? <span className="gs-role-tag">BOT</span> : null}
+                            {m.timeoutUntil && m.timeoutUntil > Date.now() ? (
+                              <span className="gs-role-tag">timed out</span>
+                            ) : null}
+                            {m.user.id === guild.ownerId ? <span className="gs-role-tag">OWNER</span> : null}
+                          </div>
+                        ) : (
+                          <span className="settings-muted" title="No signals yet">
+                            —
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1922,6 +2123,25 @@ function InvitesTab({ guild, toast }) {
   const [expiry, setExpiry] = useState('0');
   const [temporary, setTemporary] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [paused, setPaused] = useState(() => {
+    try {
+      return storageGet('guild_invites_paused') === String(guild.id);
+    } catch {
+      return false;
+    }
+  });
+
+  function togglePaused() {
+    const next = !paused;
+    setPaused(next);
+    try {
+      if (next) storageSet('guild_invites_paused', String(guild.id));
+      else if (storageGet('guild_invites_paused') === String(guild.id)) storageSet('guild_invites_paused', '');
+    } catch {
+      /* ignore */
+    }
+    toast(next ? 'Invites paused' : 'Invites resumed', 'success');
+  }
 
   async function create() {
     if (busy) return;
@@ -1966,7 +2186,40 @@ function InvitesTab({ guild, toast }) {
 
   const list = Array.isArray(state.data) ? state.data : [];
   return (
-    <div className="gs-pane">
+    <div className="gs-pane gs-invites-pane">
+      <p className="settings-muted gs-invites-sub">
+        Create an invite link anyone can use to join, or invite friends directly.
+      </p>
+      {list.length === 0 && !state.loading ? (
+        <div className="gs-invites-empty-bar">
+          <span className="gs-invites-empty-copy">No active invite links</span>
+          <span className="gs-invites-empty-actions">
+            <button
+              type="button"
+              className={`btn btn-small ${paused ? 'btn-primary' : 'btn-ghost'} gs-invites-pause`}
+              onClick={togglePaused}
+            >
+              {paused ? 'Resume Invites' : 'Pause Invites'}
+            </button>
+            <button type="button" className="btn btn-primary btn-small" onClick={create} disabled={busy}>
+              Create Invite Link
+            </button>
+          </span>
+        </div>
+      ) : (
+        <div className="gs-invites-actions">
+          <button
+            type="button"
+            className={`btn btn-small ${paused ? 'btn-primary' : 'btn-ghost'} gs-invites-pause`}
+            onClick={togglePaused}
+          >
+            {paused ? 'Resume Invites' : 'Pause Invites'}
+          </button>
+          <button type="button" className="btn btn-primary btn-small" onClick={create} disabled={busy}>
+            Create Invite Link
+          </button>
+        </div>
+      )}
       <div className="settings-subhead">Create an invite</div>
       <div className="gs-inline gs-inline-wrap">
         <select aria-label="Invite channel" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
@@ -2005,7 +2258,7 @@ function InvitesTab({ guild, toast }) {
       {state.loading ? (
         <Spinner size={22} />
       ) : list.length === 0 ? (
-        <div className="gs-empty">No active invites.</div>
+        <div className="gs-empty">No active invite links. Create one above to start inviting people.</div>
       ) : (
         <div className="gs-table">
           {list.map((inv) => (
@@ -3109,7 +3362,18 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     if (section === 'overview') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} />;
     } else if (section === 'profile') {
-      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="profile" />;
+      content = (
+        <OverviewTab
+          guild={g}
+          myPerms={myPerms}
+          toast={toast}
+          reloadGuild={reload}
+          onGuildSaved={() => onGuildUpdate?.()}
+          mode="profile"
+          onOpenSection={setSection}
+          onDeleteOrLeave={onLeave}
+        />
+      );
     } else if (section === 'boosts') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="boosts" />;
     } else if (section === 'safety') {

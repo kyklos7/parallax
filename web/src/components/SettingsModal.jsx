@@ -42,25 +42,53 @@ import {
 } from './AccountSections.jsx';
 
 const SECTIONS = [
-  { id: 'account', label: 'My Account', icon: <MembersIcon size={18} /> },
-  { id: 'security', label: 'Account Security', icon: <KeyboardIcon size={18} /> },
-  { id: 'profiles', label: 'Profiles', icon: <EditIcon size={18} /> },
-  { id: 'privacy', label: 'Privacy & Safety', icon: <PinIcon size={18} /> },
-  { id: 'badges', label: 'Badges', icon: <GiftIcon size={18} /> },
-  { id: 'reports', label: 'My Reports', icon: <PinIcon size={18} /> },
-  { id: 'apps', label: 'Authorized Apps', icon: <LinkIcon size={18} /> },
-  { id: 'devices', label: 'Devices', icon: <HeadphonesIcon size={18} /> },
-  { id: 'connections', label: 'Connections', icon: <GiftIcon size={18} /> },
-  { id: 'notifications', label: 'Notifications', icon: <BellIcon size={18} /> },
-  { id: 'appearance', label: 'Appearance', icon: <SmileIcon size={18} /> },
-  { id: 'accessibility', label: 'Accessibility', icon: <SmileIcon size={18} /> },
-  { id: 'voice', label: 'Voice & Video', icon: <MicIcon size={18} /> },
-  { id: 'videobg', label: 'Video Background', icon: <VideoIcon size={18} /> },
-  { id: 'keybinds', label: 'Keybinds', icon: <KeyboardIcon size={18} /> },
-  { id: 'language', label: 'Language', icon: <GearIcon size={18} /> },
-  { id: 'advanced', label: 'Advanced', icon: <GearIcon size={18} /> },
-  { id: 'whatsnew', label: "What's New", icon: <GiftIcon size={18} /> },
+  // My Account
+  { id: 'account', label: 'My Account', group: 'My Account', icon: <MembersIcon size={18} /> },
+  { id: 'profiles', label: 'Profiles', group: 'My Account', icon: <EditIcon size={18} /> },
+  { id: 'privacy', label: 'Privacy & Safety', group: 'My Account', icon: <PinIcon size={18} /> },
+  { id: 'apps', label: 'Authorized Apps', group: 'My Account', icon: <LinkIcon size={18} /> },
+  { id: 'devices', label: 'Devices', group: 'My Account', icon: <HeadphonesIcon size={18} /> },
+  { id: 'connections', label: 'Connections', group: 'My Account', icon: <GiftIcon size={18} /> },
+  { id: 'notifications', label: 'Notifications', group: 'My Account', icon: <BellIcon size={18} /> },
+  // App Settings
+  { id: 'appearance', label: 'Appearance', group: 'App Settings', icon: <SmileIcon size={18} /> },
+  { id: 'accessibility', label: 'Accessibility', group: 'App Settings', icon: <SmileIcon size={18} /> },
+  { id: 'voice', label: 'Voice & Video', group: 'App Settings', icon: <MicIcon size={18} /> },
+  { id: 'keybinds', label: 'Keybinds', group: 'App Settings', icon: <KeyboardIcon size={18} /> },
+  { id: 'language', label: 'Language', group: 'App Settings', icon: <GearIcon size={18} /> },
+  { id: 'advanced', label: 'Advanced', group: 'App Settings', icon: <GearIcon size={18} /> },
+  // Activity Settings
+  { id: 'activity', label: 'Activity Status', group: 'Activity Settings', icon: <SmileIcon size={18} /> },
+  { id: 'streamer', label: 'Streamer Mode', group: 'Activity Settings', icon: <VideoIcon size={18} /> },
+  { id: 'developer', label: 'Developer', group: 'Activity Settings', icon: <GearIcon size={18} /> },
 ];
+const SECTION_GROUPS = ['My Account', 'App Settings', 'Activity Settings'];
+
+function LocalPrefToggle({ storageKey, label, hint, fallback = false }) {
+  const [checked, setChecked] = useState(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      return raw == null ? fallback : raw === '1';
+    } catch {
+      return fallback;
+    }
+  });
+  return (
+    <ToggleRow
+      label={label}
+      hint={hint}
+      checked={checked}
+      onChange={(v) => {
+        setChecked(v);
+        try {
+          localStorage.setItem(storageKey, v ? '1' : '0');
+        } catch {
+          /* ignore */
+        }
+      }}
+    />
+  );
+}
 
 function ToggleRow({ label, hint, checked, onChange, disabled = false }) {
   return (
@@ -176,13 +204,6 @@ function AccountSection({
         <div className="settings-profile-hero-copy">
           <div className="settings-profile-name">{user.displayName || user.username}</div>
           <div className="settings-profile-username">@{user.username}</div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-small settings-copy-id"
-            onClick={() => onCopyId?.(user.id)}
-          >
-            <CopyIcon size={14} /> Copy User ID
-          </button>
         </div>
       </div>
 
@@ -471,27 +492,37 @@ export default function SettingsModal({
   let content;
   if (section === 'account') {
     content = (
-      <AccountSection
-        user={user}
-        onUpdateProfile={onUpdateProfile}
-        onCopyId={onCopyId}
-        onAvatarUpload={onAvatarUpload}
-        onAvatarRemove={onAvatarRemove}
-        onBannerUpload={onBannerUpload}
-        onBannerRemove={onBannerRemove}
-      />
-    );
-  } else if (section === 'security') {
-    content = (
-      <SecuritySection
-        user={user}
-        onLogout={onLogout}
-        onRefreshUser={onRefreshUser}
-        toast={onLogoutLegacyToast}
-      />
+      <>
+        <div className="settings-profile-hero">
+          <Avatar user={user} size={80} status="online" />
+          <div className="settings-profile-hero-copy">
+            <div className="settings-profile-name">{user.displayName || user.username}</div>
+            <div className="settings-profile-username">@{user.username}</div>
+            {user.email ? <div className="settings-profile-username">{user.email}</div> : null}
+          </div>
+        </div>
+        <div className="settings-subhead">Password and Account Security</div>
+        <SecuritySection
+          user={user}
+          onLogout={onLogout}
+          onRefreshUser={onRefreshUser}
+          toast={onLogoutLegacyToast}
+        />
+        <div className="settings-logout-row">
+          <button type="button" className="btn btn-danger settings-logout-btn" onClick={() => onLogout?.()}>
+            Log Out
+          </button>
+        </div>
+      </>
     );
   } else if (section === 'privacy') {
-    content = <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />;
+    content = (
+      <>
+        <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />
+        <div className="settings-subhead">My Reports</div>
+        <ReportsSection />
+      </>
+    );
   } else if (section === 'apps') {
     content = <AppsSection toast={onLogoutLegacyToast} />;
   } else if (section === 'connections') {
@@ -521,27 +552,27 @@ export default function SettingsModal({
     );
   } else if (section === 'voice') {
     content = (
-      <div className="settings-section">
-        {voice ? (
-          <div className="voice-settings-host">
-            <VoiceDeviceSettings client={voice} />
-          </div>
-        ) : (
-          <p className="settings-muted">Voice settings are available when you are signed in.</p>
-        )}
-      </div>
-    );
-  } else if (section === 'videobg') {
-    content = (
-      <div className="settings-section">
-        {voice ? (
-          <div className="voice-settings-host">
-            <VideoBackgroundSettings client={voice} />
-          </div>
-        ) : (
-          <p className="settings-muted">Video background settings are available when you are signed in.</p>
-        )}
-      </div>
+      <>
+        <div className="settings-section">
+          {voice ? (
+            <div className="voice-settings-host">
+              <VoiceDeviceSettings client={voice} />
+            </div>
+          ) : (
+            <p className="settings-muted">Voice settings are available when you are signed in.</p>
+          )}
+        </div>
+        <div className="settings-subhead">Video Background</div>
+        <div className="settings-section">
+          {voice ? (
+            <div className="voice-settings-host">
+              <VideoBackgroundSettings client={voice} />
+            </div>
+          ) : (
+            <p className="settings-muted">Video background settings are available when you are signed in.</p>
+          )}
+        </div>
+      </>
     );
   } else if (section === 'keybinds') {
     content = (
@@ -595,32 +626,103 @@ export default function SettingsModal({
     );
   } else if (section === 'profiles') {
     content = (
-      <ProfilesSection
-        user={user}
-        guilds={guilds || []}
-        toast={onLogoutLegacyToast}
-        onRefreshUser={onRefreshUser}
-      />
+      <>
+        <AccountSection
+          user={user}
+          onUpdateProfile={onUpdateProfile}
+          onCopyId={onCopyId}
+          onAvatarUpload={onAvatarUpload}
+          onAvatarRemove={onAvatarRemove}
+          onBannerUpload={onBannerUpload}
+          onBannerRemove={onBannerRemove}
+        />
+        <ProfilesSection
+          user={user}
+          guilds={guilds || []}
+          toast={onLogoutLegacyToast}
+          onRefreshUser={onRefreshUser}
+        />
+        <div className="settings-subhead">Badges</div>
+        <BadgesSection toast={onLogoutLegacyToast} />
+      </>
     );
-  } else if (section === 'badges') {
-    content = <BadgesSection toast={onLogoutLegacyToast} />;
-  } else if (section === 'reports') {
-    content = <ReportsSection />;
   } else if (section === 'notifications') {
     content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;
-  } else if (section === 'whatsnew') {
-    content = <ChangelogPanel />;
-  } else {
-    const placeholders = {
-      devices: ['Devices', 'Sessions and devices are listed under Account Security, where you can revoke them.'],
-    };
-    const [title, body] = placeholders[section] || ['', ''];
+  } else if (section === 'devices') {
     content = (
       <div className="settings-section">
-        <div className="settings-placeholder">
-          <div className="settings-placeholder-title">{title}</div>
-          <p className="settings-muted">{body}</p>
+        <div className="settings-subhead">Current Device</div>
+        <div className="settings-device-card">
+          <div className="settings-device-name">
+            {/Android|iPhone|iPad/i.test(navigator.userAgent || '')
+              ? 'Mobile Browser'
+              : /Mac/i.test(navigator.userAgent || '')
+                ? 'Desktop — macOS'
+                : /Windows/i.test(navigator.userAgent || '')
+                  ? 'Desktop — Windows'
+                  : 'Desktop — Linux'}
+          </div>
+          <div className="settings-muted settings-device-ua">{navigator.userAgent}</div>
         </div>
+        <p className="settings-muted">
+          Manage active sessions, passkeys and two-factor authentication under My Account.
+        </p>
+        {onLogoutAll ? (
+          <button type="button" className="btn btn-ghost" onClick={() => onLogoutAll?.()}>
+            Log Out All Known Devices
+          </button>
+        ) : null}
+      </div>
+    );
+  } else if (section === 'activity') {
+    content = (
+      <div className="settings-section">
+        <LocalPrefToggle
+          storageKey="parallax_activity_status"
+          label="Display current activity as a status message"
+          hint="Show the game or activity you are playing on your profile."
+          fallback
+        />
+        {user.activity ? (
+          <div className="settings-muted">Current activity: {String(user.activity)}</div>
+        ) : null}
+      </div>
+    );
+  } else if (section === 'streamer') {
+    content = (
+      <div className="settings-section">
+        <LocalPrefToggle
+          storageKey="parallax_streamer_mode"
+          label="Enable Streamer Mode"
+          hint="Hide personal information when you are streaming."
+        />
+        <LocalPrefToggle
+          storageKey="parallax_streamer_auto"
+          label="Automatically enable and disable Streamer Mode"
+          hint="Turn it on when streaming software is detected."
+        />
+        <LocalPrefToggle
+          storageKey="parallax_streamer_notify"
+          label="Disable notifications"
+          hint="Suppress desktop notifications while Streamer Mode is on."
+        />
+      </div>
+    );
+  } else if (section === 'developer') {
+    content = (
+      <div className="settings-section">
+        <LocalPrefToggle
+          storageKey="parallax_developer_mode"
+          label="Developer Mode"
+          hint="Show copy ID actions and developer tooling across the app."
+        />
+        <p className="settings-muted">Parallax web client</p>
+      </div>
+    );
+  } else {
+    content = (
+      <div className="settings-section">
+        <p className="settings-muted">These settings are available when you are signed in.</p>
       </div>
     );
   }
@@ -629,46 +731,29 @@ export default function SettingsModal({
     <div className="settings-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="settings-card" role="dialog" aria-modal="true" aria-label="User settings">
         <nav className="settings-nav" aria-label="Settings sections">
-          <div className="settings-search">
-            <SearchIcon size={15} />
-            <input
-              value={sectionSearch}
-              onChange={(e) => setSectionSearch(e.target.value)}
-              placeholder="Search settings"
-              aria-label="Search settings"
-            />
-            {sectionSearch ? (
-              <button type="button" aria-label="Clear settings search" onClick={() => setSectionSearch('')}>
-                <CloseIcon size={14} />
-              </button>
-            ) : null}
-          </div>
           <div className="settings-nav-scroll">
-            <div className="settings-nav-group">User Settings</div>
-            {visibleSections.map((s) => (
-              <button
-                key={s.id}
-                className={`settings-nav-item ${section === s.id ? 'active' : ''}`}
-                onClick={() => setSection(s.id)}
-              >
-                <span className="settings-nav-icon">{s.icon}</span>
-                <span>{s.label}</span>
-              </button>
-            ))}
+            {SECTION_GROUPS.map((groupName) => {
+              const items = visibleSections.filter((s) => s.group === groupName);
+              if (!items.length) return null;
+              return (
+                <div key={groupName} className="settings-nav-section">
+                  <div className="settings-nav-group">{groupName}</div>
+                  {items.map((s) => (
+                    <button
+                      key={s.id}
+                      className={`settings-nav-item ${section === s.id ? 'active' : ''}`}
+                      onClick={() => setSection(s.id)}
+                    >
+                      <span className="settings-nav-icon">{s.icon}</span>
+                      <span>{s.label}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
             {visibleSections.length === 0 ? (
               <div className="settings-nav-empty">No sections match “{sectionSearch}”.</div>
             ) : null}
-          </div>
-          <div className="settings-nav-foot">
-            <button className="btn btn-primary" onClick={requestClose}>
-              Done
-            </button>
-            <button className="btn btn-ghost" onClick={() => onLogout?.()}>
-              Log Out
-            </button>
-            <button className="btn btn-ghost btn-small settings-logout-all" onClick={() => (onLogoutAll || onLogout)?.()}>
-              Log Out All Devices
-            </button>
           </div>
         </nav>
         <div className="settings-content" tabIndex={0}>

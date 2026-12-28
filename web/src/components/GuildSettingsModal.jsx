@@ -136,7 +136,9 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const showProfile = mode === 'all' || mode === 'profile';
   const showDiscovery = mode === 'all' || mode === 'discovery';
   const showBoosts = mode === 'all' || mode === 'boosts';
-  const showSafety = mode === 'all';
+  const showTags = mode === 'all' || mode === 'tags';
+  const showVanity = mode === 'all' || mode === 'vanity';
+  const showSafety = mode === 'all' || mode === 'safety';
   const [name, setName] = useState(guild.name || '');
   const [description, setDescription] = useState(guild.description || '');
   const [tags, setTags] = useState((guild.tags || []).join(', '));
@@ -271,7 +273,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 
   return (
     <form className="gs-pane" onSubmit={save}>
-      {showProfile ? (
+      {showProfile && mode === 'profile' ? (
         <>
       <div className="gs-profile-preview" data-testid="server-profile-preview">
         <div
@@ -404,9 +406,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
       </div>
         </>
       ) : null}
-      {showDiscovery ? (
-        <>
-      <div className="gs-grid-2">
+      {showTags ? (
         <div className="field">
           <label htmlFor="gs-tags">SERVER TAGS</label>
           <input
@@ -417,18 +417,31 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             onChange={(e) => setTags(e.target.value)}
           />
         </div>
-        <div className="field">
-          <label htmlFor="gs-category">DISCOVERY CATEGORY</label>
-          <input
-            id="gs-category"
-            value={category}
-            disabled={!canManage}
-            placeholder="Community"
-            onChange={(e) => setCategory(e.target.value)}
-          />
-        </div>
-      </div>
-      <div className="gs-grid-2">
+      ) : null}
+      {showDiscovery ? (
+        <>
+          <div className="gs-grid-2">
+            <div className="field">
+              <label htmlFor="gs-category">DISCOVERY CATEGORY</label>
+              <input
+                id="gs-category"
+                value={category}
+                disabled={!canManage}
+                placeholder="Community"
+                onChange={(e) => setCategory(e.target.value)}
+              />
+            </div>
+            <div className="gs-toggle-line">
+              <div>
+                <div className="gs-row-title">Server Discovery</div>
+                <div className="settings-row-hint">List this server publicly so anyone can find and join it.</div>
+              </div>
+              <Toggle label="Server discovery" checked={discoverable} disabled={!canManage} onChange={setDiscoverable} />
+            </div>
+          </div>
+        </>
+      ) : null}
+      {showVanity ? (
         <div className="field">
           <label htmlFor="gs-vanity">VANITY URL</label>
           <div className="gs-prefix-input">
@@ -443,15 +456,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             />
           </div>
         </div>
-        <div className="gs-toggle-line">
-          <div>
-            <div className="gs-row-title">Server Discovery</div>
-            <div className="settings-row-hint">List this server publicly so anyone can find and join it.</div>
-          </div>
-          <Toggle label="Server discovery" checked={discoverable} disabled={!canManage} onChange={setDiscoverable} />
-        </div>
-      </div>
-        </>
       ) : null}
 
       {showProfile ? (
@@ -1653,9 +1657,9 @@ function AuditTab({ guild, toast }) {
 // Expressions: emojis / stickers / soundboard
 // ---------------------------------------------------------------------------
 
-function ExpressionsTab({ guild, myPerms, toast }) {
+function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
   const canManage = hasPerm(myPerms, 30);
-  const [kind, setKind] = useState('emojis');
+  const [kind, setKind] = useState(initialKind);
   const [emojis, setEmojis] = useState([]);
   const [stickers, setStickers] = useState([]);
   const [sounds, setSounds] = useState([]);
@@ -2127,19 +2131,24 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: <GearIcon size={18} />, show: canManage },
-    { id: 'profile', label: 'Server Profile', icon: <EditIcon size={18} />, show: canManage },
-    { id: 'boosts', label: 'Boosts', icon: <GiftIcon size={18} />, show: true },
-    { id: 'discovery', label: 'Discovery', icon: <SearchIcon size={18} />, show: canManage },
     { id: 'roles', label: 'Roles', icon: <MembersIcon size={18} />, show: hasPerm(myPerms, 28) },
+    { id: 'emoji', label: 'Emoji', icon: <SmileIcon size={18} />, show: hasPerm(myPerms, 30) },
+    { id: 'stickers', label: 'Stickers', icon: <StickerIcon size={18} />, show: hasPerm(myPerms, 30) },
+    { id: 'soundboard', label: 'Soundboard', icon: <VolumeIcon size={18} />, show: hasPerm(myPerms, 30) },
     { id: 'members', label: 'Members', icon: <MembersIcon size={18} />, show: true },
-    { id: 'bans', label: 'Bans', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
     { id: 'invites', label: 'Invites', icon: <LinkIcon size={18} />, show: hasPerm(myPerms, 0) || hasPerm(myPerms, 5) },
-    { id: 'audit', label: 'Audit Log', icon: <EditIcon size={18} />, show: hasPerm(myPerms, 7) },
-    { id: 'automod', label: 'AutoMod', icon: <CheckIcon size={18} />, show: canManage },
     { id: 'integrations', label: 'Integrations', icon: <LinkIcon size={18} />, show: true },
-    { id: 'expressions', label: 'Expressions', icon: <SmileIcon size={18} />, show: true },
+    { id: 'appdirectory', label: 'App Directory', icon: <SearchIcon size={18} />, show: true },
+    { id: 'discovery', label: 'Discovery', icon: <SearchIcon size={18} />, show: canManage },
+    { id: 'tags', label: 'Server Tags', icon: <EditIcon size={18} />, show: canManage },
+    { id: 'profile', label: 'Server Profile', icon: <EditIcon size={18} />, show: canManage },
     { id: 'onboarding', label: 'Onboarding', icon: <CheckIcon size={18} />, show: canManage },
+    { id: 'automod', label: 'AutoMod', icon: <CheckIcon size={18} />, show: canManage },
+    { id: 'audit', label: 'Audit Log', icon: <EditIcon size={18} />, show: hasPerm(myPerms, 7) },
+    { id: 'bans', label: 'Bans', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
+    { id: 'vanity', label: 'Vanity URL', icon: <LinkIcon size={18} />, show: canManage },
     { id: 'templates', label: 'Templates', icon: <CopyIcon size={18} />, show: canManage },
+    { id: 'boosts', label: 'Boosts', icon: <GiftIcon size={18} />, show: true },
   ].filter((t) => t.show);
 
   useEffect(() => {
@@ -2173,8 +2182,22 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
       content = <AutoModTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'integrations') {
       content = <IntegrationsTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
-    } else if (section === 'expressions') {
-      content = <ExpressionsTab guild={g} myPerms={myPerms} toast={toast} />;
+    } else if (section === 'expressions' || section === 'emoji') {
+      content = <ExpressionsTab guild={g} myPerms={myPerms} toast={toast} initialKind="emojis" />;
+    } else if (section === 'stickers') {
+      content = <ExpressionsTab guild={g} myPerms={myPerms} toast={toast} initialKind="stickers" />;
+    } else if (section === 'soundboard') {
+      content = <ExpressionsTab guild={g} myPerms={myPerms} toast={toast} initialKind="soundboard" />;
+    } else if (section === 'tags') {
+      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="tags" />;
+    } else if (section === 'vanity') {
+      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="vanity" />;
+    } else if (section === 'appdirectory') {
+      content = (
+        <div className="gs-pane">
+          <p className="settings-muted">No apps are available in the directory yet.</p>
+        </div>
+      );
     } else if (section === 'onboarding') {
       content = <OnboardingTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'templates') {
@@ -2187,7 +2210,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
       <div className="settings-card gs-card" role="dialog" aria-modal="true" aria-label="Server settings">
         <nav className="settings-nav" aria-label="Server settings sections">
           <div className="settings-nav-scroll">
-            <div className="settings-nav-group">{g.name} — Server Settings</div>
             {tabs.map((t) => (
               <button
                 key={t.id}
@@ -2208,7 +2230,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
                 Leave Server
               </button>
             ) : null}
-            {isOwner ? <span className="settings-muted gs-owner-note">You own this server</span> : null}
           </div>
         </nav>
         <div className="settings-content" tabIndex={0}>

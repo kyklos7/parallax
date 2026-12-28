@@ -360,33 +360,9 @@ export default function EmojiPicker({
             setTab('custom');
           }}
         >
-          <span aria-hidden="true">✦</span>
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'stickers'}
-          className={`emoji-tab ${tab === 'stickers' ? 'active' : ''}`}
-          title="Stickers"
-          aria-label="Stickers"
-          onClick={() => {
-            setQuery('');
-            setTab('stickers');
-          }}
-        >
-          <StickerIcon size={18} />
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'gif'}
-          className={`emoji-tab ${tab === 'gif' ? 'active' : ''}`}
-          title="GIFs"
-          aria-label="GIFs"
-          onClick={() => {
-            setQuery('');
-            setTab('gif');
-          }}
-        >
-          <GIFIcon size={18} />
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" fill="currentColor" />
+          </svg>
         </button>
       </div>
 
@@ -572,9 +548,7 @@ export default function EmojiPicker({
           >
             Powered by KLIPY
           </a>
-        ) : (
-          <span className="emoji-picker-hint">Type :name: in chat for quick emoji</span>
-        )}
+        ) : null}
       </div>
     </div>
   );

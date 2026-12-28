@@ -292,7 +292,7 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
           <ParallaxMark size={42} />
           <span className="auth-brand-name">Parallax</span>
         </div>
-        <div className="auth-card">
+        <div className={`auth-card ${isLogin ? '' : 'auth-card-single'}`}>
           <div className="auth-main">
             {notice ? <div className="auth-notice">{notice}</div> : null}
             <InvitePeek code={inviteCode} />
@@ -473,8 +473,9 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
               </p>
             </form>
           </div>
+          {isLogin ? (
           <aside className="auth-side">
-            {isLogin ? (
+            {(
               <>
                 <div className={`qr-box qr-state-${qrState}`}>
                   {qrImage && qrState !== 'expired' && qrState !== 'denied' && qrState !== 'unavailable' ? (
@@ -520,32 +521,9 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
                   <span>{passkeyBusy ? 'Waiting for your passkey…' : 'Sign in with a Passkey'}</span>
                 </button>
               </>
-            ) : (
-              <>
-                <ParallaxMark size={64} />
-                <div className="auth-side-title">Welcome to Parallax</div>
-                <p className="auth-side-sub">A fast, free place to talk, hang out, and share your screen with your people.</p>
-                <ul className="auth-side-list">
-                  <li>Servers, channels &amp; DMs</li>
-                  <li>Realtime chat with reactions</li>
-                  <li>Voice, video &amp; screen share</li>
-                  <li>All features free — no paywall</li>
-                </ul>
-              </>
             )}
           </aside>
-        </div>
-        <p className="auth-tagline">Different angles. Same room.</p>
-        <div className="auth-legal">
-          <span>Need help?</span>
-          <i>·</i>
-          <a href="#" onClick={(e) => e.preventDefault()}>
-            Terms
-          </a>
-          <i>·</i>
-          <a href="#" onClick={(e) => e.preventDefault()}>
-            Privacy
-          </a>
+          ) : null}
         </div>
       </div>
     </div>

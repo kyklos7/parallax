@@ -184,6 +184,16 @@ export const deleteMyBanner = () => api('/api/users/@me/banner', { method: 'DELE
 export const patchGuild = (guildId, payload) =>
   api(`/api/guilds/${guildId}`, { method: 'PATCH', body: payload });
 export const deleteGuild = (guildId) => api(`/api/guilds/${guildId}`, { method: 'DELETE' });
+// Leave uses a dedicated route when the server offers one; older servers only
+// let the owner remove the guild, so fall back to that.
+export const leaveGuild = async (guildId, userId) => {
+  try {
+    return await api(`/api/guilds/${guildId}/leave`, { method: 'DELETE' });
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    return api(`/api/guilds/${guildId}/members/${userId}`, { method: 'DELETE' });
+  }
+};
 export const updateGuildTheme = (guildId, payload) =>
   api(`/api/guilds/${guildId}/theme`, { method: 'PATCH', body: payload });
 

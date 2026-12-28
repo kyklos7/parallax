@@ -5951,3 +5951,158 @@ a:hover {
   border-radius: 4px;
   padding: 6px 8px;
 }
+
+/* server rail folders + unread badges ---------------------------------- */
+
+.rail-guild,
+.rail-folder,
+.rail-folder-tile {
+  position: relative;
+}
+
+.rail-pill.unread {
+  height: 8px;
+}
+
+.rail-mention {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--lowest);
+  pointer-events: none;
+}
+
+.rail-unread-dot {
+  position: absolute;
+  right: 9px;
+  bottom: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  box-shadow: 0 0 0 2px var(--lowest);
+  pointer-events: none;
+}
+
+.rail-folder {
+  width: 48px;
+  min-height: 48px;
+  padding: 4px 3px 2px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.rail-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 19px);
+  gap: 2px;
+  justify-content: center;
+}
+
+.rail-mini-guild {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  font-size: 8px;
+  letter-spacing: 0;
+  overflow: hidden;
+}
+
+.rail-mini-guild img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rail-folder-toggle {
+  max-width: 42px;
+  padding: 0;
+  font-size: 9px;
+  line-height: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rail-folder-toggle:hover {
+  color: var(--text-normal);
+}
+
+.rail-folder-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 16px;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.rail-folder-tile:hover {
+  border-radius: 12px;
+}
+
+.rail-folder-tile-count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--lowest);
+  color: var(--text-normal);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.rail-guild.drop-before::before,
+.rail-guild.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-strong);
+}
+
+.rail-guild.drop-before::before {
+  top: -6px;
+}
+
+.rail-guild.drop-after::after {
+  bottom: -6px;
+}
+
+.rail-guild.drop-into,
+.rail-folder.drop-into,
+.rail-folder-tile.drop-into {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 1px;
+}
+
+.rail-drop-end {
+  border-radius: 16px;
+  transition: background-color 0.12s ease;
+}
+
+.rail-drop-end.is-over {
+  background: rgba(88, 101, 242, 0.25);
+}

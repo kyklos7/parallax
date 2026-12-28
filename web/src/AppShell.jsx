@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Avatar, { colorFor, textColorFor } from './Avatar.jsx';
 import {
   BellIcon,
+  CheckIcon,
   ChevronIcon,
   ClipIcon,
   CloseIcon,
@@ -70,12 +71,24 @@ import PollModal from './components/PollModal.jsx';
 import PollCard from './components/PollCard.jsx';
 import SoundboardModal from './components/SoundboardModal.jsx';
 import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
+import ServerRail from './components/ServerRail.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import { uploadFileWithProgress } from './lib/upload.js';
+import {
+  flatGuildOrder,
+  folderOfGuild,
+  loadRailPrefs,
+  normalizeRailPrefs,
+  railPrefsFromServer,
+  removeFromFolder,
+  createFolder,
+  saveRailPrefs,
+} from './lib/rail.js';
 import {
   API_BASE,
   ackChannel,
   addReaction,
+  addBoost,
   addGroupDmMember,
   blockUser,
   createChannel,
@@ -83,6 +96,7 @@ import {
   createGroupDm,
   createGuild,
   createGuildChannel,
+  deleteGuild,
   createInvite,
   createPoll,
   createThread,
@@ -104,6 +118,7 @@ import {
   fetchReadStates,
   getToken,
   joinInvite,
+  leaveGuild,
   mediaUrl,
   patchMember,
   pinMessage,
@@ -228,68 +243,6 @@ function Toggle({ checked, onChange, label }) {
 // ---------------------------------------------------------------------------
 // server rail
 // ---------------------------------------------------------------------------
-
-function RailGuildButton({ guild, active, onSelect, onGuildContextMenu }) {
-  const lp = useLongPress(
-    ({ clientX, clientY }) =>
-      onGuildContextMenu &&
-      onGuildContextMenu(guild, {
-        clientX,
-        clientY,
-        preventDefault() {},
-        stopPropagation() {},
-      }),
-    () => onSelect(guild.id)
-  );
-  return (
-    <div className="rail-item">
-      <span className={`rail-pill ${active ? 'active' : ''}`} />
-      <button
-        className={`rail-guild ${active ? 'active' : ''}`}
-        style={
-          guild.icon
-            ? undefined
-            : { background: colorFor(guild.id), color: textColorFor(colorFor(guild.id)) }
-        }
-        title={guild.name}
-        aria-label={guild.name}
-        onContextMenu={(e) => onGuildContextMenu && onGuildContextMenu(guild, e)}
-        {...lp}
-      >
-        {guild.icon ? <img src={guild.icon} alt="" /> : (guild.name || '?').slice(0, 2).toUpperCase()}
-      </button>
-    </div>
-  );
-}
-
-function ServerRail({ guilds, activeGuildId, onSelect, onAdd, onGuildContextMenu }) {
-  return (
-    <nav className="server-rail" aria-label="Servers">
-      <button
-        className={`rail-home ${activeGuildId ? '' : 'active'}`}
-        aria-label="Direct Messages"
-        onClick={() => onSelect(null)}
-      >
-        <ParallaxMark size={28} mono />
-      </button>
-      <div className="rail-divider" />
-      {guilds.map((g) => (
-        <RailGuildButton
-          key={g.id}
-          guild={g}
-          active={g.id === activeGuildId}
-          onSelect={onSelect}
-          onGuildContextMenu={onGuildContextMenu}
-        />
-      ))}
-      <div className="rail-item">
-        <button className="rail-add" aria-label="Add a server" title="Add a server" onClick={onAdd}>
-          <PlusIcon size={24} />
-        </button>
-      </div>
-    </nav>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // channel sidebar
@@ -2472,6 +2425,7 @@ function UserModal({ user, onClose, onLogout }) {
 
 export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUnauthorized, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
   const [guilds, setGuilds] = useState([]);
+  const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -2540,6 +2494,49 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   guildDetailRef.current = guildDetail;
   guildRef.current = guildId;
   channelRef.current = conversationId;
+
+  const railPrefsRef = useRef(railPrefs);
+  railPrefsRef.current = railPrefs;
+  const railSyncTimer = useRef(null);
+  const pendingServerRail = useRef(null);
+
+  const applyRailPrefs = useCallback((next) => {
+    const norm = normalizeRailPrefs(next, guildsRef.current || []);
+    railPrefsRef.current = norm;
+    setRailPrefs(norm);
+    saveRailPrefs(norm);
+    clearTimeout(railSyncTimer.current);
+    railSyncTimer.current = setTimeout(() => {
+      updateProfile({ guildFolders: norm.folders, guildOrder: flatGuildOrder(norm) }).catch(() => {});
+    }, 700);
+  }, []);
+
+  const applyServerRail = useCallback((folders, order) => {
+    if (!guildsRef.current || !guildsRef.current.length) {
+      pendingServerRail.current = { folders, order };
+      return;
+    }
+    const norm = normalizeRailPrefs(railPrefsFromServer(folders, order), guildsRef.current);
+    railPrefsRef.current = norm;
+    setRailPrefs(norm);
+    saveRailPrefs(norm);
+  }, []);
+
+  // Reconcile stored rail layout with the guild list (join/leave/new guild).
+  useEffect(() => {
+    const pendingRail = pendingServerRail.current;
+    if (pendingRail) {
+      pendingServerRail.current = null;
+      applyServerRail(pendingRail.folders, pendingRail.order);
+      return;
+    }
+    const norm = normalizeRailPrefs(railPrefsRef.current, guilds);
+    if (JSON.stringify(norm) !== JSON.stringify(railPrefsRef.current)) {
+      railPrefsRef.current = norm;
+      setRailPrefs(norm);
+      saveRailPrefs(norm);
+    }
+  }, [guilds, applyServerRail]);
 
   const voice = useMemo(
     () =>
@@ -2933,6 +2930,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         if (Array.isArray(data?.dms)) {
           setDms(data.dms);
           setDmsLoaded(true);
+        }
+        if (
+          (Array.isArray(data?.guildFolders) && data.guildFolders.length) ||
+          (Array.isArray(data?.guildOrder) && data.guildOrder.length)
+        ) {
+          applyServerRail(data.guildFolders || [], data.guildOrder || []);
         }
         const ids = new Set(data?.onlineUserIds || []);
         setGuildDetail((prev) =>
@@ -3568,6 +3571,48 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           label: 'Notification Settings',
           icon: <BellIcon size={16} />,
           onClick: () => setNotifModal({ scope: 'guild', target: g }),
+        },
+        {
+          label: 'Create Channel',
+          icon: <HashIcon size={16} />,
+          onClick: () => {
+            if (g.id !== guildId) selectGuild(g.id);
+            setChannelType(0);
+            setChannelParent(null);
+            setModal('channel');
+          },
+        },
+        {
+          label: 'Boost Server',
+          icon: <GiftIcon size={16} />,
+          onClick: () => boostGuild(g),
+        },
+        {
+          label: 'Mark as Read',
+          icon: <CheckIcon size={16} />,
+          onClick: () => markGuildRead(g),
+        },
+        ...(folderOfGuild(railPrefsRef.current, g.id)
+          ? [
+              {
+                label: 'Remove from Folder',
+                icon: <CloseIcon size={16} />,
+                onClick: () => applyRailPrefs(removeFromFolder(railPrefsRef.current, g.id)),
+              },
+            ]
+          : [
+              {
+                label: 'New Folder with Server',
+                icon: <PlusIcon size={16} />,
+                onClick: () => createFolderWithGuild(g),
+              },
+            ]),
+        { divider: true },
+        {
+          label: g.ownerId === user.id ? 'Delete Server' : 'Leave Server',
+          icon: <DoorIcon size={16} />,
+          danger: true,
+          onClick: () => leaveGuildFlow(g),
         },
       ],
     });
@@ -4237,6 +4282,92 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setMobileTab(tab);
   }
 
+  const guildBadges = useMemo(() => {
+    const out = {};
+    for (const g of guilds) {
+      let unread = 0;
+      let mentions = 0;
+      for (const c of g.channels || []) {
+        if (c.type !== 0 && c.type !== 5) continue;
+        const local = (unreadLocal && unreadLocal[c.id]) || 0;
+        if (local > 0) unread += local;
+        const rs = readStates[c.id];
+        if (rs && rs.mentionCount) mentions += rs.mentionCount;
+      }
+      out[g.id] = { unread, mentions };
+    }
+    return out;
+  }, [guilds, readStates, unreadLocal]);
+
+  async function markGuildRead(g) {
+    const chans = (g.channels || []).filter((c) => c.type === 0 || c.type === 5);
+    await Promise.all(
+      chans.map((c) =>
+        ackChannel(c.id).catch(() => {})
+      )
+    );
+    setUnreadLocal((prev) => {
+      const next = { ...prev };
+      chans.forEach((c) => delete next[c.id]);
+      return next;
+    });
+    setReadStates((prev) => {
+      const next = { ...prev };
+      chans.forEach((c) => {
+        if (next[c.id]) next[c.id] = { ...next[c.id], mentionCount: 0 };
+      });
+      return next;
+    });
+    showToast(`Marked ${g.name} as read`, 'success');
+  }
+
+  async function boostGuild(g) {
+    try {
+      await addBoost(g.id);
+      showToast(`Boosted ${g.name} — thanks!`, 'success');
+    } catch (err) {
+      showToast(err.status === 409 ? "You've already boosted that server." : err.message || 'Could not boost that server');
+    }
+  }
+
+  async function leaveGuildFlow(g) {
+    const isOwner = g.ownerId === user.id;
+    if (isOwner) {
+      if (
+        !window.confirm(
+          `Delete ${g.name}? This removes the server for everyone and can't be undone.`
+        )
+      )
+        return;
+      try {
+        await deleteGuild(g.id);
+      } catch (err) {
+        showToast(err.message || 'Could not delete that server');
+        return;
+      }
+      showToast(`Deleted ${g.name}`, 'success');
+    } else {
+      if (!window.confirm(`Leave ${g.name}? You'll need an invite to join again.`)) return;
+      try {
+        await leaveGuild(g.id, user.id);
+      } catch (err) {
+        showToast(err.message || 'Could not leave that server');
+        return;
+      }
+      showToast(`Left ${g.name}`, 'success');
+    }
+    const nextGuilds = guildsRef.current.filter((x) => x.id !== g.id);
+    setGuilds(nextGuilds);
+    applyRailPrefs({ ...railPrefsRef.current, order: railPrefsRef.current.order.filter((t) => t !== g.id) });
+    if (guildId === g.id) navigate('/friends');
+  }
+
+  function createFolderWithGuild(g) {
+    const name = window.prompt('Folder name', `${g.name} folder`);
+    if (name === null) return;
+    applyRailPrefs(createFolder(railPrefsRef.current, { name: (name || 'Folder').trim().slice(0, 40) || 'Folder', guildIds: [g.id] }));
+  }
+
   const showFriends = view === 'friends';
   const showDmSidebar = showFriends || !!dmId;
   const dmOther = activeDm ? dmOthers(activeDm, user)[0] : null;
@@ -4359,6 +4490,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onSelect={selectGuild}
               onAdd={() => setModal('add')}
               onGuildContextMenu={openGuildContextMenu}
+              unreadByGuild={guildBadges}
+              prefs={railPrefs}
+              onChangePrefs={applyRailPrefs}
+              user={user}
             />
             {showDmSidebar ? (
               <DmSidebar

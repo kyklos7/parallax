@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { db, getChannelRow, getGuildRow, getUserRow, isMember, writeAudit } from '../db.js';
+import { db, getChannelRow, getGuildRow, getMessageRow, getUserRow, isMember, writeAudit } from '../db.js';
 import { authRequired, hashPassword, verifyToken } from '../auth.js';
 import { enforceRateLimit } from '../ratelimit.js';
 import { cleanText, httpError, snowflake } from '../util.js';
@@ -385,7 +385,7 @@ router.post('/api/interactions/:id/:token/callback', (req, res) => {
   assertInteractionCaller(req, row);
   const result = respondInteraction(row, req.body || {});
   if (result.messageRow && result.channel) {
-    broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
+    broadcastMessageEvent(result.channel, result.eventType || 'MESSAGE_CREATE', result.messageRow);
   }
   res.json({ interaction: interactionPublic(result.interaction), message: result.messageRow ? messagePublic(result.messageRow, null) : null });
 });
@@ -397,6 +397,59 @@ router.post('/api/interactions/:id/:token/followup', (req, res) => {
   const result = followupInteraction(row, req.body || {});
   broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
   res.status(201).json({ interaction: interactionPublic(result.interaction), messageId: result.messageRow.id });
+});
+
+// ---------------------------------------------------------------------------
+// Component interactions (MESSAGE_COMPONENT)
+// ---------------------------------------------------------------------------
+
+router.post('/api/interactions/components', authRequired, (req, res) => {
+  if (enforceRateLimit(req, res, 'interaction', 60, 60000)) return;
+  if (req.bot) throw httpError(403, 'Bots cannot invoke interactions');
+  const body = req.body || {};
+  const appId = String(body.applicationId || '');
+  const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(appId);
+  if (!bot) throw httpError(404, 'Unknown Application');
+  const customId = String(body.customId || '');
+  if (!customId || customId.length > 100) throw httpError(400, 'customId is required (max 100 chars)');
+  let guildId = body.guildId ? String(body.guildId) : null;
+  const channelId = body.channelId ? String(body.channelId) : null;
+  const messageId = body.messageId ? String(body.messageId) : null;
+  if (channelId) {
+    const ch = getChannelRow(channelId);
+    if (!ch) throw httpError(404, 'Unknown Channel');
+    if (!guildId && ch.guild_id) guildId = ch.guild_id;
+    if (guildId && ch.guild_id && ch.guild_id !== guildId) throw httpError(400, 'Channel is not in this guild');
+    requireChannelAccess(channelId, req.user.id);
+  }
+  if (guildId) {
+    if (!isMember(guildId, req.user.id)) throw httpError(403, 'Missing Access');
+    const installed = db
+      .prepare('SELECT 1 AS ok FROM guild_app_installations WHERE guild_id = ? AND application_id = ?')
+      .get(guildId, bot.id);
+    if (!installed) throw httpError(403, 'Application is not installed in this guild');
+  }
+  if (messageId) {
+    const msg = getMessageRow(messageId);
+    if (!msg) throw httpError(404, 'Unknown Message');
+    if (channelId && msg.channel_id !== channelId) throw httpError(400, 'Message is not in this channel');
+  }
+  const values = Array.isArray(body.values) ? body.values.map((v) => String(v).slice(0, 100)).slice(0, 25) : [];
+  const componentType = Number.isInteger(Number(body.componentType)) ? Number(body.componentType) : 2;
+  const dataPayload = { custom_id: customId, component_type: componentType, values, message_id: messageId };
+  const id = snowflake();
+  const token = `ix_${crypto.randomBytes(24).toString('hex')}`;
+  const now = Date.now();
+  db.prepare(
+    `INSERT INTO command_interactions (id, application_id, command_id, command_name, guild_id, channel_id, user_id, token, data, status, created_at, interaction_type)
+     VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, 'PENDING', ?, 3)`
+  ).run(id, bot.id, guildId, channelId, req.user.id, token, JSON.stringify(dataPayload), now);
+  const row = db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(id);
+  const payload = interactionPublic(row);
+  sendToUser(bot.user_id, { type: 'INTERACTION_CREATE', data: payload });
+  const safe = { ...payload };
+  delete safe.token;
+  res.status(201).json(safe);
 });
 
 // ---------------------------------------------------------------------------

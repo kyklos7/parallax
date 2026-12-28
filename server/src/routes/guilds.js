@@ -47,6 +47,16 @@ function uniqueViolation(err) {
   return err && typeof err.code === 'string' && err.code.startsWith('SQLITE_CONSTRAINT');
 }
 
+function validateRoleIcon(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value !== 'string') throw httpError(400, 'icon must be an uploaded image URL or emoji');
+  const v = value.trim();
+  if (!v) return null;
+  if (/^\/uploads\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$/i.test(v)) return v;
+  if (v.length <= 32 && !/[:/]/.test(v) && !/^https?$/i.test(v)) return v;
+  throw httpError(400, 'icon must be an uploaded image URL or emoji (max 32 chars)');
+}
+
 function guildUpdateEmit(guildId) {
   for (const uid of guildMemberIds(guildId)) {
     sendToUser(uid, { type: 'GUILD_UPDATE', data: guildDetail(guildId, uid) });
@@ -152,6 +162,17 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     sets.push('category = ?');
     args.push(cat);
     changes.category = { before: guild.category || null, after: cat };
+  }
+  for (const field of ['banner', 'splash']) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) {
+      let v = body[field] === null || body[field] === '' ? null : String(body[field]).trim();
+      if (v && !/^\/uploads\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|webp)$/i.test(v)) {
+        throw httpError(400, `${field} must be an uploaded image URL`);
+      }
+      sets.push(`${field} = ?`);
+      args.push(v);
+      changes[field] = { before: guild[field] || null, after: v };
+    }
   }
   if (Object.prototype.hasOwnProperty.call(body, 'systemChannelId')) {
     let cid = body.systemChannelId === null || body.systemChannelId === '' ? null : String(body.systemChannelId);
@@ -495,6 +516,7 @@ router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_ROLES);
   const body = req.body || {};
   const name = cleanText(body.name, { min: 1, max: 100, field: 'name' });
+  const icon = validateRoleIcon(body.icon);
   const permsBig = body.permissions !== undefined ? toBigIntPerm(body.permissions) : 0n;
   if (!canGrantPermissions(guild.id, req.user.id, permsBig)) {
     throw httpError(403, 'Cannot grant permissions you do not hold');
@@ -512,11 +534,11 @@ router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
   const id = snowflake();
   const now = Date.now();
   db.prepare(
-    `INSERT INTO roles (id, guild_id, name, permissions, color, hoist, mentionable, position, managed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
-  ).run(id, guild.id, name, permissions, color, hoist, mentionable, position, now);
+    `INSERT INTO roles (id, guild_id, name, icon, permissions, color, hoist, mentionable, position, managed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(id, guild.id, name, icon, permissions, color, hoist, mentionable, position, now);
   const role = rolePublic(getRoleRow(id));
-  writeAudit(guild.id, req.user.id, 'ROLE_CREATE', id, 'role', { name: { after: name }, permissions: { after: permissions }, color: { after: color } });
+  writeAudit(guild.id, req.user.id, 'ROLE_CREATE', id, 'role', { name: { after: name }, icon: { after: icon }, permissions: { after: permissions }, color: { after: color } });
   broadcastGuild(guild.id, { type: 'ROLE_CREATE', data: role });
   res.status(201).json(role);
 });
@@ -550,6 +572,12 @@ router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
     sets.push('permissions = ?');
     args.push(permissions);
     changes.permissions = { before: role.permissions, after: permissions };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'icon')) {
+    const icon = validateRoleIcon(body.icon);
+    sets.push('icon = ?');
+    args.push(icon);
+    changes.icon = { before: role.icon || null, after: icon };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'color')) {
     const color = normalizeColor(body.color, role.color);
@@ -648,11 +676,12 @@ router.post('/api/guilds/:id/invites', authRequired, (req, res) => {
   const maxUses = Number.isFinite(Number(body.maxUses)) && Number(body.maxUses) > 0 ? Math.trunc(Number(body.maxUses)) : null;
   const expiresAt = Number.isFinite(Number(body.expiresAt)) && Number(body.expiresAt) > now ? Math.trunc(Number(body.expiresAt)) : null;
   const code = inviteCode();
+  const temporary = body.temporary ? 1 : 0;
   db.prepare(
-    'INSERT INTO invites (code, guild_id, channel_id, inviter_id, created_at, uses, max_uses, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)'
-  ).run(code, guild.id, channelId, req.user.id, now, maxUses, expiresAt);
+    'INSERT INTO invites (code, guild_id, channel_id, inviter_id, created_at, uses, max_uses, expires_at, temporary) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)'
+  ).run(code, guild.id, channelId, req.user.id, now, maxUses, expiresAt, temporary);
   const invite = invitePublic(db.prepare('SELECT * FROM invites WHERE code = ?').get(code));
-  writeAudit(guild.id, req.user.id, 'INVITE_CREATE', code, 'invite', { channelId, maxUses, expiresAt });
+  writeAudit(guild.id, req.user.id, 'INVITE_CREATE', code, 'invite', { channelId, maxUses, expiresAt, temporary: !!temporary });
   res.status(201).json(invite);
 });
 
@@ -674,10 +703,11 @@ router.post('/api/invites/:code', authRequired, (req, res) => {
   if (banned) throw httpError(403, 'You are banned from this server');
   if (!isMember(invite.guild_id, req.user.id)) {
     const join = db.transaction(() => {
-      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, temporary) VALUES (?, ?, NULL, ?, ?)').run(
         invite.guild_id,
         req.user.id,
-        now
+        now,
+        invite.temporary ? 1 : 0
       );
       db.prepare('UPDATE invites SET uses = uses + 1 WHERE code = ?').run(invite.code);
     });
@@ -752,6 +782,48 @@ function leaveGuild(req, res) {
 
 router.delete('/api/guilds/:id/leave', authRequired, leaveGuild);
 router.post('/api/guilds/:id/leave', authRequired, leaveGuild);
+
+// ---------------------------------------------------------------------------
+// Discovery join
+// ---------------------------------------------------------------------------
+
+router.post('/api/discovery/guilds/:id/join', authRequired, (req, res) => {
+  const guild = getGuildRow(req.params.id);
+  if (!guild || !guild.discovery) throw httpError(404, 'Unknown Guild');
+  const banned = db
+    .prepare('SELECT 1 AS ok FROM guild_bans WHERE guild_id = ? AND user_id = ?')
+    .get(guild.id, req.user.id);
+  if (banned) throw httpError(403, 'You are banned from this server');
+  if (!isMember(guild.id, req.user.id)) {
+    const now = Date.now();
+    const tx = db.transaction(() => {
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+        guild.id,
+        req.user.id,
+        now
+      );
+    });
+    tx();
+    writeAudit(guild.id, req.user.id, 'MEMBER_JOIN', req.user.id, 'member', { source: 'discovery' });
+    broadcastGuild(guild.id, {
+      type: 'GUILD_MEMBER_ADD',
+      data: { guildId: guild.id, member: memberPublicById(guild.id, req.user.id) },
+    });
+    const sc = resolveSystemChannel(guild.id);
+    if (sc) {
+      const sm = insertSystemMessage({
+        channel: sc,
+        actorId: req.user.id,
+        kind: 'member_join',
+        payload: { userId: req.user.id, username: usernameOf(req.user.id), source: 'discovery' },
+      });
+      if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+    }
+  }
+  const detail = guildDetail(guild.id, req.user.id);
+  sendToUser(req.user.id, { type: 'GUILD_CREATE', data: detail });
+  res.json(detail);
+});
 
 // ---------------------------------------------------------------------------
 // Ownership transfer

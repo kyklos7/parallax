@@ -58,6 +58,7 @@ Channel `type`:
   "id": "111",                 // @everyone role id == guild id
   "guildId": "111",
   "name": "@everyone",
+  "icon": null,                     // uploaded image URL or emoji string
   "permissions": "1071698660929",  // decimal string bitfield
   "color": 0,                      // int 0xRRGGBB
   "hoist": false,
@@ -70,7 +71,7 @@ Channel `type`:
 
 ### Guild (summary)
 ```json
-{ "id": "111", "name": "Server", "icon": null, "description": "", "ownerId": "u1",
+{ "id": "111", "name": "Server", "icon": null, "banner": null, "splash": null, "description": "", "ownerId": "u1",
   "createdAt": 1700000000000, "channels": [Channel] }
 ```
 ### Guild (detail, returned by `GET /api/guilds/:id` and `READY.guilds[]`)
@@ -108,6 +109,7 @@ Same shape as GuildMember: `{ user, nickname, roles, joinedAt, timeoutUntil, sta
   "referencedMessage": null,   // M0 alias, same shape as replyTo
   "attachments": [Attachment],
   "embeds": [],
+  "components": [],                    // bot/interaction components (rows of buttons/selects)
   "reactions": [ { "emoji": "👍", "count": 2, "me": true, "users": ["u1","u2"] } ],
   "mentions": [User],
   "pinned": false,
@@ -117,7 +119,7 @@ Same shape as GuildMember: `{ user, nickname, roles, joinedAt, timeoutUntil, sta
 ### Invite
 ```json
 { "code": "abcd1234", "guildId": "111", "channelId": "222", "inviterId": "u1",
-  "createdAt": 1700000000000, "uses": 0, "maxUses": 0, "expiresAt": null,
+  "createdAt": 1700000000000, "uses": 0, "temporary": false, "maxUses": 0, "expiresAt": null,
   "guild": { "id": "111", "name": "Server", "icon": null },
   "channel": { "id": "222", "name": "general", "type": 0 },
   "inviter": User }
@@ -681,6 +683,26 @@ Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniff
 
 - **Attachment metadata edit**: `PATCH /api/messages/:id/attachments/:attachmentId {altText?, spoiler?}` — message author only (`403` otherwise); attachment must belong to that message (`404`); `altText` string ≤1000 chars (trimmed; empty/null clears) or `null`; `spoiler` boolean; at least one field required (`400`). Returns the updated `Attachment {..., altText, spoiler}`; broadcasts `MESSAGE_UPDATE` with the updated message. `Attachment.altText` (string|null) and `Attachment.spoiler` (boolean) are included in all message serialization (history, events, pins, search, crossposts copy the original meta).
 - **Friend-online notification prefs**: `PATCH /api/users/@me {friendOnlineNotify:{enabled?:boolean, frequency?:"all"|"friends_only"|"off", fromFriends?:boolean}}` — normalized and stored per user (defaults `{enabled:true, frequency:"all", fromFriends:true}`); invalid types/frequency → `400`. Returned as `User.friendOnlineNotify` on `GET /api/users/@me` and `READY.friendOnlineNotify` (client-side notifications only; no server push is sent for friend presence).
+
+## Phase 8 additions (discovery join, guild branding, role icons, temporary invites, interaction components)
+
+### Discovery join
+`POST /api/discovery/guilds/:id/join` (auth) — joins a **discoverable** guild directly (no invite): 404 if unknown/not discoverable; 403 if banned (`You are banned from this server`). Idempotent (already a member → 200). Creates membership (no extra roles), writes audit `MEMBER_JOIN {source:"discovery"}`, posts `member_join` system message, broadcasts `GUILD_MEMBER_ADD` to the guild and sends `GUILD_CREATE` + returns `GuildDetail` (`200`).
+
+### Guild banner / splash
+`PATCH /api/guilds/:id` accepts `banner` and `splash` — each `null` or an uploaded-image URL matching `/uploads/<file>.(png|jpg|jpeg|gif|webp)` (upload via `POST /api/uploads`; anything else → 400). Serialized on `Guild` summaries/READY (`Guild.banner`, `Guild.splash`); changes broadcast `GUILD_UPDATE`; audit `GUILD_UPDATE` diffs.
+
+### Role icons
+`POST /api/guilds/:id/roles` and `PATCH /api/guilds/:id/roles/:roleId` accept `icon`: `null`, an uploaded-image URL (`/uploads/...png|jpg|jpeg|gif|webp`), or an emoji/short string ≤32 chars without `:` or `/`; anything else → 400. Serialized as `Role.icon`; create→`ROLE_CREATE`, edit→`ROLE_UPDATE` (role edit permission/hierarchy rules unchanged); audit includes icon diff.
+
+### Temporary invites
+`POST /api/guilds/:id/invites {..., temporary?:boolean}` stores `temporary`; `Invite.temporary` is surfaced on create, preview (`GET /api/invites/:code`), and `GET /api/guilds/:id/invites`. Joining via a temporary invite sets `guild_members.temporary=1`. When such a member's last WS connection closes (goes offline) and they still have **no roles** (only `@everyone`), they are removed: membership deleted, `GUILD_MEMBER_REMOVE` broadcast, `GUILD_DELETE` sent to them, `member_leave` system message (`temporary:true`), audit `MEMBER_LEAVE {temporary:true}`. Members who gained any role are kept.
+
+### Interaction components (MESSAGE_COMPONENT)
+- `Message.components` is an array (≤5 rows, JSON ≤4000 chars) of Discord-like component objects, e.g. `[{type:1, components:[{type:2, style:1, label:"Click me", custom_id:"btn_1"}, {type:3, custom_id:"sel_1", options:[{label:"A", value:"a"}]}]}]` (type 1 action row; 2 button; 3 string select; custom emoji/urls allowed in the object). Included in all message serialization/history/events.
+- Interaction callbacks/followups (`type: 4`, `5`, `6`, `7`) accept `data.components`; type 4 creates a bot message with content/embeds/components (at least one required); `5|6` defer (`DEFERRED`); **`7` (UPDATE_MESSAGE)** edits the originating message's `content`/`embeds`/`components` (persisted, `edited_at` set) and broadcasts `MESSAGE_UPDATE` instead of `MESSAGE_CREATE`. Followups also accept `components`.
+- Component click: `POST /api/interactions/components` (auth, user) body `{applicationId, customId, componentType?, values?:[string], guildId?, channelId?, messageId?}` → `201 Interaction` with `type: 3`, `data:{custom_id, component_type, values, message_id}`, and **no `token`** in the response (token delivered only to the bot via WS `INTERACTION_CREATE`). Requires the app to be installed in the guild (guild context inferred from `channelId`), channel visibility, and an existing message in that channel if `messageId` given. Bot answers via the existing `POST /api/interactions/:id/:token/callback` (type 4/5/6/7) or WS `INTERACTION_RESPONSE`; interactions expire after 15 minutes and remain single-acknowledged.
+- `Interaction.type`: `2` application command (default), `3` message component.
 
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).

@@ -804,6 +804,20 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 17) {
+  const migrate = db.transaction(() => {
+    addColumn('guilds', 'banner', 'banner TEXT');
+    addColumn('guilds', 'splash', 'splash TEXT');
+    addColumn('roles', 'icon', 'icon TEXT');
+    addColumn('invites', 'temporary', 'temporary INTEGER NOT NULL DEFAULT 0');
+    addColumn('guild_members', 'temporary', 'temporary INTEGER NOT NULL DEFAULT 0');
+    addColumn('messages', 'components', "components TEXT NOT NULL DEFAULT '[]'");
+    addColumn('command_interactions', 'interaction_type', 'interaction_type INTEGER NOT NULL DEFAULT 2');
+    db.pragma('user_version = 17');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 16) {
   const migrate = db.transaction(() => {
     addColumn('attachments', 'alt_text', 'alt_text TEXT');

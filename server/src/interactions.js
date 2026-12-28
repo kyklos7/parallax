@@ -18,6 +18,7 @@ export function interactionPublic(row) {
   }
   return {
     id: row.id,
+    type: row.interaction_type || 2,
     applicationId: row.application_id,
     commandId: row.command_id || null,
     commandName: row.command_name || null,
@@ -51,12 +52,25 @@ export function validateEmbeds(embeds) {
   return out;
 }
 
-export function insertSystemishMessage({ channel, authorId, content, embeds = [], webhook = null }) {
+export function validateComponents(components) {
+  if (components === undefined || components === null) return [];
+  if (!Array.isArray(components)) throw httpError(400, 'components must be an array');
+  if (components.length > 5) throw httpError(400, 'At most 5 component rows');
+  const out = components.map((row, i) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw httpError(400, `components[${i}] must be an object`);
+    if (row.type === undefined) throw httpError(400, `components[${i}].type is required`);
+    return row;
+  });
+  if (JSON.stringify(out).length > 4000) throw httpError(400, 'components payload too large');
+  return out;
+}
+
+export function insertSystemishMessage({ channel, authorId, content, embeds = [], components = [], webhook = null }) {
   const id = snowflake();
   const now = Date.now();
   db.prepare(
-    `INSERT INTO messages (id, channel_id, author_id, content, type, created_at, edited_at, reference_id, attachments, reply_to, nonce, embeds, webhook_id, webhook_name, webhook_avatar)
-     VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, '[]', NULL, NULL, ?, ?, ?, ?)`
+    `INSERT INTO messages (id, channel_id, author_id, content, type, created_at, edited_at, reference_id, attachments, reply_to, nonce, embeds, components, webhook_id, webhook_name, webhook_avatar)
+     VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, '[]', NULL, NULL, ?, ?, ?, ?, ?)`
   ).run(
     id,
     channel.id,
@@ -64,6 +78,7 @@ export function insertSystemishMessage({ channel, authorId, content, embeds = []
     content || '',
     now,
     JSON.stringify(embeds || []),
+    JSON.stringify(components || []),
     webhook ? webhook.webhookId || null : null,
     webhook ? webhook.name || null : null,
     webhook ? webhook.avatar || null : null
@@ -91,8 +106,9 @@ function createResponseMessage(row, data, userId) {
   const content = typeof data.content === 'string' ? data.content.trim() : '';
   if (content.length > 2000) throw httpError(400, 'content must be at most 2000 characters');
   const embeds = validateEmbeds(data.embeds);
-  if (!content && !embeds.length) throw httpError(400, 'content or embeds is required');
-  const messageRow = insertSystemishMessage({ channel, authorId: userId, content, embeds });
+  const components = validateComponents(data.components);
+  if (!content && !embeds.length && !components.length) throw httpError(400, 'content, embeds or components is required');
+  const messageRow = insertSystemishMessage({ channel, authorId: userId, content, embeds, components });
   processMentions(messageRow, channel);
   return { channel, messageRow };
 }
@@ -114,8 +130,8 @@ export function respondInteraction(interactionRow, body = {}) {
     );
     return { interaction: db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(interactionRow.id) };
   }
-  if (type === 5) {
-    const response = { type: 5 };
+  if (type === 5 || type === 6) {
+    const response = { type };
     db.prepare('UPDATE command_interactions SET status = ?, response = ?, responded_at = ? WHERE id = ?').run(
       'DEFERRED',
       JSON.stringify(response),
@@ -124,10 +140,62 @@ export function respondInteraction(interactionRow, body = {}) {
     );
     return { interaction: db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(interactionRow.id) };
   }
-  if (type !== 4) throw httpError(400, 'Unsupported interaction response type (use 4 or 5)');
+  if (type === 7) {
+    // UPDATE_MESSAGE: update the message a component interaction originated from.
+    let rawData = {};
+    try {
+      rawData = JSON.parse(interactionRow.data || '{}');
+    } catch {
+      rawData = {};
+    }
+    const messageId = rawData.message_id || rawData.messageId;
+    const msg = messageId ? db.prepare('SELECT * FROM messages WHERE id = ?').get(String(messageId)) : null;
+    if (!msg || msg.channel_id !== interactionRow.channel_id) throw httpError(404, 'Unknown Message');
+    const sets = [];
+    const args = [];
+    const respData = { type: 7, data: { messageId: msg.id } };
+    if (Object.prototype.hasOwnProperty.call(data, 'content')) {
+      if (typeof data.content !== 'string') throw httpError(400, 'content must be a string');
+      const content = data.content.trim();
+      if (content.length > 2000) throw httpError(400, 'content must be at most 2000 characters');
+      sets.push('content = ?');
+      args.push(content);
+      respData.data.content = content;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, 'embeds')) {
+      const embeds = validateEmbeds(data.embeds);
+      sets.push('embeds = ?');
+      args.push(JSON.stringify(embeds));
+      respData.data.embeds = embeds;
+    }
+    if (Object.prototype.hasOwnProperty.call(data, 'components')) {
+      const components = validateComponents(data.components);
+      sets.push('components = ?');
+      args.push(JSON.stringify(components));
+      respData.data.components = components;
+    }
+    if (!sets.length) throw httpError(400, 'content, embeds or components is required');
+    sets.push('edited_at = ?');
+    args.push(now);
+    db.prepare(`UPDATE messages SET ${sets.join(', ')} WHERE id = ?`).run(...args, msg.id);
+    db.prepare('UPDATE command_interactions SET status = ?, response = ?, responded_at = ? WHERE id = ?').run(
+      'RESPONDED',
+      JSON.stringify(respData),
+      now,
+      interactionRow.id
+    );
+    const channel = getChannelRow(msg.channel_id);
+    return {
+      interaction: db.prepare('SELECT * FROM command_interactions WHERE id = ?').get(interactionRow.id),
+      channel,
+      messageRow: db.prepare('SELECT * FROM messages WHERE id = ?').get(msg.id),
+      eventType: 'MESSAGE_UPDATE',
+    };
+  }
+  if (type !== 4) throw httpError(400, 'Unsupported interaction response type (use 4, 5, 6 or 7)');
   const { bot, user } = botUserFor(interactionRow);
   const { channel, messageRow } = createResponseMessage(interactionRow, data, user.id);
-  const response = { type: 4, data: { content: messageRow.content, embeds: JSON.parse(messageRow.embeds || '[]'), messageId: messageRow.id } };
+  const response = { type: 4, data: { content: messageRow.content, embeds: JSON.parse(messageRow.embeds || '[]'), components: JSON.parse(messageRow.components || '[]'), messageId: messageRow.id } };
   db.prepare(
     'UPDATE command_interactions SET status = ?, response = ?, responded_at = ? WHERE id = ?'
   ).run('RESPONDED', JSON.stringify(response), now, interactionRow.id);
@@ -136,6 +204,7 @@ export function respondInteraction(interactionRow, body = {}) {
     channel,
     messageRow,
     bot,
+    eventType: 'MESSAGE_CREATE',
   };
 }
 

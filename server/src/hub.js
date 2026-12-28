@@ -8,6 +8,7 @@ import {
   isMember,
   isDmMember,
   dmRequestBlocks,
+  writeAudit,
 } from './db.js';
 import { verifyToken } from './auth.js';
 import { publicUser, customStatusPublic } from './util.js';
@@ -34,7 +35,7 @@ import { getNotificationSettings, getHighlights } from './notify.js';
 import { threadCountsForGuild } from './threads.js';
 import { friendOnlineNotifyOf } from './serialize.js';
 import { respondInteraction } from './interactions.js';
-import { insertSystemMessage, usernameOf } from './system.js';
+import { insertSystemMessage, resolveSystemChannel, usernameOf } from './system.js';
 
 /** @type {Set<{ws: WebSocket, userId: string, status: string, alive: boolean, sessionId: string}>} */
 const clients = new Set();
@@ -416,6 +417,31 @@ export function kickSessions(userId, { sessionIds = null, exceptSessionId = null
       /* ignore */
     }
     clients.delete(client);
+  }
+}
+
+/** Temporary-invite members with only @everyone are removed when they go offline. */
+function cleanupTemporaryMembers(userId) {
+  const rows = db.prepare('SELECT guild_id FROM guild_members WHERE user_id = ? AND temporary = 1').all(userId);
+  for (const r of rows) {
+    const hasRole = db
+      .prepare('SELECT 1 AS ok FROM member_roles WHERE guild_id = ? AND user_id = ? LIMIT 1')
+      .get(r.guild_id, userId);
+    if (hasRole) continue;
+    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(r.guild_id, userId);
+    writeAudit(r.guild_id, userId, 'MEMBER_LEAVE', userId, 'member', { temporary: true });
+    broadcastGuild(r.guild_id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: r.guild_id, userId } });
+    sendToUser(userId, { type: 'GUILD_DELETE', data: { guildId: r.guild_id } });
+    const sc = resolveSystemChannel(r.guild_id);
+    if (sc) {
+      const sm = insertSystemMessage({
+        channel: sc,
+        actorId: userId,
+        kind: 'member_leave',
+        payload: { userId, username: usernameOf(userId), kicked: false, temporary: true },
+      });
+      if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+    }
   }
 }
 
@@ -877,7 +903,7 @@ export function initHub(server) {
             data: data.data && typeof data.data === 'object' ? data.data : {},
           });
           if (result.messageRow && result.channel) {
-            broadcastMessageEvent(result.channel, 'MESSAGE_CREATE', result.messageRow);
+            broadcastMessageEvent(result.channel, result.eventType || 'MESSAGE_CREATE', result.messageRow);
           }
           sendSelf({ type: 'INTERACTION_RESPONSE_OK', data: { interactionId: row.id, status: result.interaction.status } });
         } catch (err) {
@@ -891,7 +917,10 @@ export function initHub(server) {
       clients.delete(client);
       clearVoice(client, { announce: true });
       const { wentOffline } = removeConnection(user.id);
-      if (wentOffline) broadcastPresenceForUser(user.id, { status: 'offline' });
+      if (wentOffline) {
+        broadcastPresenceForUser(user.id, { status: 'offline' });
+        cleanupTemporaryMembers(user.id);
+      }
     });
 
     ws.on('error', () => {

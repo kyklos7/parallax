@@ -133,6 +133,7 @@ export function rolePublic(row) {
     id: row.id,
     guildId: row.guild_id,
     name: row.name,
+    icon: row.icon || null,
     permissions: String(row.permissions ?? '0'),
     color: row.color ?? 0,
     hoist: !!row.hoist,
@@ -227,6 +228,8 @@ export function guildSummary(guildId) {
     description: g.description || '',
     ownerId: g.owner_id,
     createdAt: g.created_at,
+    banner: g.banner || null,
+    splash: g.splash || null,
     systemChannelId: g.system_channel_id || null,
     discoverable: !!g.discovery,
     tags: Array.isArray(tags) ? tags : [],
@@ -478,6 +481,13 @@ export function messagePublic(row, viewerId = null) {
   } catch {
     embeds = [];
   }
+  let components = [];
+  try {
+    const c = row.components ? JSON.parse(row.components) : [];
+    components = Array.isArray(c) ? c : [];
+  } catch {
+    components = [];
+  }
   let system = null;
   try {
     system = row.system ? JSON.parse(row.system) : null;
@@ -541,6 +551,7 @@ export function messagePublic(row, viewerId = null) {
     referencedMessage: replyTo,
     attachments,
     embeds,
+    components,
     tts: !!row.tts,
     forwardedFrom,
     poll: pollPublic(pollRow, viewerId),
@@ -572,6 +583,7 @@ export function invitePublic(row) {
     inviterId: row.inviter_id,
     createdAt: row.created_at,
     uses: row.uses,
+    temporary: !!row.temporary,
     maxUses: row.max_uses ?? 0,
     expiresAt: row.expires_at || null,
     guild: guild ? { id: guild.id, name: guild.name, icon: guild.icon || null } : null,

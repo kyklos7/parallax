@@ -356,6 +356,7 @@ export default function EmojiPicker({
               type="button"
               role="tab"
               id={`emoji-kind-tab-${id}`}
+              data-testid={`emoji-kind-tab-${id}`}
               aria-selected={kindTab === id}
               aria-controls="emoji-picker-panel"
               className={`emoji-kind-tab ${kindTab === id ? 'active' : ''}`}

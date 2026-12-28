@@ -104,7 +104,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] E10 Reactions: add/remove, counts, who-reacted tooltip, custom emoji reactions, ★super reactions (animation, free)
 - [x] E11 ★Custom emoji: upload (animated GIF), manage in server settings, use anywhere/all servers
 - [x] E12 ★Stickers: upload, sticker picker, send as sticker message, manage in server settings
-- [ ] E13 GIF picker (search/provider integration), send as message
+- [x] E13 GIF picker via KLIPY (trending, search, send; KLIPY app key client-side, attribution footer; testing key capped 100 req/h until Production access on partner.klipy.com)
 - [ ] E14 Slash commands: "/" autocomplete, built-ins (/gif /tts /spoiler /me /shrug /nick /tableflip /unflip /join? /leave?), command list
 - [x] E15 Application command support (bot-registered commands) with args, pickers, response UI
 - [x] E16 Pins: pin/unpin, pinned panel, jump, system message on pin
@@ -155,7 +155,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] F18 Voice channel status text; text-in-voice chat
 - [x] F19 Ring tones/join/leave/stream sounds + volume
 - [x] F20 E2EE voice — DECIDED (Kyklos 2026-12-28): mesh WebRTC is peer-to-peer DTLS-SRTP (no server in media path); ship honest 'peer-to-peer encrypted' label + per-call safety code verification; full DAVE/SFrame deferred until an SFU exists
-- [ ] F21 SFU path for >4 video / >8 audio (mediasoup/LiveKit) with mesh fallback; coturn relay configured if NAT blocks
+- [ ] F21 TURN done (coturn on VM, ephemeral HMAC creds via /api/voice/config, turn.parallax.kyklos.dev:3478, relay UDP 49160-49200 open, allocation verified); SFU for >4 video / >8 audio still pending
 - [ ] F22 Voice regions selection, connection stats (RTT/loss), reconnect handling
 - [x] F23 Streamer mode (hide personal info, disable sounds/notifications)
 - [x] F24 Overlay? (web overlay not feasible → in-app mini overlay/PiP; decide)
@@ -272,7 +272,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] L17 Thread search (`in:` thread names) + always-visible Next Page search paging (Next)
 - [x] L18 @time mention composer helper (timezone-aware timestamp chip) (Later)
 - [x] L19 Alt text + spoiler-tag image edit AFTER send; markdown file previews; mobile file preview (Later)
-- [ ] L20 GIF: Shift-click inserts URL instead of sending (Later; needs GIF provider)
+- [x] L20 GIF: Shift-click inserts URL instead of sending (via KLIPY picker)
 - [x] L21 20MB attachment cap (Later)
 - [x] L22 Friend-online notification controls (frequency/off, sender+receiver) (Later)
 - [x] L23 E2EE (DAVE) decision — non-goal for now: DAVE deferred until SFU; p2p safety-code verification ships instead (Kyklos approved 2026-12-28)

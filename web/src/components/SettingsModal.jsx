@@ -773,8 +773,9 @@ export default function SettingsModal({
             </div>
           ) : null}
         </div>
-        <button className="settings-close" aria-label="Close settings" onClick={requestClose}>
-          <CloseIcon size={22} />
+        <button className="settings-close" aria-label="Close settings" title="Close (ESC)" onClick={requestClose}>
+          <CloseIcon size={20} />
+          <span className="settings-close-esc">ESC</span>
         </button>
       </div>
     </div>

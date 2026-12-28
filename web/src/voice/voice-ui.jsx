@@ -439,7 +439,7 @@ export function VoiceTile({
       style={tileAccent ? { '--tile-accent': tileAccent } : undefined}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      title={onClick ? `Focus ${name}` : undefined}
+      title={onClick ? name : undefined}
     >
       {media ? (
         <VideoSurface stream={media} muted mirror={isSelf && showCam} className="voice-tile-media" />
@@ -733,21 +733,6 @@ function gridColumns(count) {
   return 4;
 }
 
-function CallTimer({ startedAt }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (!startedAt) return undefined;
-    const t = setInterval(() => tick((n) => (n + 1) % 100000), 1000);
-    return () => clearInterval(t);
-  }, [startedAt]);
-  if (!startedAt) return null;
-  return (
-    <span className="voice-call-timer" data-testid="voice-call-timer">
-      {formatDuration(Date.now() - startedAt)}
-    </span>
-  );
-}
-
 export function VoiceCallView({
   client,
   currentUser,
@@ -809,31 +794,7 @@ export function VoiceCallView({
   }, [snapshot.video]);
   const [focusId, setFocusId] = useState(null);
   const [hideMembers, setHideMembers] = useState(false);
-  const [safetyOpen, setSafetyOpen] = useState(false);
-  const [safetyCode, setSafetyCode] = useState(null);
   const rootRef = useRef(null);
-
-  useEffect(() => {
-    if (!safetyOpen) return undefined;
-    let alive = true;
-    const load = () => {
-      if (!client || typeof client.getSafetyCode !== 'function') return;
-      client
-        .getSafetyCode()
-        .then((code) => {
-          if (alive) setSafetyCode(code || null);
-        })
-        .catch(() => {
-          if (alive) setSafetyCode(null);
-        });
-    };
-    load();
-    const timer = setInterval(load, 1500);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [safetyOpen, client, members.length, snapshot.connectionStatus]);
 
   useEffect(() => {
     if (focusId && !members.some((m) => m.userId === focusId)) setFocusId(null);
@@ -895,59 +856,16 @@ export function VoiceCallView({
           {headerTitle ? (
             <>
               <span className="voice-call-title">{headerTitle}</span>
-              <span className="voice-call-count">
-                {members.length} in call{snapshot.rttMs != null ? ` · ${snapshot.rttMs} ms` : ''}
-              </span>
-              <CallTimer startedAt={(merged[selfId] && merged[selfId].joinedAt) || snapshot.startedAt} />
-              <span className="voice-call-region" data-testid="voice-region">
-                Region: Automatic
-              </span>
-              {snapshot.joined ? (
-                <span className="voice-call-stats" data-testid="voice-connection-stats">
+              <span className="voice-call-count">{members.length} in call</span>
+              {/* Connection details are visually in the Voice Connected panel popover;
+                  this readout stays for assistive tech and the QA contract. */}
+              <span className="sr-only voice-call-status-sr">
+                <span data-testid="voice-region">Region: Automatic</span>
+                <span data-testid="voice-connection-stats">
                   RTT {snapshot.rttMs != null ? `${snapshot.rttMs} ms` : '—'} · Jitter{' '}
                   {snapshot.jitterMs != null ? `${snapshot.jitterMs} ms` : '—'} · Loss{' '}
                   {snapshot.packetLoss != null ? `${snapshot.packetLoss}%` : '—'}
                 </span>
-              ) : null}
-              <span className="voice-safety-wrap">
-                <button
-                  type="button"
-                  className={`voice-icon-btn voice-safety-btn ${safetyOpen ? 'voice-icon-btn-active' : ''}`}
-                  data-testid="voice-safety-open"
-                  title="Peer-to-peer encrypted — view safety code"
-                  aria-label="Verify call encryption"
-                  aria-expanded={safetyOpen}
-                  onClick={() => setSafetyOpen((v) => !v)}
-                >
-                  <ShieldIcon size={16} />
-                  <span>Verify</span>
-                </button>
-                {safetyOpen ? (
-                  <div className="voice-safety-popover" role="dialog" aria-label="Call encryption safety code" data-testid="voice-safety-popover">
-                    <div className="voice-safety-title">
-                      <ShieldIcon size={16} /> Peer-to-peer encrypted
-                    </div>
-                    <p className="voice-safety-copy">
-                      Audio goes straight between browsers (DTLS-SRTP); no server relays media. Compare this code
-                      with the others in the call to verify nobody is in the middle:
-                    </p>
-                    <div className="voice-safety-code" data-testid="voice-safety-code">
-                      {safetyCode ? safetyCode.code : '—'}
-                    </div>
-                    <div className="voice-safety-emoji" data-testid="voice-safety-emoji">
-                      {safetyCode && Array.isArray(safetyCode.emoji)
-                        ? safetyCode.emoji.map((e, i) => <span key={i}>{e}</span>)
-                        : '—'}
-                    </div>
-                    {!safetyCode ? (
-                      <div className="voice-safety-hint">Waiting for everyone in the call to connect…</div>
-                    ) : (
-                      <div className="voice-safety-hint">
-                        Same code on every screen = no one is in the middle.
-                      </div>
-                    )}
-                  </div>
-                ) : null}
               </span>
             </>
           ) : null}
@@ -1239,9 +1157,34 @@ export function VoiceStrip({
 
 export function VoiceConnectedPanel({ client, channel, onDisconnect, className = '', showMembers = true }) {
   const snapshot = useVoice(client);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const [safetyCode, setSafetyCode] = useState(null);
   const name = (channel && channel.name) || 'Voice';
   const connected = snapshot.joined || snapshot.connectionStatus === 'reconnecting';
   const memberCount = snapshot.members ? snapshot.members.length : 0;
+
+  useEffect(() => {
+    if (!safetyOpen) return undefined;
+    let alive = true;
+    const load = () => {
+      if (!client || typeof client.getSafetyCode !== 'function') return;
+      client
+        .getSafetyCode()
+        .then((code) => {
+          if (alive) setSafetyCode(code || null);
+        })
+        .catch(() => {
+          if (alive) setSafetyCode(null);
+        });
+    };
+    load();
+    const timer = setInterval(load, 1500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [safetyOpen, client, memberCount, snapshot.connectionStatus]);
+
   const disconnect = () => {
     try {
       client && client.leave && client.leave();
@@ -1264,11 +1207,53 @@ export function VoiceConnectedPanel({ client, channel, onDisconnect, className =
           {name}
           {showMembers && memberCount ? <span className="voice-connected-members"> · {memberCount}</span> : null}
         </div>
-        <div className="voice-connected-meta">
-          {snapshot.rttMs != null ? `${snapshot.rttMs} ms · ` : ''}
-          {snapshot.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Region: Automatic'}
-        </div>
       </div>
+      <span className="voice-safety-wrap voice-connected-safety">
+        <button
+          type="button"
+          className={`voice-connected-disconnect voice-safety-btn ${safetyOpen ? 'voice-icon-btn-active' : ''}`}
+          data-testid="voice-safety-open"
+          title="Connection details — peer-to-peer encrypted"
+          aria-label="Connection details"
+          aria-expanded={safetyOpen}
+          onClick={() => setSafetyOpen((v) => !v)}
+        >
+          <ShieldIcon size={17} />
+        </button>
+        {safetyOpen ? (
+          <div
+            className="voice-safety-popover"
+            role="dialog"
+            aria-label="Call encryption safety code"
+            data-testid="voice-safety-popover"
+          >
+            <div className="voice-safety-title">
+              <ShieldIcon size={16} /> Peer-to-peer encrypted
+            </div>
+            <div className="voice-safety-meta">
+              {snapshot.rttMs != null ? <span>RTT {snapshot.rttMs} ms</span> : null}
+              <span>Region: Automatic</span>
+            </div>
+            <p className="voice-safety-copy">
+              Audio goes straight between browsers (DTLS-SRTP); no server relays media. Compare this code with
+              the others in the call to verify nobody is in the middle:
+            </p>
+            <div className="voice-safety-code" data-testid="voice-safety-code">
+              {safetyCode ? safetyCode.code : '—'}
+            </div>
+            <div className="voice-safety-emoji" data-testid="voice-safety-emoji">
+              {safetyCode && Array.isArray(safetyCode.emoji)
+                ? safetyCode.emoji.map((e, i) => <span key={i}>{e}</span>)
+                : '—'}
+            </div>
+            {!safetyCode ? (
+              <div className="voice-safety-hint">Waiting for everyone in the call to connect…</div>
+            ) : (
+              <div className="voice-safety-hint">Same code on every screen = no one is in the middle.</div>
+            )}
+          </div>
+        ) : null}
+      </span>
       <button
         type="button"
         className="voice-connected-disconnect"

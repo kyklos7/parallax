@@ -3,12 +3,12 @@ import { storageGet, storageSetJson } from './storage.js';
 // Appearance, accessibility and advanced preferences (persisted in localStorage).
 
 export const FONT_STACKS = [
-  { id: 'inter', label: 'Inter (default)', stack: "'Inter', 'Noto Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif" },
-  { id: 'system', label: 'System UI', stack: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" },
-  { id: 'mono', label: 'JetBrains Mono', stack: "'JetBrains Mono', 'Source Code Pro', Consolas, 'Andale Mono', monospace" },
-  { id: 'georgia', label: 'Georgia (serif)', stack: "Georgia, 'Times New Roman', Times, serif" },
-  { id: 'verdana', label: 'Verdana', stack: "Verdana, Geneva, Tahoma, sans-serif" },
-  { id: 'trebuchet', label: 'Trebuchet MS', stack: "'Trebuchet MS', 'Lucida Grande', Tahoma, sans-serif" },
+  { id: 'inter', label: 'Inter (default)', stack: "'Inter', 'Noto Sans', 'Helvetica Neue', Helvetica, Arial, 'Noto Color Emoji', sans-serif" },
+  { id: 'system', label: 'System UI', stack: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Color Emoji', sans-serif" },
+  { id: 'mono', label: 'JetBrains Mono', stack: "'JetBrains Mono', 'Source Code Pro', Consolas, 'Andale Mono', 'Noto Color Emoji', monospace" },
+  { id: 'georgia', label: 'Georgia (serif)', stack: "Georgia, 'Times New Roman', Times, 'Noto Color Emoji', serif" },
+  { id: 'verdana', label: 'Verdana', stack: "Verdana, Geneva, Tahoma, 'Noto Color Emoji', sans-serif" },
+  { id: 'trebuchet', label: 'Trebuchet MS', stack: "'Trebuchet MS', 'Lucida Grande', Tahoma, 'Noto Color Emoji', sans-serif" },
 ];
 
 export const DENSITIES = [

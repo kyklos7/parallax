@@ -4,7 +4,6 @@ import { THEMES } from '../lib/theme.js';
 import {
   APP_ICONS,
   COLOR_KEYS,
-  DENSITIES,
   FONT_STACKS,
   THEME_PRESETS,
   exportTheme,
@@ -135,28 +134,6 @@ export default function AppearanceSection({
           <div className="display-card-title">Compact</div>
           <div className="display-card-sub">Fit more messages on screen, single-line groups.</div>
         </button>
-      </div>
-
-      <div className="settings-subhead">UI Density</div>
-      <div className="density-grid" role="radiogroup" aria-label="UI density">
-        {DENSITIES.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            role="radio"
-            aria-checked={draft.density === d.id}
-            className={`density-card ${draft.density === d.id ? 'active' : ''}`}
-            onClick={() => set({ density: d.id })}
-          >
-            <span className={`density-preview density-${d.id}`}>
-              <span />
-              <span />
-              <span />
-            </span>
-            <span className="density-card-title">{d.label}</span>
-            <span className="density-card-sub">{d.hint}</span>
-          </button>
-        ))}
       </div>
 
       <div className="settings-subhead">Text &amp; Zoom</div>

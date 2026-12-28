@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
+import { ShieldIcon } from '../voice/voice-ui.jsx';
 import {
   BellIcon,
   CheckIcon,
@@ -133,12 +134,15 @@ function Toggle({ checked, onChange, disabled, label }) {
 function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 'all' }) {
   const canManage = hasPerm(myPerms, 5);
   const canInsights = hasPerm(myPerms, 19);
+  // Discord keeps the Overview to Server Profile fields only; tags, discovery,
+  // vanity, safety and theme live in their own tabs.
   const showProfile = mode === 'all' || mode === 'profile';
-  const showDiscovery = mode === 'all' || mode === 'discovery';
-  const showBoosts = mode === 'all' || mode === 'boosts';
-  const showTags = mode === 'all' || mode === 'tags';
-  const showVanity = mode === 'all' || mode === 'vanity';
-  const showSafety = mode === 'all' || mode === 'safety';
+  const showDiscovery = mode === 'discovery';
+  const showBoosts = mode === 'boosts';
+  const showTags = mode === 'tags';
+  const showVanity = mode === 'vanity';
+  const showSafety = mode === 'safety';
+  const showTheme = mode === 'profile';
   const [name, setName] = useState(guild.name || '');
   const [description, setDescription] = useState(guild.description || '');
   const [tags, setTags] = useState((guild.tags || []).join(', '));
@@ -458,7 +462,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         </div>
       ) : null}
 
-      {showProfile ? (
+      {showTheme ? (
         <>
       <div className="settings-subhead">Server Theme</div>
       <div className="gs-grid-2">
@@ -2131,6 +2135,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: <GearIcon size={18} />, show: canManage },
+    { id: 'safety', label: 'Safety Setup', icon: <ShieldIcon size={18} />, show: canManage },
     { id: 'roles', label: 'Roles', icon: <MembersIcon size={18} />, show: hasPerm(myPerms, 28) },
     { id: 'emoji', label: 'Emoji', icon: <SmileIcon size={18} />, show: hasPerm(myPerms, 30) },
     { id: 'stickers', label: 'Stickers', icon: <StickerIcon size={18} />, show: hasPerm(myPerms, 30) },
@@ -2166,6 +2171,8 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="profile" />;
     } else if (section === 'boosts') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="boosts" />;
+    } else if (section === 'safety') {
+      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="safety" />;
     } else if (section === 'discovery') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="discovery" />;
     } else if (section === 'roles') {
@@ -2221,16 +2228,13 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
               </button>
             ))}
           </div>
-          <div className="settings-nav-foot">
-            <button className="btn btn-primary" onClick={onClose}>
-              Done
-            </button>
-            {onLeave ? (
+          {onLeave ? (
+            <div className="settings-nav-foot">
               <button className="btn btn-ghost btn-small gs-leave" onClick={onLeave}>
                 Leave Server
               </button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </nav>
         <div className="settings-content" tabIndex={0}>
           <h2 className="settings-title">{current ? current.label : 'Server Settings'}</h2>
@@ -2240,8 +2244,9 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
             <div className="gs-empty">You do not have permission to view any server settings here.</div>
           )}
         </div>
-        <button className="settings-close" aria-label="Close server settings" onClick={onClose}>
-          <CloseIcon size={22} />
+        <button className="settings-close" aria-label="Close server settings" title="Close (ESC)" onClick={onClose}>
+          <CloseIcon size={20} />
+          <span className="settings-close-esc">ESC</span>
         </button>
       </div>
     </div>

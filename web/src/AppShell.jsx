@@ -4632,6 +4632,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [profilePopout, setProfilePopout] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
   const [pinsModal, setPinsModal] = useState(null);
+
+  useEffect(() => {
+    if (!pinsModal) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setPinsModal(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pinsModal]);
   const [friendsData, setFriendsData] = useState({ friends: [], incoming: [], outgoing: [] });
   const [blocks, setBlocks] = useState([]);
   const [friendsNonce, setFriendsNonce] = useState(0);
@@ -8243,6 +8252,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                       >
                         <VideoIcon size={18} />
                       </button>
+                      <button
+                        type="button"
+                        className={`voice-icon-btn ${soundboardOpen ? 'voice-icon-btn-active' : ''}`}
+                        title="Soundboard"
+                        aria-label="Open soundboard"
+                        aria-pressed={soundboardOpen}
+                        onClick={() => setSoundboardOpen(true)}
+                      >
+                        <VolumeIcon size={18} />
+                      </button>
                     </>
                   );
                   const isStage = activeChannel.type === 13;
@@ -8533,17 +8552,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ) : null}
       </div>
 
-      {voiceSnap.joined && activeGuild && voiceSnap.channelId ? (
-        <button
-          type="button"
-          className="soundboard-fab"
-          aria-label="Open soundboard"
-          title="Soundboard"
-          onClick={() => setSoundboardOpen(true)}
-        >
-          <VolumeIcon size={18} /> Soundboard
-        </button>
-      ) : null}
       {soundboardOpen && guildId && voiceSnap.channelId ? (
         <SoundboardModal
           guildId={guildId}
@@ -8775,15 +8783,30 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       ) : null}
 
       {pinsModal ? (
-        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setPinsModal(null)}>
-          <div className="modal pins-modal" role="dialog" aria-modal="true" aria-label="Pinned messages">
-            <button className="modal-close" aria-label="Close" onClick={() => setPinsModal(null)}>
-              <CloseIcon size={18} />
-            </button>
-            <h2 className="modal-title">Pinned messages</h2>
+        <div className="pins-scrim" onMouseDown={(e) => e.target === e.currentTarget && setPinsModal(null)}>
+          <aside
+            className="pins-modal pins-drawer"
+            role="dialog"
+            aria-label="Pinned messages"
+            data-testid="pins-drawer"
+          >
+            <div className="pins-head">
+              <h2 className="pins-title">Pinned Messages</h2>
+              <button className="modal-close pins-close" aria-label="Close" onClick={() => setPinsModal(null)}>
+                <CloseIcon size={18} />
+              </button>
+            </div>
             <div className="pins-list">
               {pinsModal.length === 0 ? (
-                <p className="settings-muted">No pinned messages in this channel yet.</p>
+                <div className="pins-empty">
+                  <div className="pins-empty-art" aria-hidden="true">
+                    <PinIcon size={40} />
+                  </div>
+                  <div className="pins-empty-title">This channel doesn't have any pinned messages… yet</div>
+                  <div className="pins-empty-sub">
+                    Hover over a message and select the pin icon to pin it here.
+                  </div>
+                </div>
               ) : (
                 pinsModal.map((pm) => (
                   <button
@@ -8800,7 +8823,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 ))
               )}
             </div>
-          </div>
+            <div className="pins-foot">ProTip: You can drag a message into the pins panel.</div>
+          </aside>
         </div>
       ) : null}
       {quickOpen ? (

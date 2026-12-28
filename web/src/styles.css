@@ -11845,3 +11845,21 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   .badges-sheet { flex-direction: column; height: auto; }
   .badges-rail { width: 100%; flex: 0 0 auto; border-right: 0; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06)); }
 }
+
+/* P1-5 user panel / status menu additions */
+.profile-edit-btn {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-strong, #f2f3f5);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profile-edit-btn:hover { background: rgba(255, 255, 255, 0.16); }
+.context-menu-item.has-subtext { align-items: flex-start; }
+.context-menu-item.has-subtext .context-menu-icon { margin-top: 2px; }

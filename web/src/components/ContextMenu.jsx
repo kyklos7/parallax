@@ -133,7 +133,7 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
       <button
         key={key}
         role="menuitem"
-        className={`context-menu-item ${item.danger ? 'danger' : ''}`}
+        className={`context-menu-item ${item.danger ? 'danger' : ''} ${item.subtext ? 'has-subtext' : ''}`}
         disabled={item.disabled}
         onClick={() => {
           if (item.disabled) return;
@@ -142,7 +142,11 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
         }}
       >
         {item.icon ? <span className="context-menu-icon">{item.icon}</span> : null}
-        <span className="context-menu-label">{item.label}</span>
+        <span className="context-menu-label">
+          <span>{item.label}</span>
+          {item.subtext ? <span className="context-menu-subtext">{item.subtext}</span> : null}
+        </span>
+        {item.checked ? <span className="context-menu-checkbox on" aria-hidden="true">✓</span> : null}
         {item.hint ? <span className="context-menu-hint">{item.hint}</span> : null}
       </button>
     );

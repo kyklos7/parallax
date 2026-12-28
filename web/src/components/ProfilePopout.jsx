@@ -55,6 +55,7 @@ export default function ProfilePopout({
   onManageMember = null,
   canManageRoles = false,
   onOpenBadges = null,
+  onEditProfile = null,
 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -580,6 +581,11 @@ export default function ProfilePopout({
               </button>
             ) : null}
           </div>
+        ) : null}
+        {isSelf && onEditProfile ? (
+          <button type="button" className="profile-edit-btn" onClick={() => onEditProfile()}>
+            Edit Profile
+          </button>
         ) : null}
         {onMessage && !isSelf ? (
           <form

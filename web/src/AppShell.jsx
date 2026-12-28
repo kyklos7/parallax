@@ -7233,6 +7233,37 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const manualPresenceRef = useRef(user.presence && user.presence !== 'offline' ? user.presence : 'online');
   const autoIdleRef = useRef(false);
   const lastActivityRef = useRef(Date.now());
+  const timedPresenceRef = useRef(null);
+
+  // Restore a timed presence (Idle/DND/Invisible for N minutes) after a reload.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('parallax_presence_timer');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.expiresAt || !parsed.status) return;
+      const remaining = parsed.expiresAt - Date.now();
+      if (remaining <= 0) {
+        localStorage.removeItem('parallax_presence_timer');
+        return;
+      }
+      timedPresenceRef.current = setTimeout(() => {
+        try {
+          localStorage.removeItem('parallax_presence_timer');
+        } catch {
+          /* ignore */
+        }
+        timedPresenceRef.current = null;
+        setPresence('online');
+      }, remaining);
+    } catch {
+      /* ignore */
+    }
+    return () => {
+      if (timedPresenceRef.current) clearTimeout(timedPresenceRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const bump = () => {
@@ -7251,6 +7282,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     const iv = setInterval(() => {
       if (autoIdleRef.current) return;
       if (manualPresenceRef.current !== 'online') return;
+      if (timedPresenceRef.current) return;
       if (Date.now() - lastActivityRef.current >= 5 * 60 * 1000) {
         autoIdleRef.current = true;
         updateProfile({ presence: 'idle' })
@@ -7268,6 +7300,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     manualPresenceRef.current = status;
     autoIdleRef.current = false;
     lastActivityRef.current = Date.now();
+    clearTimedPresence();
     try {
       const updated = await updateProfile({ presence: status });
       onUserUpdate?.(updated);
@@ -7276,25 +7309,125 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
+  // Timed status (P1-5): pick a duration for Idle / DND / Invisible and revert
+  // to Online when it runs out. Persisted in localStorage so a reload keeps it.
+  function clearTimedPresence() {
+    if (timedPresenceRef.current) {
+      clearTimeout(timedPresenceRef.current);
+      timedPresenceRef.current = null;
+    }
+    try {
+      localStorage.removeItem('parallax_presence_timer');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function setTimedPresence(status, ms) {
+    const expiresAt = ms ? Date.now() + ms : null;
+    if (timedPresenceRef.current) {
+      clearTimeout(timedPresenceRef.current);
+      timedPresenceRef.current = null;
+    }
+    if (expiresAt) {
+      try {
+        localStorage.setItem('parallax_presence_timer', JSON.stringify({ status, expiresAt }));
+      } catch {
+        /* ignore */
+      }
+      timedPresenceRef.current = setTimeout(() => {
+        try {
+          localStorage.removeItem('parallax_presence_timer');
+        } catch {
+          /* ignore */
+        }
+        timedPresenceRef.current = null;
+        setPresence('online');
+      }, Math.max(0, expiresAt - Date.now()));
+    } else {
+      try {
+        localStorage.removeItem('parallax_presence_timer');
+      } catch {
+        /* ignore */
+      }
+    }
+    return setPresence(status);
+  }
+
+  function presenceSubmenu(status) {
+    const opts = [
+      ['15 Minutes', 15 * 60 * 1000],
+      ['1 Hour', 60 * 60 * 1000],
+      ['8 Hours', 8 * 60 * 60 * 1000],
+      ['24 Hours', 24 * 60 * 60 * 1000],
+      ['3 Days', 3 * 24 * 60 * 60 * 1000],
+      ['Forever', null],
+    ];
+    return opts.map(([label, ms]) => ({
+      label,
+      onClick: () => setTimedPresence(status, ms),
+    }));
+  }
+
   function handleLogoutAll() {
     onLogout?.({ all: true });
   }
 
   function openUserStatusMenu(e) {
-    const rect = e.currentTarget ? e.currentTarget.getBoundingClientRect() : null;
-    const x = e.clientX || (rect ? rect.left : 16);
-    const y = e.clientY || (rect ? rect.top - 160 : 300);
+    const rect = e && e.currentTarget ? e.currentTarget.getBoundingClientRect() : null;
+    const x = (e && e.clientX) || (rect ? rect.left : 16);
+    const y = (e && e.clientY) || (rect ? rect.top - 160 : 300);
+    const current = (user && user.presence) || 'online';
     setContextMenu({
       x,
       y,
       header: user.displayName || user.username,
       items: [
-        { label: 'Online', icon: <span className="status-menu-dot status-online" />, onClick: () => setPresence('online') },
-        { label: 'Idle', icon: <span className="status-menu-dot status-idle" />, onClick: () => setPresence('idle') },
-        { label: 'Do Not Disturb', icon: <span className="status-menu-dot status-dnd" />, onClick: () => setPresence('dnd') },
-        { label: 'Invisible', icon: <span className="status-menu-dot status-offline" />, onClick: () => setPresence('invisible') },
+        {
+          label: 'Online',
+          icon: <span className="status-menu-dot status-online" />,
+          checked: current === 'online',
+          onClick: () => setPresence('online'),
+        },
+        {
+          label: 'Idle',
+          icon: <span className="status-menu-dot status-idle" />,
+          children: presenceSubmenu('idle'),
+        },
+        {
+          label: 'Do Not Disturb',
+          icon: <span className="status-menu-dot status-dnd" />,
+          hint: 'You will not receive desktop notifications',
+          children: presenceSubmenu('dnd'),
+        },
+        {
+          label: 'Invisible',
+          icon: <span className="status-menu-dot status-offline" />,
+          hint: 'You will appear offline',
+          children: presenceSubmenu('invisible'),
+        },
         { divider: true },
+        {
+          label: 'Profile',
+          icon: <MembersIcon size={16} />,
+          onClick: () =>
+            setProfilePopout({
+              member: { user: { ...user }, roles: [], nickname: null },
+              x: Math.max(20, window.innerWidth - 340),
+              y: Math.max(20, window.innerHeight - 640),
+            }),
+        },
         { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => setEditProfileOpen(true) },
+        {
+          label: 'Badges',
+          icon: <StarIcon size={16} />,
+          onClick: () => setBadgesModal({ user: { ...user }, member: null }),
+        },
+        {
+          label: 'Copy User ID',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(user.id),
+        },
         { divider: true },
         { label: 'Log Out', icon: <DoorIcon size={16} />, danger: true, onClick: () => onLogout?.() },
       ],
@@ -10613,6 +10746,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             const m = profilePopout.member;
             setBadgesModal({ user: { ...(m.user || {}) }, member: m });
             setProfilePopout(null);
+          }}
+          onEditProfile={() => {
+            setProfilePopout(null);
+            setEditProfileOpen(true);
           }}
         />
       ) : null}

@@ -6894,3 +6894,14 @@ html[data-streamer='true'] .no-guild-user span {
 .msg-system-jump:hover {
   background: var(--blurple);
 }
+
+/* a11y follow-ups */
+.msg-system-time {
+  color: #a6a7ae;
+  opacity: 1;
+}
+
+.member-row.offline .avatar {
+  opacity: 1;
+  filter: grayscale(0.85);
+}

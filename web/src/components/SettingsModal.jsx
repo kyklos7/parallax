@@ -19,6 +19,7 @@ import {
 import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
+import NotificationsSettingsSection from './NotificationsSettings.jsx';
 import { VoiceDeviceSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
 import {
@@ -547,13 +548,7 @@ export default function SettingsModal({
       />
     );
   } else if (section === 'notifications') {
-    content = (
-      <div className="settings-section">
-        <ToggleRow label="Desktop notifications" hint="In-app alerts are on; OS notifications are coming soon." checked={false} disabled />
-        <ToggleRow label="Message sounds" hint="Notification sounds are coming soon." checked={false} disabled />
-        <p className="settings-muted">Per-channel notification modes and the inbox land with the notifications milestone.</p>
-      </div>
-    );
+    content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;
   } else {
     const placeholders = {
       devices: ['Devices', 'Sessions and devices are listed under Account Security, where you can revoke them.'],

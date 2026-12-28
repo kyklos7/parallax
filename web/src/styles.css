@@ -6518,3 +6518,49 @@ a:hover {
   align-items: center;
   justify-content: center;
 }
+
+/* notifications settings extras */
+.highlight-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.highlight-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 12px;
+  background: rgba(88, 101, 242, 0.18);
+  color: #c9cdfb;
+  font-size: 13px;
+}
+
+.highlight-word button {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.highlight-word button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.highlight-form {
+  margin-top: 10px;
+}
+
+.sec-push-endpoint {
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.notifications-settings input[type='range'] {
+  width: 100%;
+  accent-color: var(--blurple);
+}

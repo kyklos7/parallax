@@ -74,6 +74,9 @@ import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './co
 import ServerRail from './components/ServerRail.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import { uploadFileWithProgress } from './lib/upload.js';
+import { playSound, unlockAudio } from './lib/sounds.js';
+import { showDesktopNotification } from './lib/notifications.js';
+import { setFaviconBadge } from './lib/favicon.js';
 import {
   flatGuildOrder,
   folderOfGuild,
@@ -1170,12 +1173,6 @@ function Chat({
     const el = scrollRef.current;
     if (el && atBottomRef.current) el.scrollTop = el.scrollHeight;
   }, [messages, typingUsers.length]);
-
-  useEffect(() => {
-    document.title = isDm
-      ? `${dmName} | Parallax`
-      : `#${channel.name} · ${(guild && guild.name) || ''} | Parallax`;
-  }, [channel.name, guild, isDm, dmName]);
 
   useEffect(() => {
     setDraft('');
@@ -3128,6 +3125,46 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'MESSAGE_CREATE': {
         if (!data) break;
+        if (data.author && data.author.id !== user.id) {
+          try {
+            const mentioned = Array.isArray(data.mentions) && data.mentions.some((m) => m && m.id === user.id);
+            const viewing =
+              data.channelId === channelRef.current &&
+              typeof document !== 'undefined' &&
+              document.visibilityState === 'visible';
+            if (!viewing) {
+              playSound(mentioned ? 'mention' : 'message');
+              let targetUrl = `/channels/@me/${data.channelId}`;
+              let where = 'Direct Message';
+              for (const g of guildsRef.current || []) {
+                const ch = (g.channels || []).find((c) => c.id === data.channelId);
+                if (ch) {
+                  targetUrl = `/channels/${g.id}/${data.channelId}`;
+                  where = `#${ch.name} · ${g.name}`;
+                  break;
+                }
+              }
+              const authorName = data.author.displayName || data.author.username || 'Someone';
+              const body = data.content
+                ? String(data.content).slice(0, 160)
+                : data.sticker
+                  ? 'Sent a sticker'
+                  : data.attachments && data.attachments.length
+                    ? 'Sent an attachment'
+                    : '';
+              showDesktopNotification({
+                title: mentioned ? `${authorName} mentioned you in ${where}` : `${authorName} · ${where}`,
+                body,
+                tag: `msg-${data.channelId}`,
+                url: targetUrl,
+              });
+            } else if (mentioned) {
+              playSound('mention');
+            }
+          } catch {
+            /* notifications/sounds are best-effort */
+          }
+        }
         setDms((prev) => {
           const idx = prev.findIndex((c) => c.id === data.channelId);
           if (idx <= 0) return prev;
@@ -4456,6 +4493,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return mentions + local;
   }, [readStates, unreadLocal]);
 
+  // Web Audio needs a user gesture before it can make noise.
+  useEffect(() => {
+    const unlock = () => unlockAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
   const activeMobileTab =
     mobileTab === 'notifications' || mobileTab === 'you'
       ? mobileTab
@@ -4610,6 +4658,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const dmOther = activeDm ? dmOthers(activeDm, user)[0] : null;
   const dmStatus = dmOther ? dmOther.presence || 'offline' : null;
   const activeDmName = activeDm ? dmChannelName(activeDm, user) : null;
+
+  // Tab title carries the unread count (and the favicon gets a badge).
+  useEffect(() => {
+    if (unreadTotal > 0) document.title = `(${unreadTotal > 99 ? '99+' : unreadTotal}) Parallax`;
+    else if (activeDm) document.title = `${activeDmName || 'Direct Message'} | Parallax`;
+    else if (activeGuild && activeChannel) {
+      document.title = `${activeChannel.type === 0 ? '#' : ''}${activeChannel.name} · ${activeGuild.name} | Parallax`;
+    } else document.title = 'Parallax';
+    setFaviconBadge(unreadTotal);
+  }, [unreadTotal, activeDm, activeDmName, activeGuild, activeChannel]);
   const dmSettingsChannel =
     dmModal && dmModal.type === 'dmSettings'
       ? dms.find((c) => c.id === dmModal.channelId) || null

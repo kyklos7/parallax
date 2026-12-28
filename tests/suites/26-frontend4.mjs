@@ -409,24 +409,24 @@ export default async function frontend4Suite({ world, browser, t }) {
       const folderName = `QA Folder ${world.tag}`;
       const renamed = `QA Renamed ${world.tag}`;
       const color = '#123456';
-      await p.page.waitForSelector(`.rail-guild[title="${g2.name}"]`, { timeout: 20000 });
+      await p.page.waitForSelector(`.rail-guild[aria-label^="${g2.name}"]`, { timeout: 20000 });
 
       prompts.push(folderName);
-      await p.page.locator(`.rail-guild[title="${g2.name}"]`).click({ button: 'right' });
+      await p.page.locator(`.rail-guild[aria-label^="${g2.name}"]`).click({ button: 'right' });
       await p.page.locator('.context-menu-item', { hasText: 'New Folder with Server' }).click();
-      await p.page.waitForSelector(`.rail-folder[title="${folderName}"]`, { timeout: 8000 });
+      await p.page.waitForSelector(`.rail-folder[aria-label="${folderName} folder"]`, { timeout: 8000 });
       assert(
-        (await p.page.locator(`.rail-folder[title="${folderName}"] .rail-mini-guild[title="${g2.name}"]`).count()) === 1,
+        (await p.page.locator(`.rail-folder[aria-label="${folderName} folder"] .rail-mini-guild[aria-label^="${g2.name}"]`).count()) === 1,
         'guild not shown inside new folder'
       );
 
       prompts.push(renamed);
-      await p.page.locator(`.rail-folder[title="${folderName}"] .rail-folder-toggle`).click({ button: 'right' });
+      await p.page.locator(`.rail-folder[aria-label="${folderName} folder"] .rail-folder-toggle`).click({ button: 'right' });
       await p.page.locator('.context-menu-item', { hasText: 'Rename Folder' }).click();
-      await p.page.waitForSelector(`.rail-folder[title="${renamed}"]`, { timeout: 8000 });
+      await p.page.waitForSelector(`.rail-folder[aria-label="${renamed} folder"]`, { timeout: 8000 });
 
       prompts.push(color);
-      await p.page.locator(`.rail-folder[title="${renamed}"] .rail-folder-toggle`).click({ button: 'right' });
+      await p.page.locator(`.rail-folder[aria-label="${renamed} folder"] .rail-folder-toggle`).click({ button: 'right' });
       await p.page.locator('.context-menu-item', { hasText: 'Folder Color' }).click();
       await p.page.waitForTimeout(300);
 
@@ -436,21 +436,39 @@ export default async function frontend4Suite({ world, browser, t }) {
       eq(await tile.getAttribute('aria-expanded'), 'false', 'collapsed tile aria-expanded');
       const bg = await tile.evaluate((el) => getComputedStyle(el).backgroundColor);
       eq(bg, 'rgb(18, 52, 86)', 'folder color applied to collapsed tile');
-      includes(await p.page.locator('.rail-folder-tile').getAttribute('title'), renamed, 'collapsed tile title');
+      const tileTitle = (await tile.getAttribute('title')) || '';
+      const tileTip = (await tile.getAttribute('data-tip')) || '';
+      const tileAria = (await tile.getAttribute('aria-label')) || '';
+      assert(
+        tileTitle.includes(renamed) || tileTip.includes(renamed) || tileAria.includes(renamed),
+        `collapsed tile labels missing folder name: title=${JSON.stringify(tileTitle)} tip=${JSON.stringify(
+          tileTip
+        )} aria=${JSON.stringify(tileAria)}`
+      );
       await tile.click();
-      await p.page.waitForSelector(`.rail-folder[title="${renamed}"]`, { timeout: 8000 });
+      await p.page.waitForSelector(`.rail-folder[aria-label="${renamed} folder"]`, { timeout: 8000 });
 
       // Drag the third server onto the folder (DragEvent dispatch with waits so
       // React's drag state is committed before the drop handler runs).
       await p.page.evaluate((srcTitle) => {
-        const src = [...document.querySelectorAll('.rail-guild')].find((el) => el.title === srcTitle);
+        const src = [...document.querySelectorAll('.rail-guild')].find(
+          (el) =>
+            el.title === srcTitle ||
+            el.getAttribute('data-tip') === srcTitle ||
+            (el.getAttribute('aria-label') || '').startsWith(srcTitle)
+        );
         if (!src) throw new Error(`drag source missing: ${srcTitle}`);
         const dt = new DataTransfer();
         src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
       }, g3.name);
       await p.page.waitForTimeout(200);
       await p.page.evaluate((folderTitle) => {
-        const dst = [...document.querySelectorAll('.rail-folder')].find((el) => el.title === folderTitle);
+        const dst = [...document.querySelectorAll('.rail-folder')].find(
+          (el) =>
+            el.title === folderTitle ||
+            el.getAttribute('data-tip') === folderTitle ||
+            el.getAttribute('aria-label') === `${folderTitle} folder`
+        );
         if (!dst) throw new Error(`drop target missing: ${folderTitle}`);
         const dt = new DataTransfer();
         dst.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -458,12 +476,17 @@ export default async function frontend4Suite({ world, browser, t }) {
       }, renamed);
       await p.page.waitForTimeout(200);
       await p.page.evaluate((folderTitle) => {
-        const dst = [...document.querySelectorAll('.rail-folder')].find((el) => el.title === folderTitle);
+        const dst = [...document.querySelectorAll('.rail-folder')].find(
+          (el) =>
+            el.title === folderTitle ||
+            el.getAttribute('data-tip') === folderTitle ||
+            el.getAttribute('aria-label') === `${folderTitle} folder`
+        );
         if (!dst) throw new Error(`drop target missing: ${folderTitle}`);
         const dt = new DataTransfer();
         dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
       }, renamed);
-      await p.page.waitForSelector(`.rail-folder[title="${renamed}"] .rail-mini-guild[title="${g3.name}"]`, {
+      await p.page.waitForSelector(`.rail-folder[aria-label="${renamed} folder"] .rail-mini-guild[aria-label^="${g3.name}"]`, {
         timeout: 8000,
       });
 

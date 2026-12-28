@@ -20,9 +20,10 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~3 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
-frontend-4/phase-7/audit-2 + frontend-5 + phase-8/frontend-7 suite (final run 8
-full run: 244 passed, 1 skipped, 245 checks in 188.4s; can take longer when the
-shared auth-reset bucket waits out its 60s window).
+frontend-4/phase-7/audit-2 + frontend-5 + phase-8/frontend-7 + phase-11/
+frontend-8 suite (final run 8 full run: 260 passed, 1 skipped, 261 checks in
+177.4s; can take longer when the shared auth-reset bucket waits out its 60s
+window).
 
 Launch-quality checks also have standalone scripts:
 
@@ -241,6 +242,22 @@ Node lookup table (`tests/lib/net.mjs`).
     temp invite + `/join` temporary note; bot message components render and
     button/select clicks post component interactions with type-7 UI updates;
     thread panel Joined badge; scrollbar mention ping markers. Tags: F7.
+31. **31-phase11** — phase-11 API: super reactions (normal add, super upgrade
+    via query/body, `superCount`/`meSuper`/`superUsers`, WS `super` flag,
+    normal re-add no downgrade, DELETE removes), friend-request privacy rule
+    (`everyone`/`server_members`/`friends_of_friends`, mutual/shared-guild
+    checks, invalid 400, `READY.friendRequestRule`), priority speaker
+    (permission-gated self toggle, WS broadcast, non-holder ERROR, reset on
+    leave/rejoin). Tags: P11.
+32. **32-frontend8** — frontend-8 UI: voice-message record with fake mic →
+    send/render/play (WAV + waveform); optimistic pending→ack and failed
+    Retry/Delete; 4000-char counter + @mention autocomplete insertion; link
+    preview card Hide/Show; Threads inbox + Joined filter; high-contrast,
+    app-icon save/favicon, What's New panel; keyboard context-menu navigation
+    + sidebar resizer persistence; discovery + invite landing banners;
+    Move-to-category; avatar crop; multi-image gallery + lightbox
+    zoom/download; event RSVP No + sidebar Upcoming Events; rules 403 gate
+    + Agree & Continue. Tags: F8.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 

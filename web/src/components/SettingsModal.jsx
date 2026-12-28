@@ -405,6 +405,7 @@ export default function SettingsModal({
   onBannerUpload,
   onBannerRemove,
   onRefreshDms,
+  onRefreshUser,
   onToast,
 }) {
   const onLogoutLegacyToast = onToast;
@@ -435,7 +436,14 @@ export default function SettingsModal({
       />
     );
   } else if (section === 'security') {
-    content = <SecuritySection user={user} onLogout={onLogout} toast={onLogoutLegacyToast} />;
+    content = (
+      <SecuritySection
+        user={user}
+        onLogout={onLogout}
+        onRefreshUser={onRefreshUser}
+        toast={onLogoutLegacyToast}
+      />
+    );
   } else if (section === 'privacy') {
     content = <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />;
   } else if (section === 'apps') {

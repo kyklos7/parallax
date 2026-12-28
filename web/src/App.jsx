@@ -2,14 +2,22 @@ import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
 import {
+  approveQrLogin,
+  confirmEmailVerification,
+  confirmPasswordReset,
+  createQrLogin,
+  denyQrLogin,
   fetchMe,
   getToken,
   loginUser,
   logoutAllSessions,
   logoutSession,
+  pollQrLogin,
   registerUser,
+  requestPasswordReset,
   setToken,
 } from './api.js';
+import { signInWithPasskey } from './lib/webauthn.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
 import { storageSet } from './lib/storage.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
@@ -32,8 +40,13 @@ function usePath() {
 function parseRoute(path) {
   const parts = path.split('/').filter(Boolean);
   if (parts.length === 0) return { name: 'app', guildId: null, channelId: null, messageId: null };
+  const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
   if (parts[0] === 'login') return { name: 'login' };
   if (parts[0] === 'register') return { name: 'register' };
+  if (parts[0] === 'forgot-password') return { name: 'forgot' };
+  if (parts[0] === 'reset-password') return { name: 'reset', token: search.get('token') || '' };
+  if (parts[0] === 'verify-email') return { name: 'verify-email', token: search.get('token') || '' };
+  if (parts[0] === 'qr' && parts[1]) return { name: 'qr', id: decodeURIComponent(parts[1]), code: search.get('code') || '' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'friends') {
     return {
@@ -95,28 +108,96 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
     username: '',
     password: '',
     login: '',
+    dob: '',
+    terms: false,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [qr, setQr] = useState('');
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [qr, setQr] = useState(null);
+  const [qrImage, setQrImage] = useState('');
+  const [qrState, setQrState] = useState('loading');
+  const [qrNonce, setQrNonce] = useState(0);
 
   const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }));
 
+  // Live QR login: create a one-time request, then poll until the signed-in
+  // phone approves it (the poll response carries the session token once).
   useEffect(() => {
     if (!isLogin) return undefined;
     let alive = true;
-    QRCode.toDataURL('https://parallax.kyklos.dev/', {
-      errorCorrectionLevel: 'M',
-      margin: 1,
-      width: 320,
-      color: { dark: '#ffffffff', light: '#00000000' },
-    })
-      .then((url) => alive && setQr(url))
-      .catch(() => {});
+    setQr(null);
+    setQrImage('');
+    setQrState('loading');
+    createQrLogin()
+      .then(async (res) => {
+        if (!alive) return;
+        setQr(res);
+        setQrState('pending');
+        try {
+          const url = await QRCode.toDataURL(res.qrUrl, {
+            errorCorrectionLevel: 'M',
+            margin: 1,
+            width: 360,
+            color: { dark: '#111116ff', light: '#ffffffff' },
+          });
+          if (alive) setQrImage(url);
+        } catch {
+          /* the QR image is optional; the code can still be approved */
+        }
+      })
+      .catch(() => {
+        if (alive) setQrState('unavailable');
+      });
     return () => {
       alive = false;
     };
-  }, [isLogin]);
+  }, [isLogin, qrNonce]);
+
+  useEffect(() => {
+    if (!isLogin || !qr || (qrState !== 'pending' && qrState !== 'approved')) return undefined;
+    let alive = true;
+    const tick = async () => {
+      try {
+        const res = await pollQrLogin(qr.id, qr.code);
+        if (!alive || !res) return;
+        if (res.status === 'consumed' && res.token) {
+          onAuth(res.token, res.user);
+        } else if (res.status === 'approved') {
+          setQrState('approved');
+        } else if (res.status === 'denied') {
+          setQrState('denied');
+        } else if (res.status === 'expired') {
+          setQrState('expired');
+        }
+      } catch (err) {
+        if (alive && err && (err.status === 410 || err.status === 404)) setQrState('expired');
+      }
+    };
+    const iv = setInterval(tick, 2000);
+    tick();
+    return () => {
+      alive = false;
+      clearInterval(iv);
+    };
+  }, [isLogin, qr, qrState, onAuth]);
+
+  async function passkeyLoginNow() {
+    if (passkeyBusy) return;
+    setError('');
+    setPasskeyBusy(true);
+    try {
+      const res = await signInWithPasskey(values.login.trim() || undefined);
+      onAuth(res.token, res.user);
+    } catch (err) {
+      setError(
+        err && (err.name === 'NotAllowedError' || err.name === 'AbortError')
+          ? 'Passkey sign-in was cancelled or timed out.'
+          : (err && err.message) || 'Passkey sign-in failed.'
+      );
+      setPasskeyBusy(false);
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -133,6 +214,8 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
           displayName: values.displayName.trim(),
           username: values.username.trim(),
           password: values.password,
+          ...(values.dob ? { dob: values.dob } : {}),
+          ...(values.terms ? { termsAccepted: true } : {}),
         });
       }
       onAuth(res.token, res.user);
@@ -234,15 +317,48 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
               {isLogin ? (
                 <a
                   className="auth-forgot"
-                  href="#"
+                  href="/forgot-password"
                   onClick={(e) => {
                     e.preventDefault();
-                    setError('Password reset is coming in a later milestone. For now, ask the server owner to create a new account.');
+                    navigate('/forgot-password');
                   }}
                 >
                   Forgot your password?
                 </a>
-              ) : null}
+              ) : (
+                <>
+                  <label htmlFor="dob">DATE OF BIRTH</label>
+                  <input
+                    id="dob"
+                    name="bday"
+                    type="date"
+                    value={values.dob}
+                    onChange={set('dob')}
+                    autoComplete="bday"
+                    max={new Date().toISOString().slice(0, 10)}
+                  />
+                  <label className="auth-terms" htmlFor="terms">
+                    <input
+                      id="terms"
+                      name="terms"
+                      type="checkbox"
+                      checked={!!values.terms}
+                      onChange={(e) => setValues((v) => ({ ...v, terms: e.target.checked }))}
+                    />
+                    <span>
+                      I agree to the{' '}
+                      <a href="/terms" onClick={(e) => e.preventDefault()}>
+                        Terms of Service
+                      </a>{' '}
+                      and{' '}
+                      <a href="/privacy" onClick={(e) => e.preventDefault()}>
+                        Privacy Policy
+                      </a>
+                      .
+                    </span>
+                  </label>
+                </>
+              )}
               <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
                 {busy ? (isLogin ? 'Logging in…' : 'Creating account…') : isLogin ? 'Log In' : 'Continue'}
               </button>
@@ -263,24 +379,48 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
           <aside className="auth-side">
             {isLogin ? (
               <>
-                <div className="qr-box">
-                  {qr ? (
-                    <img src={qr} alt="QR code" width="156" height="156" draggable="false" />
+                <div className={`qr-box qr-state-${qrState}`}>
+                  {qrImage && qrState !== 'expired' && qrState !== 'denied' && qrState !== 'unavailable' ? (
+                    <img src={qrImage} alt="QR code for logging in" width="156" height="156" draggable="false" />
                   ) : (
                     <div className="qr-placeholder">
                       <QrGlyph size={44} />
                     </div>
                   )}
+                  {qrState === 'approved' ? (
+                    <div className="qr-overlay">
+                      <Spinner size={28} />
+                      <span>Approved — finishing sign-in…</span>
+                    </div>
+                  ) : null}
+                  {qrState === 'expired' || qrState === 'denied' ? (
+                    <div className="qr-overlay">
+                      <span>{qrState === 'denied' ? 'Sign-in denied' : 'QR code expired'}</span>
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => setQrNonce((n) => n + 1)}>
+                        Refresh QR
+                      </button>
+                    </div>
+                  ) : null}
+                  {qrState === 'unavailable' ? (
+                    <div className="qr-overlay">
+                      <span>QR login is unavailable right now.</span>
+                      <button type="button" className="btn btn-ghost btn-small" onClick={() => setQrNonce((n) => n + 1)}>
+                        Try again
+                      </button>
+                    </div>
+                  ) : null}
                 </div>
                 <div className="auth-side-title">Log in with QR Code</div>
-                <p className="auth-side-sub">Scan with Parallax on your phone to log in instantly.</p>
-                <button
-                  type="button"
-                  className="auth-passkey"
-                  onClick={() => setError('Passkey sign-in is coming in a later milestone. Use your password for now.')}
-                >
+                <p className="auth-side-sub">
+                  {qrState === 'pending' || qrState === 'approved'
+                    ? 'Scan with Parallax on your phone to log in instantly.'
+                    : qrState === 'expired' || qrState === 'denied'
+                      ? 'That code is no longer valid. Refresh it to try again.'
+                      : 'Scan with Parallax on your phone to log in instantly.'}
+                </p>
+                <button type="button" className="auth-passkey" disabled={passkeyBusy} onClick={passkeyLoginNow}>
                   <PasskeyIcon size={18} />
-                  <span>Sign in with a Passkey</span>
+                  <span>{passkeyBusy ? 'Waiting for your passkey…' : 'Sign in with a Passkey'}</span>
                 </button>
               </>
             ) : (
@@ -312,6 +452,334 @@ function AuthPage({ mode, onAuth, navigate, notice }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function AuthScaffold({ children, tagline = 'Different angles. Same room.' }) {
+  return (
+    <div className="auth-page">
+      <AuthArt />
+      <div className="auth-wrap">
+        <div className="auth-brand">
+          <ParallaxMark size={42} />
+          <span className="auth-brand-name">Parallax</span>
+        </div>
+        <div className="auth-card auth-card-single">
+          <div className="auth-main">{children}</div>
+        </div>
+        <p className="auth-tagline">{tagline}</p>
+      </div>
+    </div>
+  );
+}
+
+function ForgotPasswordPage({ navigate }) {
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      // The server answers identically for known and unknown emails, and the
+      // UI copy stays uniform too so this page can't be used to enumerate.
+      await requestPasswordReset(email.trim());
+      setSent(true);
+    } catch (err) {
+      setError((err && err.message) || 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthScaffold>
+      <h1>Forgot your password?</h1>
+      <p className="auth-sub">Enter the email on your account and we'll send you a link to reset your password.</p>
+      {error ? (
+        <div className="auth-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {sent ? (
+        <div className="auth-notice auth-sent" role="status">
+          If an account exists for <strong>{email.trim()}</strong>, we've sent instructions to reset your password. Check your
+          inbox.
+        </div>
+      ) : (
+        <form onSubmit={submit} autoComplete="on">
+          <label htmlFor="forgot-email">
+            EMAIL <span className="req">*</span>
+          </label>
+          <input
+            id="forgot-email"
+            name="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            autoFocus
+            required
+          />
+          <button type="submit" className="btn btn-primary auth-submit" disabled={busy || !email.trim()}>
+            {busy ? 'Sending…' : 'Send Reset Link'}
+          </button>
+        </form>
+      )}
+      <p className="auth-switch">
+        <a
+          href="/reset-password"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('/reset-password');
+          }}
+        >
+          I have a reset token
+        </a>
+      </p>
+      <p className="auth-switch">
+        <a
+          href="/login"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('/login');
+          }}
+        >
+          Back to Log In
+        </a>
+      </p>
+    </AuthScaffold>
+  );
+}
+
+function ResetPasswordPage({ initialToken = '', navigate, setNotice }) {
+  const [token, setToken] = useState(initialToken || '');
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    if (!token.trim()) {
+      setError('Paste the reset token from your email.');
+      return;
+    }
+    if (pw.length < 8) {
+      setError('Your new password needs at least 8 characters.');
+      return;
+    }
+    if (pw !== pw2) {
+      setError("Those passwords don't match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await confirmPasswordReset(token.trim(), pw);
+      setNotice && setNotice('Password updated. Log in with your new password.');
+      navigate('/login');
+    } catch (err) {
+      setError((err && err.message) || 'That reset token is invalid or expired.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthScaffold>
+      <h1>Reset your password</h1>
+      <p className="auth-sub">Paste the token from your reset email and choose a new password.</p>
+      {error ? (
+        <div className="auth-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+      <form onSubmit={submit} autoComplete="off">
+        <label htmlFor="reset-token">
+          RESET TOKEN <span className="req">*</span>
+        </label>
+        <input id="reset-token" value={token} onChange={(e) => setToken(e.target.value)} autoFocus={!initialToken} required />
+        <label htmlFor="reset-new-password">
+          NEW PASSWORD <span className="req">*</span>
+        </label>
+        <input
+          id="reset-new-password"
+          type="password"
+          value={pw}
+          onChange={(e) => setPw(e.target.value)}
+          autoComplete="new-password"
+          minLength={8}
+          required
+        />
+        <label htmlFor="reset-confirm-password">
+          CONFIRM NEW PASSWORD <span className="req">*</span>
+        </label>
+        <input
+          id="reset-confirm-password"
+          type="password"
+          value={pw2}
+          onChange={(e) => setPw2(e.target.value)}
+          autoComplete="new-password"
+          minLength={8}
+          required
+        />
+        <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
+          {busy ? 'Saving…' : 'Reset Password'}
+        </button>
+      </form>
+      <p className="auth-switch">
+        <a
+          href="/login"
+          onClick={(e) => {
+            e.preventDefault();
+            navigate('/login');
+          }}
+        >
+          Back to Log In
+        </a>
+      </p>
+    </AuthScaffold>
+  );
+}
+
+function VerifyEmailPage({ initialToken = '', navigate, setNotice }) {
+  const [token, setToken] = useState(initialToken || '');
+  const [state, setState] = useState('idle');
+  const [error, setError] = useState('');
+
+  async function confirm() {
+    setError('');
+    if (!token.trim()) {
+      setError('Enter the verification token from your email.');
+      return;
+    }
+    setState('busy');
+    try {
+      await confirmEmailVerification(token.trim());
+      setState('done');
+      setNotice && setNotice('Email verified.');
+    } catch (err) {
+      setError((err && err.message) || 'That verification token is invalid or expired.');
+      setState('idle');
+    }
+  }
+
+  return (
+    <AuthScaffold>
+      <h1>Verify your email</h1>
+      {state === 'done' ? (
+        <>
+          <div className="auth-notice auth-sent" role="status">
+            Your email is verified. You can head back to Parallax.
+          </div>
+          <button type="button" className="btn btn-primary auth-submit" onClick={() => navigate('/login')}>
+            Continue
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="auth-sub">Paste your verification token to finish verifying your email.</p>
+          {error ? (
+            <div className="auth-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          <label htmlFor="verify-token">VERIFICATION TOKEN</label>
+          <input id="verify-token" value={token} onChange={(e) => setToken(e.target.value)} autoFocus={!initialToken} />
+          <button type="button" className="btn btn-primary auth-submit" disabled={state === 'busy'} onClick={confirm}>
+            {state === 'busy' ? 'Verifying…' : 'Verify Email'}
+          </button>
+          <p className="auth-switch">
+            <a
+              href="/login"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/login');
+              }}
+            >
+              Back to Log In
+            </a>
+          </p>
+        </>
+      )}
+    </AuthScaffold>
+  );
+}
+
+function QrApprovePage({ id, code, navigate, user }) {
+  const [state, setState] = useState('idle');
+  const [error, setError] = useState('');
+
+  async function approve() {
+    setError('');
+    setState('busy');
+    try {
+      await approveQrLogin(id, code);
+      setState('approved');
+    } catch (err) {
+      setError((err && err.message) || 'Could not approve that sign-in.');
+      setState('idle');
+    }
+  }
+
+  async function deny() {
+    setError('');
+    setState('busy');
+    try {
+      await denyQrLogin(id, code);
+      setState('denied');
+    } catch (err) {
+      setError((err && err.message) || 'Could not deny that sign-in.');
+      setState('idle');
+    }
+  }
+
+  return (
+    <AuthScaffold>
+      {state === 'approved' ? (
+        <>
+          <h1>Device approved</h1>
+          <p className="auth-sub">You can head back to your computer — it will be signed in in a moment.</p>
+          <button type="button" className="btn btn-primary auth-submit" onClick={() => navigate('/')}>
+            Continue to Parallax
+          </button>
+        </>
+      ) : state === 'denied' ? (
+        <>
+          <h1>Sign-in denied</h1>
+          <p className="auth-sub">No one was signed in. If that wasn't you, your account is still safe.</p>
+          <button type="button" className="btn btn-primary auth-submit" onClick={() => navigate('/')}>
+            Continue to Parallax
+          </button>
+        </>
+      ) : (
+        <>
+          <h1>Approve QR sign-in?</h1>
+          <p className="auth-sub">
+            A device is trying to log in as <strong>{(user && (user.displayName || user.username)) || 'your account'}</strong>.
+            Only approve this if it's your device.
+          </p>
+          {error ? (
+            <div className="auth-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          <div className="qr-approve-actions">
+            <button type="button" className="btn btn-primary auth-submit" disabled={state === 'busy'} onClick={approve}>
+              {state === 'busy' ? 'Working…' : 'Approve Sign-In'}
+            </button>
+            <button type="button" className="btn btn-danger auth-submit" disabled={state === 'busy'} onClick={deny}>
+              Deny
+            </button>
+          </div>
+        </>
+      )}
+    </AuthScaffold>
   );
 }
 
@@ -442,6 +910,25 @@ export default function App() {
       return <Splash />;
     }
     return <AuthPage mode={route.name} onAuth={onAuth} navigate={navigate} notice={notice} />;
+  }
+
+  if (route.name === 'forgot') return <ForgotPasswordPage navigate={navigate} />;
+  if (route.name === 'reset')
+    return <ResetPasswordPage initialToken={route.token} navigate={navigate} setNotice={setNotice} />;
+  if (route.name === 'verify-email')
+    return <VerifyEmailPage initialToken={route.token} navigate={navigate} setNotice={setNotice} />;
+  if (route.name === 'qr') {
+    if (!token || !user) {
+      return (
+        <AuthPage
+          mode="login"
+          onAuth={onAuth}
+          navigate={navigate}
+          notice="Log in to approve this QR sign-in."
+        />
+      );
+    }
+    return <QrApprovePage id={route.id} code={route.code} navigate={navigate} user={user} />;
   }
 
   if (route.name === 'notfound') return <NotFound navigate={navigate} />;

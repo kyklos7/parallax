@@ -394,6 +394,18 @@ export const revokeOtherSessions = () => api('/api/users/@me/sessions?includeCur
 export const exportAccount = () => api('/api/users/@me/export');
 export const disableAccount = (password) => api('/api/users/@me/disable', { method: 'POST', body: { password } });
 export const deleteAccount = (password) => api('/api/users/@me', { method: 'DELETE', body: { password } });
+export const requestPasswordReset = (email) =>
+  api('/api/auth/password-reset/request', { method: 'POST', body: { email }, token: '' });
+export const confirmPasswordReset = (token, newPassword) =>
+  api('/api/auth/password-reset/confirm', { method: 'POST', body: { token, newPassword }, token: '' });
+export const requestEmailVerification = () =>
+  api('/api/auth/email/verify/request', { method: 'POST', body: {} });
+export const confirmEmailVerification = (token) =>
+  api('/api/auth/email/verify/confirm', { method: 'POST', body: { token }, token: '' });
+export const passkeyLoginOptions = (username) =>
+  api('/api/auth/passkeys/options', { method: 'POST', body: username ? { username } : {}, token: '' });
+export const passkeyLogin = (challenge, response) =>
+  api('/api/auth/passkeys/login', { method: 'POST', body: { challenge, response }, token: '' });
 export const createQrLogin = () => api('/api/auth/qr', { method: 'POST', body: {}, token: '' });
 export const pollQrLogin = (id, code) =>
   api(`/api/auth/qr/${encodeURIComponent(id)}?code=${encodeURIComponent(code)}`, { token: '' });

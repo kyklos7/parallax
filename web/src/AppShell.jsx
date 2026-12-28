@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Avatar, { colorFor } from './Avatar.jsx';
+import Avatar, { colorFor, textColorFor } from './Avatar.jsx';
 import {
   BellIcon,
   ChevronIcon,
+  ClipIcon,
   CloseIcon,
   CrownIcon,
   DoorIcon,
@@ -68,7 +69,9 @@ import ForwardModal from './components/ForwardModal.jsx';
 import PollModal from './components/PollModal.jsx';
 import PollCard from './components/PollCard.jsx';
 import SoundboardModal from './components/SoundboardModal.jsx';
+import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
+import { uploadFileWithProgress } from './lib/upload.js';
 import {
   API_BASE,
   ackChannel,
@@ -243,7 +246,11 @@ function RailGuildButton({ guild, active, onSelect, onGuildContextMenu }) {
       <span className={`rail-pill ${active ? 'active' : ''}`} />
       <button
         className={`rail-guild ${active ? 'active' : ''}`}
-        style={{ background: guild.icon ? undefined : colorFor(guild.id) }}
+        style={
+          guild.icon
+            ? undefined
+            : { background: colorFor(guild.id), color: textColorFor(colorFor(guild.id)) }
+        }
         title={guild.name}
         aria-label={guild.name}
         onContextMenu={(e) => onGuildContextMenu && onGuildContextMenu(guild, e)}
@@ -1065,6 +1072,13 @@ function Chat({
   const [highlightId, setHighlightId] = useState(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
+  const [attachments, setAttachments] = useState([]);
+  const [dragOver, setDragOver] = useState(false);
+  const attachInputRef = useRef(null);
+  const attachSeq = useRef(0);
+  const dragDepth = useRef(0);
+  const attachmentsRef = useRef([]);
+  attachmentsRef.current = attachments;
   const scrollRef = useRef(null);
   const taRef = useRef(null);
   const atBottomRef = useRef(true);
@@ -1145,6 +1159,168 @@ function Chat({
     setPollOpen(false);
     lastTypingRef.current = 0;
   }, [channel.id]);
+
+  // Attachment helpers ------------------------------------------------------
+  const revokePreview = (it) => {
+    if (it && it.preview) {
+      try {
+        URL.revokeObjectURL(it.preview);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  function uploadItem(key, file) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    setAttachments((prev) =>
+      prev.map((it) =>
+        it.key === key ? { ...it, status: 'uploading', progress: 0, error: null, controller } : it
+      )
+    );
+    uploadFileWithProgress(file, {
+      channelId: channel.id,
+      signal: controller ? controller.signal : undefined,
+      onProgress: (p) =>
+        setAttachments((prev) => prev.map((it) => (it.key === key ? { ...it, progress: p } : it))),
+    })
+      .then((res) =>
+        setAttachments((prev) =>
+          prev.map((it) =>
+            it.key === key
+              ? { ...it, status: 'done', progress: 100, id: res && res.id, url: res && res.url, controller: null }
+              : it
+          )
+        )
+      )
+      .catch((err) => {
+        if (err && err.cancelled) return;
+        setAttachments((prev) =>
+          prev.map((it) =>
+            it.key === key
+              ? { ...it, status: 'error', error: (err && err.message) || 'Upload failed', controller: null }
+              : it
+          )
+        );
+      });
+  }
+
+  function addFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+    const accepted = [];
+    let tooBig = 0;
+    for (const file of files) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        tooBig += 1;
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (tooBig) onToast && onToast(`${tooBig} file${tooBig === 1 ? ' is' : 's are'} over 25 MB — that's the upload limit.`);
+    const room = MAX_ATTACHMENTS - attachmentsRef.current.length;
+    if (accepted.length > room) {
+      onToast && onToast(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
+      accepted.length = Math.max(0, room);
+    }
+    if (!accepted.length) return;
+    const newItems = accepted.map((file) => ({
+      key: `att-${++attachSeq.current}`,
+      file,
+      name: file.name || 'image.png',
+      size: file.size,
+      preview: /^image\//.test(file.type || '') ? URL.createObjectURL(file) : null,
+      status: 'uploading',
+      progress: 0,
+      id: null,
+      error: null,
+      controller: null,
+    }));
+    attachmentsRef.current = [...attachmentsRef.current, ...newItems];
+    setAttachments((prev) => [...prev, ...newItems]);
+    newItems.forEach((it) => uploadItem(it.key, it.file));
+    requestAnimationFrame(() => {
+      if (taRef.current) taRef.current.focus();
+    });
+  }
+
+  function removeAttachment(key) {
+    const target = attachmentsRef.current.find((it) => it.key === key);
+    if (target) {
+      try {
+        target.controller && target.controller.abort();
+      } catch {
+        /* ignore */
+      }
+      revokePreview(target);
+    }
+    setAttachments((prev) => prev.filter((it) => it.key !== key));
+  }
+
+  function retryAttachment(key) {
+    const target = attachmentsRef.current.find((it) => it.key === key);
+    if (target && target.file) uploadItem(key, target.file);
+  }
+
+  function clearAttachments() {
+    attachmentsRef.current.forEach((it) => {
+      try {
+        it.controller && it.controller.abort();
+      } catch {
+        /* ignore */
+      }
+      revokePreview(it);
+    });
+    attachmentsRef.current = [];
+    setAttachments([]);
+  }
+
+  useEffect(
+    () => () => {
+      attachmentsRef.current.forEach((it) => {
+        try {
+          it.controller && it.controller.abort();
+        } catch {
+          /* ignore */
+        }
+        revokePreview(it);
+      });
+    },
+    []
+  );
+
+  function hasDraggedFiles(e) {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    const types = Array.from(dt.types || []);
+    return types.includes('Files');
+  }
+
+  const dropProps = {
+    onDragEnter: (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDragOver(true);
+    },
+    onDragOver: (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: (e) => {
+      if (!hasDraggedFiles(e)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (!dragDepth.current) setDragOver(false);
+    },
+    onDrop: (e) => {
+      if (!hasDraggedFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragOver(false);
+      addFiles(e.dataTransfer.files);
+    },
+  };
 
   // Dismiss the quick reaction bar on the next outside click.
   useEffect(() => {
@@ -1228,8 +1404,15 @@ function Chat({
 
   async function submit() {
     let text = draft.trim();
-    if (!text) return;
+    const readyAttachments = attachmentsRef.current.filter((a) => a.status === 'done' && a.id);
+    const uploadingCount = attachmentsRef.current.filter((a) => a.status === 'uploading').length;
+    if (uploadingCount) {
+      onToast && onToast('Hold on — your uploads are still finishing.');
+      return;
+    }
+    if (!text && !readyAttachments.length) return;
     const opts = {};
+    if (readyAttachments.length) opts.attachmentIds = readyAttachments.map((a) => a.id);
     let runExternal = null;
     if (cmdList.length && cmdToken !== null) {
       chooseCommand(cmdList[0]);
@@ -1286,6 +1469,7 @@ function Chat({
     setReplyTarget(null);
     try {
       await onSend(text, replyTo, opts);
+      clearAttachments();
     } catch {
       setDraft(text);
       if (replyTo) setReplyTarget(replyTarget);
@@ -1612,6 +1796,7 @@ function Chat({
       <div
         className={`messages ${display === 'compact' ? 'compact' : ''}`}
         ref={scrollRef}
+        {...dropProps}
         onScroll={(e) => {
           const el = e.currentTarget;
           atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1659,7 +1844,7 @@ function Chat({
         </div>
       </div>
 
-      <div className="composer-wrap">
+      <div className={`composer-wrap ${dragOver ? 'is-dragging' : ''}`} {...dropProps}>
         <TypingIndicator users={typingUsers} />
         {emojiOpen ? (
           <div className="composer-pop">
@@ -1769,7 +1954,25 @@ function Chat({
             </button>
           </div>
         ) : null}
+        <ComposerAttachments items={attachments} onRemove={removeAttachment} onRetry={retryAttachment} />
         <div className="composer">
+          {dragOver ? (
+            <div className="attach-drop" aria-hidden="true">
+              <ClipIcon size={28} />
+              <span>Drop files to upload</span>
+            </div>
+          ) : null}
+          <input
+            ref={attachInputRef}
+            type="file"
+            multiple
+            hidden
+            aria-label="Upload files"
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
           {composerMenu ? (
             <div className="composer-menu" role="menu">
               <button
@@ -1805,12 +2008,36 @@ function Chat({
           >
             <PlusIcon size={20} />
           </button>
+          <button
+            type="button"
+            className="composer-plus composer-attach"
+            aria-label="Attach files"
+            title="Upload files"
+            onClick={() => attachInputRef.current && attachInputRef.current.click()}
+          >
+            <ClipIcon size={20} />
+          </button>
           <textarea
             ref={taRef}
             rows={1}
             value={draft}
             onChange={onDraftChange}
             onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              const cd = e.clipboardData;
+              if (!cd) return;
+              let files = Array.from(cd.files || []);
+              if (!files.length && cd.items) {
+                files = Array.from(cd.items)
+                  .filter((it) => it.kind === 'file')
+                  .map((it) => it.getAsFile())
+                  .filter(Boolean);
+              }
+              if (files.length) {
+                e.preventDefault();
+                addFiles(files);
+              }
+            }}
             placeholder={composerPlaceholder}
             aria-label={composerPlaceholder}
             maxLength={2000}
@@ -3105,7 +3332,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       };
     }
 
-    connect();
+    // Wait for the page to finish loading before opening the gateway socket so
+    // a load-time redirect can't interrupt the handshake (shows up as console
+    // errors in Firefox).
+    const startConnect = () => {
+      if (!stopped) connect();
+    };
+    if (typeof document !== 'undefined' && document.readyState !== 'complete') {
+      window.addEventListener('load', startConnect, { once: true });
+    } else {
+      setTimeout(startConnect, 0);
+    }
     pingTimer = setInterval(() => {
       const sock = wsRef.current;
       if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: 'PING' }));
@@ -3113,6 +3350,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
     return () => {
       stopped = true;
+      window.removeEventListener('load', startConnect);
       clearTimeout(retryTimer);
       clearInterval(pingTimer);
       try {
@@ -3412,9 +3650,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       const cid = channelRef.current;
       if (!cid) return;
       const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const msg = opts.tts
-        ? await sendMessageFull(cid, { content, nonce, ...(replyTo ? { replyTo } : {}), tts: true })
-        : await sendMessage(cid, content, nonce, replyTo);
+      const attachmentIds = Array.isArray(opts.attachmentIds) ? opts.attachmentIds.filter(Boolean) : [];
+      const msg =
+        opts.tts || attachmentIds.length
+          ? await sendMessageFull(cid, {
+              content,
+              nonce,
+              ...(replyTo ? { replyTo } : {}),
+              ...(opts.tts ? { tts: true } : {}),
+              ...(attachmentIds.length ? { attachmentIds } : {}),
+            })
+          : await sendMessage(cid, content, nonce, replyTo);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
     },
     []
@@ -3583,6 +3829,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       setDms(arr);
       setDmsLoaded(true);
       return arr;
+    } catch {
+      return null;
+    }
+  }
+
+  async function refreshUser() {
+    try {
+      const me = await fetchMe();
+      if (me) onUserUpdate && onUserUpdate(me);
+      return me;
     } catch {
       return null;
     }
@@ -4374,6 +4630,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               <div className="no-guild-user">
                 <Avatar user={user} size={28} status="online" />
                 <span>{user.displayName || user.username}</span>
+                <button className="link-btn" aria-label="User settings" onClick={() => setSettingsOpen(true)}>
+                  Settings
+                </button>
                 <button className="link-btn" onClick={() => onLogout?.()}>
                   Log Out
                 </button>
@@ -4594,6 +4853,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onBannerUpload={handleBannerUpload}
           onBannerRemove={handleBannerRemove}
           onRefreshDms={refreshDms}
+          onRefreshUser={refreshUser}
           onToast={showToast}
         />
       ) : null}

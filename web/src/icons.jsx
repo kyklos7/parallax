@@ -221,6 +221,24 @@ export const VideoIcon = ({ size = 20, ...p }) => (
   </Svg>
 );
 
+export const FileIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M6 2.5h7.2L19 8.3V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1-1.5Zm1.5 2V20h10V9h-4.7V4.5H7.5ZM14 6.3V7.5h1.9L14 6.3ZM9.2 12h5.6v1.6H9.2V12Zm0 3.4h5.6V17H9.2v-1.6Z" fill="currentColor" />
+  </Svg>
+);
+
+export const ClipIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M16.4 6.3a4.6 4.6 0 0 0-6.5 0l-6 6a3 3 0 0 0 4.2 4.3l6.2-6.1a1 1 0 0 0-1.4-1.4l-6.2 6.1a1 1 0 0 1-1.4-1.4l6-6a2.6 2.6 0 0 1 3.7 3.7l-6.2 6.1a1 1 0 0 0 1.4 1.4l6.2-6.1a4.6 4.6 0 0 0 0-6.6Z" fill="currentColor" />
+  </Svg>
+);
+
+export const RetryIcon = ({ size = 16, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 5V2L7.5 6 12 10V7a5 5 0 1 1-4.7 6.7l-1.9.7A7 7 0 1 0 12 5Z" fill="currentColor" />
+  </Svg>
+);
+
 export const UserPlusIcon = ({ size = 20, ...p }) => (
   <Svg size={size} {...p}>
     <path d="M9 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm0 8c3.9 0 7 2.1 7 5v1H2v-1c0-2.9 3.1-5 7-5Zm10-8h2v3h3v2h-3v3h-2v-3h-3V9h3V6Z" fill="currentColor" />

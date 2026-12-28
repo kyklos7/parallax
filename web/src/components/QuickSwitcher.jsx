@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HashIcon, SearchIcon, VolumeIcon } from '../icons.jsx';
-import { colorFor } from '../Avatar.jsx';
+import { colorFor, textColorFor } from '../Avatar.jsx';
 
 function flatten(guilds) {
   const items = [];
@@ -151,7 +151,7 @@ export default function QuickSwitcher({ guilds, activeGuildId, onClose, onNaviga
               >
                 <span
                   className="qs-icon"
-                  style={item.kind === 'guild' ? { background: item.color, color: '#fff' } : undefined}
+                  style={item.kind === 'guild' ? { background: item.color, color: textColorFor(item.color) } : undefined}
                 >
                   {item.kind === 'guild' ? (
                     (item.name || '?').slice(0, 2).toUpperCase()

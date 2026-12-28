@@ -359,7 +359,12 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       const pinHead = heads.indexOf('Pinned');
       const dmHead = heads.indexOf('Direct Messages');
       assert(pinHead >= 0 && dmHead >= 0 && pinHead < dmHead, `pinned DM section not above Direct Messages: ${heads.join(',')}`);
-      const me = await api(world, '/api/users/@me', { token: pinOwner.token });
+      let me = null;
+      for (let i = 0; i < 24; i++) {
+        me = await api(world, '/api/users/@me', { token: pinOwner.token });
+        if (me.data.pinnedChannels.includes(second.id) && me.data.pinnedDms.includes(dm.id)) break;
+        await sleep(250);
+      }
       assert(me.data.pinnedChannels.includes(second.id), 'pinnedChannels not persisted');
       assert(me.data.pinnedDms.includes(dm.id), 'pinnedDms not persisted');
       return `pinned #${second.name} renders above #general; pinned DM above Direct Messages; API prefs persisted`;

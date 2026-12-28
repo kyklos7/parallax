@@ -1,0 +1,558 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api, newPage } from '../lib/helpers.mjs';
+import {
+  addMember,
+  createChannel,
+  createGuild,
+  postMessage,
+  registerUser,
+  sleep,
+  tinyPng,
+  wsClient,
+} from '../lib/p2.mjs';
+
+async function openGuildChannel(browser, world, token, guild, channel = null, opts = {}) {
+  const p = await newPage(browser, { token, ...opts });
+  const cid = channel ? channel.id : guild.generalId;
+  await p.page.goto(`${world.web}/channels/${guild.id}/${cid}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+  return p;
+}
+
+async function openSettings(page) {
+  await page.click('button[aria-label="User settings"]');
+  await page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+}
+
+async function sendComposer(page, text) {
+  const ta = page.locator('textarea[aria-label^="Message #"]').first();
+  await ta.click();
+  await ta.fill(text);
+  await ta.press('Enter');
+}
+
+async function joinVoice(page) {
+  await page.locator('.voice-lobby button', { hasText: 'Join Voice' }).click();
+  await page.waitForSelector('[data-voice-call] [data-voice-tile]', { timeout: 20000 });
+}
+
+export default async function finalUiSuite({ world, browser, t }) {
+  await t.check('[F10] voice safety code identical for two peers, changes when third peer joins', async () => {
+    const aUser = await registerUser(world, 'f10va', 'F10 Voice A');
+    const bUser = await registerUser(world, 'f10vb', 'F10 Voice B');
+    const cUser = await registerUser(world, 'f10vc', 'F10 Voice C');
+    const guild = await createGuild(world, aUser, 'F10 Voice Safety');
+    await addMember(world, guild, aUser, bUser);
+    await addMember(world, guild, aUser, cUser);
+    const vcRes = await createChannel(world, aUser.token, guild.id, {
+      name: `qa-safety-${world.tag}`,
+      type: 2,
+    });
+    eq(vcRes.status, 201, 'safety voice channel create');
+    const vc = vcRes.data;
+    const a = await newPage(browser, { token: aUser.token });
+    const b = await newPage(browser, { token: bUser.token });
+    const c = await newPage(browser, { token: cUser.token });
+    try {
+      const url = `${world.web}/channels/${guild.id}/${vc.id}`;
+      await Promise.all([
+        a.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        b.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        c.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ]);
+      await Promise.all([
+        a.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+        b.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+        c.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
+      ]);
+      await joinVoice(a.page);
+      await joinVoice(b.page);
+      for (const pg of [a.page, b.page]) {
+        await pg.click('[data-testid="voice-safety-open"]');
+        await pg.waitForSelector('[data-testid="voice-safety-popover"]', { timeout: 8000 });
+      }
+      const readCode = async (pg) => {
+        let text = '';
+        for (let i = 0; i < 40; i++) {
+          text = (await pg.locator('[data-testid="voice-safety-code"]').innerText()).trim();
+          if (text && text !== '—') return text;
+          await sleep(250);
+        }
+        return text;
+      };
+      const codeA1 = await readCode(a.page);
+      const codeB1 = await readCode(b.page);
+      assert(codeA1 && codeA1 !== '—', `safety code A missing: ${codeA1}`);
+      eq(codeA1, codeB1, 'two-peer safety codes differ');
+
+      await joinVoice(c.page);
+      await a.page.waitForFunction(
+        (prev) => {
+          const el = document.querySelector('[data-testid="voice-safety-code"]');
+          const t = (el?.textContent || '').trim();
+          return t && t !== '—' && t !== prev;
+        },
+        codeA1,
+        { timeout: 15000 }
+      );
+      const codeA2 = (await a.page.locator('[data-testid="voice-safety-code"]').innerText()).trim();
+      const codeB2 = await readCode(b.page);
+      assert(codeA2 !== codeA1, 'safety code did not change after third peer joined');
+      eq(codeA2, codeB2, 'three-peer safety codes differ between A and B');
+      return `2-peer code ${codeA1} matched; 3-peer code changed to ${codeA2} and matched`;
+    } finally {
+      await a.ctx.close();
+      await b.ctx.close();
+      await c.ctx.close();
+    }
+  });
+
+  await t.check('[F10] voice stats/Region Automatic + mic-sound test buttons present', async () => {
+    const owner = await registerUser(world, 'f10so', 'F10 Stats');
+    const guild = await createGuild(world, owner, 'F10 Stats');
+    const vcRes = await createChannel(world, owner.token, guild.id, {
+      name: `qa-stats-${world.tag}`,
+      type: 2,
+    });
+    eq(vcRes.status, 201, 'stats voice channel create');
+    const vc = vcRes.data;
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${vc.id}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await p.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 });
+      await joinVoice(p.page);
+      const region = p.page.locator('[data-testid="voice-region"]');
+      await region.waitFor({ timeout: 10000 });
+      includes(await region.innerText(), 'Automatic', 'voice region');
+      const stats = p.page.locator('[data-testid="voice-connection-stats"]');
+      await stats.waitFor({ timeout: 10000 });
+      includes(await stats.innerText(), 'RTT', 'voice stats text');
+
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Voice & Video")');
+      await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 10000 });
+      await p.page.waitForSelector('[data-testid="speaker-test"]', { timeout: 10000 });
+      return 'Region: Automatic + RTT/Jitter/Loss stats shown; mic test + speaker sound test buttons present';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] event recurrence interval/count/byWeekday/until saves and reloads in UI', async () => {
+    const owner = await registerUser(world, 'f10eo', 'F10 Event Rec');
+    const guild = await createGuild(world, owner, 'F10 Recurrence');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.locator(`.rail-guild[aria-label^="${guild.name}"]`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'Server Events' }).click();
+      await p.page.waitForSelector('.events-modal[aria-label="Server events"]', { timeout: 10000 });
+      await p.page.locator('button', { hasText: 'New Event' }).click();
+      const eventName = `qa-recur-${world.tag}`;
+      await p.page.fill('#ev-name', eventName);
+      const local = (ms) =>
+        p.page.evaluate((offset) => {
+          const d = new Date(Date.now() + offset);
+          const pad = (n) => String(n).padStart(2, '0');
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }, ms);
+      await p.page.fill('#ev-start', await local(3 * 60 * 60 * 1000));
+      await p.page.selectOption('#ev-repeat', 'weekly');
+      await p.page.waitForSelector('[data-testid="event-recurrence-fields"]', { timeout: 8000 });
+      await p.page.fill('#ev-interval', '2');
+      await p.page.fill('#ev-count', '3');
+      await p.page.click('[data-testid="event-weekday-1"]');
+      await p.page.fill('#ev-until', await local(30 * 24 * 60 * 60 * 1000));
+      await p.page.locator('.event-form button[type="submit"]').click();
+      await p.page.locator('.event-card', { hasText: eventName }).first().waitFor({ timeout: 12000 });
+      const events = await api(world, `/api/guilds/${guild.id}/events?limit=50`, { token: owner.token });
+      const ev = events.data.find((e) => e.name === eventName);
+      assert(ev && ev.recurrence, 'event missing recurrence');
+      eq(ev.recurrence.frequency, 'weekly', 'recurrence frequency');
+      eq(ev.recurrence.interval, 2, 'recurrence interval');
+      eq(ev.recurrence.count, 3, 'recurrence count');
+      eq(ev.recurrence.byWeekday?.join(','), '1', 'recurrence byWeekday');
+      assert(ev.recurrence.until > Date.now(), 'recurrence until missing');
+
+      await p.page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      await p.page.locator(`.rail-guild[aria-label^="${guild.name}"]`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'Server Events' }).click();
+      await p.page.waitForSelector('.events-modal[aria-label="Server events"]', { timeout: 10000 });
+      const reloaded = p.page.locator(`.event-card[data-event-id="${ev.id}"]`);
+      await reloaded.waitFor({ timeout: 10000 });
+      const text = await reloaded.innerText();
+      includes(text, 'every 2 weeks', 'reloaded recurrence text');
+      includes(text, '3', 'reloaded recurrence count');
+      return `saved recurrence weekly/2/count3/byWeekday[1]/until; card reload shows: ${text.replace(/\s+/g, ' ').slice(0, 140)}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] mention as-you-type mirror + title flash on mention', async () => {
+    const owner = await registerUser(world, 'f10mo', 'F10 Mention');
+    const member = await registerUser(world, 'f10mm', 'F10 Mention Mate');
+    const guild = await createGuild(world, owner, 'F10 Mention');
+    await addMember(world, guild, owner, member);
+    const otherGuild = await createGuild(world, owner, 'F10 Other Guild');
+    await addMember(world, otherGuild, owner, member);
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const ta = p.page.locator('textarea[aria-label^="Message #"]').first();
+      await ta.fill(`@${member.username} hello`);
+      await p.page.waitForSelector('.composer-mirror mark.draft-mention', { timeout: 5000 });
+      includes(await p.page.locator('.composer-mirror mark.draft-mention').first().innerText(), '@', 'mirror mention text');
+      await ta.fill('');
+      await sleep(300);
+      const msg = await postMessage(world, member.token, otherGuild.generalId, {
+        content: `<@${owner.id}> qa-title-flash-${world.tag}`,
+      });
+      eq(msg.status, 201, 'mention message in other guild');
+      await p.page.waitForFunction(() => (document.title || '').includes('New mention'), null, {
+        timeout: 6000,
+      });
+      return 'mirror highlights typed @mention; mention in non-active guild flashes document.title';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] Active Now cards show friend activity', async () => {
+    const owner = await registerUser(world, 'f10ao', 'F10 Active');
+    const friend = await registerUser(world, 'f10af', 'F10 Active Pal');
+    const req = await api(world, '/api/friends/requests', {
+      method: 'POST',
+      token: owner.token,
+      body: { username: friend.username },
+    });
+    eq(req.status, 201, 'friend request');
+    eq((await api(world, `/api/friends/requests/${req.data.id}/accept`, { method: 'POST', token: friend.token, body: {} })).status, 200, 'accept');
+    const act = await api(world, '/api/users/@me', {
+      method: 'PATCH',
+      token: friend.token,
+      body: { activity: { type: 0, name: 'QA Active Game', details: 'QA Lobby' } },
+    });
+    eq(act.status, 200, 'set friend activity');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await p.page.locator('.friends-tab', { hasText: 'Online' }).click();
+      const now = p.page.locator('[data-testid="active-now"]');
+      try {
+        await now.waitFor({ timeout: 12000 });
+        const card = p.page.locator('[data-testid="active-now-card"]', { hasText: friend.displayName });
+        await card.waitFor({ timeout: 10000 });
+        includes(await card.innerText(), 'QA Active Game', 'active card activity');
+      } catch (err) {
+        const apiFriends = await api(world, '/api/friends', { token: owner.token });
+        const dbg = await p.page.evaluate(() => ({
+          tabs: [...document.querySelectorAll('.friends-tab')].map((t) => (t.textContent || '').trim()),
+          body: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 300),
+        }));
+        throw new Error(
+          `${err.message} | apiFriends=${JSON.stringify(
+            apiFriends.data.friends?.map((f) => ({ name: f.user?.displayName, activity: f.user?.activity, status: f.status }))
+          )} ui=${JSON.stringify(dbg)}`
+        );
+      }
+      return `Active Now shows ${friend.displayName} playing QA Active Game`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] server tag opens server info modal', async () => {
+    const owner = await registerUser(world, 'f10to', 'F10 Tag');
+    const guild = await createGuild(world, owner, 'F10 Tag');
+    const tag = `qa${world.tag}`.slice(0, 20);
+    const patch = await api(world, `/api/guilds/${guild.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { tags: [tag] },
+    });
+    eq(patch.status, 200, 'set server tag');
+    const content = `qa-tag-msg-${world.tag}`;
+    await postMessage(world, owner.token, guild.generalId, { content });
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const tagEl = p.page.locator('[data-testid="server-tag"]').first();
+      await tagEl.waitFor({ timeout: 12000 });
+      includes((await tagEl.innerText()).trim().toLowerCase(), tag.slice(0, 8).toLowerCase(), 'server tag text');
+      await tagEl.click();
+      await p.page.waitForSelector('[data-testid="server-info-modal"]', { timeout: 8000 });
+      includes(await p.page.locator('[data-testid="server-info-modal"]').innerText(), guild.name, 'server info name');
+      return `server tag ${tag} opened server info modal`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] create-server icon + template choice creates templated guild', async () => {
+    const user = await registerUser(world, 'f10co', 'F10 Create');
+    const p = await newPage(browser, { token: user.token });
+    const net = [];
+    p.page.on('request', (r) => {
+      if (r.url().includes('/api/')) net.push(`REQ ${r.method()} ${new URL(r.url()).pathname}`);
+    });
+    p.page.on('requestfailed', (r) => net.push(`FAILED ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+    p.page.on('response', (r) => {
+      if (r.url().includes('/api/')) net.push(`RES ${r.request().method()} ${new URL(r.url()).pathname} ${r.status()}`);
+    });
+    try {
+      await p.page.goto(`${world.web}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.no-guild button:has-text("Create a server")', { timeout: 20000 });
+      await p.page.click('.no-guild button:has-text("Create a server")');
+      await p.page.waitForSelector('#server-name', { timeout: 10000 });
+      await p.page.locator('input[aria-label="Upload server icon"]').setInputFiles([
+        { name: 'qa-server-icon.png', mimeType: 'image/png', buffer: tinyPng() },
+      ]);
+      await p.page.waitForFunction(
+        () => {
+          const el = document.querySelector('[data-testid="create-server-icon-preview"]');
+          return el && /url\(/.test(el.style.backgroundImage || '');
+        },
+        null,
+        { timeout: 5000 }
+      );
+      await p.page.click('[data-testid="server-template-club"]');
+      await p.page.waitForFunction(
+        () => document.querySelector('[data-testid="server-template-club"]')?.getAttribute('aria-checked') === 'true',
+        null,
+        { timeout: 5000 }
+      );
+      const guildName = `qa-club-${world.tag}`;
+      await p.page.fill('#server-name', guildName);
+      await p.page.waitForFunction(
+        () => document.querySelector('#server-name')?.value === arguments[0],
+        guildName,
+        { timeout: 3000 }
+      ).catch(() => {});
+      await p.page.waitForTimeout(250);
+      await p.page.locator('.modal-actions button[type="submit"]').click();
+      await p.page.waitForURL((u) => /^\/channels\/\d+\/\d+$/.test(u.pathname), { timeout: 20000 });
+      let created = null;
+      let detail = null;
+      for (let i = 0; i < 40; i++) {
+        const guilds = await api(world, '/api/guilds', { token: user.token });
+        created = guilds.data.find((g) => g.name === guildName);
+        if (created) {
+          detail = await api(world, `/api/guilds/${created.id}`, { token: user.token });
+          if (
+            /^\/uploads\/.+\.png$/.test(detail.data.icon || '') &&
+            detail.data.channels.some((c) => c.name === 'club-voice')
+          ) {
+            break;
+          }
+        }
+        await sleep(250);
+      }
+      assert(created, 'template-created guild missing');
+      if (!/^\/uploads\/.+\.png$/.test(detail.data.icon || '')) {
+        const toastText = (await p.page.locator('.toast').count())
+          ? await p.page.locator('.toast').first().innerText()
+          : '(no toast)';
+        throw new Error(`server icon not saved: list=${created.icon} detail=${detail.data.icon} toast=${JSON.stringify(toastText)} net=${JSON.stringify(net.slice(-8))} channels=${JSON.stringify(detail.data.channels.map((c) => c.name))}`);
+      }
+      const names = detail.data.channels.map((c) => c.name);
+      includes(names.join(','), 'announcements', 'club template announcements channel');
+      includes(names.join(','), 'club-voice', 'club template voice channel');
+      return `created ${guildName} with uploaded icon and Club template channels (${names.length} channels)`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] starter template gallery lists templates and Use Template creates a server', async () => {
+    const user = await registerUser(world, 'f10go', 'F10 Gallery');
+    const p = await newPage(browser, { token: user.token });
+    try {
+      await p.page.goto(`${world.web}/templates`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="templates-gallery"]', { timeout: 15000 });
+      const buttons = p.page.locator('[data-testid^="use-template-"]');
+      await buttons.first().waitFor({ timeout: 8000 });
+      assert((await buttons.count()) >= 3, 'starter template buttons missing');
+      await p.page.click('[data-testid="use-template-friends"]');
+      await p.page.waitForURL((u) => u.pathname.startsWith('/channels/'), { timeout: 20000 });
+      const guilds = await api(world, '/api/guilds', { token: user.token });
+      const created = guilds.data.find((g) => g.name === 'Friends Server');
+      assert(created, 'starter template guild missing');
+      const detail = await api(world, `/api/guilds/${created.id}`, { token: user.token });
+      includes(detail.data.channels.map((c) => c.name).join(','), 'voice-lounge', 'friends template channel');
+      return `gallery listed ${await buttons.count()} templates; Use Template created Friends Server with starter channels`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] onboarding role picker + Server Guide page from server menu', async () => {
+    const owner = await registerUser(world, 'f10ro', 'F10 Onboard');
+    const guild = await createGuild(world, owner, 'F10 Onboarding');
+    const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `qa-gamer-${world.tag}`, permissions: '0' },
+    });
+    eq(roleRes.status, 201, 'onboarding role create');
+    const onb = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: {
+        prompts: [
+          {
+            title: 'Pick your role',
+            options: [{ label: 'Gamer', roleIds: [roleRes.data.id] }],
+          },
+        ],
+      },
+    });
+    eq(onb.status, 200, 'save onboarding prompt');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.click('button[aria-label="Server menu"]');
+      await p.page.locator('.guild-menu-item', { hasText: 'Server Guide' }).click();
+      await p.page.waitForURL((u) => u.pathname === `/guide/${guild.id}`, { timeout: 10000 });
+      await p.page.waitForSelector('[data-testid="server-guide-page"]', { timeout: 12000 });
+      await p.page.locator('.guide-hero', { hasText: guild.name }).waitFor({ timeout: 12000 });
+      const text = await p.page.locator('[data-testid="server-guide-page"]').innerText();
+      includes(text, guild.name, 'guide guild name');
+      includes(text, 'Pick your role', 'guide prompt title');
+      includes(text, 'Gamer', 'guide option label');
+      includes(text, `@${roleRes.data.name}`, 'guide role tag');
+      assert((await p.page.locator('button', { hasText: 'Go to server' }).count()) >= 1, 'guide Go to server missing');
+      return `Server Guide shows onboarding role picker (Gamer → @${roleRes.data.name}) and Go to server`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] markdown bio preview + badge progress + Video Background settings', async () => {
+    const owner = await registerUser(world, 'f10bo', 'F10 Bios');
+    const guild = await createGuild(world, owner, 'F10 Bios');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await openSettings(p.page);
+      await p.page.fill('#settings-bio', '**QA bold bio** https://example.com');
+      const preview = p.page.locator('[data-testid="bio-preview"]');
+      await preview.waitFor({ timeout: 8000 });
+      await preview.locator('strong', { hasText: 'QA bold bio' }).waitFor({ timeout: 5000 });
+      await p.page.click('.settings-nav-item:has-text("Badges")');
+      const progress = p.page.locator('[data-testid="badge-progress"]');
+      await progress.waitFor({ timeout: 8000 });
+      includes(await progress.innerText(), '/5', 'badge progress slots');
+      await p.page.click('.settings-nav-item:has-text("Video Background")');
+      await p.page.waitForSelector('[data-testid="video-background-settings"]', { timeout: 8000 });
+      await p.page.waitForSelector('[data-testid="video-bg-mode"]', { timeout: 8000 });
+      return 'bio markdown preview rendered; badge progress shows x/5 slots; Video Background mode control present';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] Remember me: sessionStorage when off, localStorage when on', async () => {
+    const user = await registerUser(world, 'f10rm', 'F10 Remember');
+    const p1 = await newPage(browser);
+    const p2 = await newPage(browser);
+    try {
+      await p1.page.goto(`${world.web}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p1.page.waitForSelector('#login', { timeout: 15000 });
+      await p1.page.fill('#login', user.username);
+      await p1.page.fill('#password', user.password);
+      await p1.page.locator('#remember').uncheck();
+      await p1.page.click('button[type="submit"]');
+      await p1.page.waitForSelector('.no-guild', { timeout: 20000 });
+      const off = await p1.page.evaluate(() => ({
+        local: localStorage.getItem('parallax_token'),
+        session: sessionStorage.getItem('parallax_token'),
+      }));
+      assert(!off.local && off.session, `remember-off tokens local=${!!off.local} session=${!!off.session}`);
+      await p1.page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p1.page.waitForSelector('.no-guild', { timeout: 20000 });
+
+      await p2.page.goto(`${world.web}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p2.page.waitForSelector('#login', { timeout: 15000 });
+      await p2.page.fill('#login', user.username);
+      await p2.page.fill('#password', user.password);
+      assert(await p2.page.locator('#remember').isChecked(), 'remember checkbox should default on');
+      await p2.page.click('button[type="submit"]');
+      await p2.page.waitForSelector('.no-guild', { timeout: 20000 });
+      const on = await p2.page.evaluate(() => ({
+        local: localStorage.getItem('parallax_token'),
+        session: sessionStorage.getItem('parallax_token'),
+      }));
+      assert(on.local && !on.session, `remember-on tokens local=${!!on.local} session=${!!on.session}`);
+      return 'remember off → sessionStorage + reload persists; remember on → localStorage';
+    } finally {
+      await p1.ctx.close();
+      await p2.ctx.close();
+    }
+  });
+
+  await t.check('[F10] Terms / Privacy / Support pages render', async () => {
+    const p = await newPage(browser);
+    try {
+      for (const [path, testid, heading] of [
+        ['/terms', 'legal-terms', /Terms/i],
+        ['/privacy', 'legal-privacy', /Privacy/i],
+        ['/support', 'legal-support', /Support/i],
+      ]) {
+        await p.page.goto(`${world.web}${path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await p.page.waitForSelector(`[data-testid="${testid}"]`, { timeout: 12000 });
+        const h1 = await p.page.locator(`[data-testid="${testid}"] h1`).innerText();
+        assert(heading.test(h1), `${path} heading ${h1}`);
+        assert((await p.page.locator(`[data-testid="${testid}"] .legal-foot a`).count()) >= 3, `${path} footer links`);
+      }
+      return 'Terms, Privacy and Support legal pages render with footer links';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] apps submenu lists installed bot command', async () => {
+    const owner = await registerUser(world, 'f10apo', 'F10 Apps');
+    const guild = await createGuild(world, owner, 'F10 Apps');
+    const appRes = await api(world, '/api/apps', {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `qa-f10app-${world.tag}`, description: 'F10 apps menu app' },
+    });
+    eq(appRes.status, 201, 'create app');
+    const app = appRes.data.app;
+    const cmdName = `f10cmd${world.tag}`;
+    const cmdRes = await api(world, '/api/apps/@me/commands', {
+      method: 'POST',
+      auth: `Bot ${appRes.data.token}`,
+      body: { name: cmdName, description: 'F10 command' },
+    });
+    eq(cmdRes.status, 201, 'create app command');
+    const install = await api(world, `/api/apps/${app.id}/install`, {
+      method: 'POST',
+      token: owner.token,
+      body: { guildId: guild.id, permissions: '0' },
+    });
+    eq(install.status, 201, 'install app');
+    const content = `qa-apps-msg-${world.tag}`;
+    await postMessage(world, owner.token, guild.generalId, { content });
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const row = p.page.locator('.msg', { hasText: content });
+      await row.waitFor({ timeout: 12000 });
+      await row.click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu[role="menu"]', { timeout: 5000 });
+      const apps = p.page.locator('.context-menu-item', { hasText: 'Apps' });
+      await apps.waitFor({ timeout: 5000 });
+      await apps.hover();
+      const sub = p.page.locator('.context-submenu .context-menu-item', { hasText: `/${cmdName}` });
+      await sub.waitFor({ timeout: 5000 });
+      return `message context Apps submenu lists /${cmdName}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+}

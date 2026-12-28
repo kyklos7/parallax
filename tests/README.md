@@ -21,9 +21,9 @@ node tests/run.mjs
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~3 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
 frontend-4/phase-7/audit-2 + frontend-5 + phase-8/frontend-7 + phase-11/
-frontend-8 suite (final run 8 full run: 260 passed, 1 skipped, 261 checks in
-177.4s; can take longer when the shared auth-reset bucket waits out its 60s
-window).
+frontend-8 + final-ui/audit-3 suite (final run 9 full run: 277 passed, 1
+skipped, 278 checks in 191.2s; can take longer when the shared auth-reset
+bucket waits out its 60s window).
 
 Launch-quality checks also have standalone scripts:
 
@@ -258,6 +258,19 @@ Node lookup table (`tests/lib/net.mjs`).
     Move-to-category; avatar crop; multi-image gallery + lightbox
     zoom/download; event RSVP No + sidebar Upcoming Events; rules 403 gate
     + Agree & Continue. Tags: F8.
+33. **33-final-ui** — frontend-10 final checks: voice safety code identical for
+    two peers and changes when a third joins; voice Region: Automatic + RTT/
+    Jitter/Loss stats and mic/speaker test controls; event recurrence
+    interval/count/byWeekday/until save + reload; mention as-you-type mirror
+    and title flash; Active Now cards; server tag info modal; create-server
+    icon + template choice; starter template gallery; onboarding role picker +
+    Server Guide; markdown bio preview; badge slot progress; Video Background
+    settings; Remember-me session/local storage; Terms/Privacy/Support pages;
+    apps context submenu. Tags: F10.
+34. **34-audit3** — audit-3 API locks: link-preview safe URL fields +
+    private/loopback URLs return null fields + non-http 400; anonymous public
+    invite/discovery banner fields; type-7 cross-user edit 403; discovery join
+    10/min → 429 + Retry-After. Tags: A3.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 

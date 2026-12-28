@@ -64,7 +64,23 @@ export function selfUser(row) {
     guildOrder: parseJsonArray(row.guild_order),
     pinnedDms: parseJsonArray(row.pinned_dms),
     pinnedChannels: parseJsonArray(row.pinned_channels),
+    friendOnlineNotify: friendOnlineNotifyOf(row),
   };
+}
+
+export function friendOnlineNotifyOf(row) {
+  const defaults = { enabled: true, frequency: 'all', fromFriends: true };
+  try {
+    const v = row && row.friend_online_notify ? JSON.parse(row.friend_online_notify) : null;
+    if (!v || typeof v !== 'object') return defaults;
+    return {
+      enabled: v.enabled !== false,
+      frequency: ['all', 'friends_only', 'off'].includes(v.frequency) ? v.frequency : defaults.frequency,
+      fromFriends: v.fromFriends !== false,
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +363,8 @@ export function attachmentPublic(row) {
     url: `/uploads/${row.stored_name}`,
     width: row.width ?? null,
     height: row.height ?? null,
+    altText: row.alt_text || null,
+    spoiler: !!row.spoiler,
     createdAt: row.created_at,
   };
 }

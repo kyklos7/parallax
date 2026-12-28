@@ -32,6 +32,7 @@ import {
 import { canChannel, PERMS } from './perms.js';
 import { getNotificationSettings, getHighlights } from './notify.js';
 import { threadCountsForGuild } from './threads.js';
+import { friendOnlineNotifyOf } from './serialize.js';
 import { respondInteraction } from './interactions.js';
 import { insertSystemMessage, usernameOf } from './system.js';
 
@@ -503,6 +504,7 @@ export function initHub(server) {
           guildOrder: (() => { try { const v = user.guild_order ? JSON.parse(user.guild_order) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           pinnedDms: (() => { try { const v = user.pinned_dms ? JSON.parse(user.pinned_dms) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           pinnedChannels: (() => { try { const v = user.pinned_channels ? JSON.parse(user.pinned_channels) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
+          friendOnlineNotify: friendOnlineNotifyOf(user),
           heartbeatInterval: 30000,
         },
       })

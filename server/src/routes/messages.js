@@ -7,7 +7,7 @@ import {
 } from '../db.js';
 import { authRequired } from '../auth.js';
 import { clampInt, cleanText, httpError, snowflake } from '../util.js';
-import { channelPublic, messagePublic } from '../serialize.js';
+import { attachmentPublic, channelPublic, messagePublic } from '../serialize.js';
 import { broadcastChannel, broadcastGuild, broadcastMessageEvent } from '../hub.js';
 import {
   requireChannelAccess,
@@ -240,6 +240,37 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
     }
   }
   res.status(201).json(messagePublic(row, req.user.id));
+});
+
+router.patch('/api/messages/:id/attachments/:attachmentId', authRequired, (req, res) => {
+  const { row, channel } = requireMessageWithAccess(req.params.id, req.user.id);
+  if (row.author_id !== req.user.id) throw httpError(403, "Cannot edit another user's attachments");
+  const att = db.prepare('SELECT * FROM attachments WHERE id = ? AND message_id = ?').get(req.params.attachmentId, row.id);
+  if (!att) throw httpError(404, 'Unknown Attachment');
+  const body = req.body || {};
+  const sets = [];
+  const args = [];
+  if (Object.prototype.hasOwnProperty.call(body, 'altText')) {
+    let alt = body.altText;
+    if (alt !== null) {
+      if (typeof alt !== 'string') throw httpError(400, 'altText must be a string or null');
+      alt = alt.trim();
+      if (alt.length > 1000) throw httpError(400, 'altText must be at most 1000 characters');
+      if (!alt) alt = null;
+    }
+    sets.push('alt_text = ?');
+    args.push(alt);
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'spoiler')) {
+    if (typeof body.spoiler !== 'boolean') throw httpError(400, 'spoiler must be a boolean');
+    sets.push('spoiler = ?');
+    args.push(body.spoiler ? 1 : 0);
+  }
+  if (!sets.length) throw httpError(400, 'altText or spoiler is required');
+  db.prepare(`UPDATE attachments SET ${sets.join(', ')} WHERE id = ?`).run(...args, att.id);
+  const updated = db.prepare('SELECT * FROM attachments WHERE id = ?').get(att.id);
+  broadcastMessageEvent(channel, 'MESSAGE_UPDATE', getMessageRow(row.id));
+  res.json(attachmentPublic(updated));
 });
 
 router.patch('/api/messages/:id', authRequired, (req, res) => {

@@ -804,6 +804,16 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 16) {
+  const migrate = db.transaction(() => {
+    addColumn('attachments', 'alt_text', 'alt_text TEXT');
+    addColumn('attachments', 'spoiler', 'spoiler INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'friend_online_notify', 'friend_online_notify TEXT');
+    db.pragma('user_version = 16');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 15) {
   const migrate = db.transaction(() => {
     addColumn('users', 'totp_last_step', 'totp_last_step INTEGER NOT NULL DEFAULT 0');

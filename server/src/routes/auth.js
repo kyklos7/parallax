@@ -263,6 +263,28 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     sets.push('pinned_channels = ?');
     args.push(JSON.stringify([...new Set(body.pinnedChannels.map(String))]));
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'friendOnlineNotify')) {
+    const v = body.friendOnlineNotify;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+      throw httpError(400, 'friendOnlineNotify must be an object');
+    }
+    if (Object.prototype.hasOwnProperty.call(v, 'enabled') && typeof v.enabled !== 'boolean') {
+      throw httpError(400, 'friendOnlineNotify.enabled must be a boolean');
+    }
+    if (Object.prototype.hasOwnProperty.call(v, 'fromFriends') && typeof v.fromFriends !== 'boolean') {
+      throw httpError(400, 'friendOnlineNotify.fromFriends must be a boolean');
+    }
+    if (Object.prototype.hasOwnProperty.call(v, 'frequency') && !['all', 'friends_only', 'off'].includes(v.frequency)) {
+      throw httpError(400, 'friendOnlineNotify.frequency must be all, friends_only or off');
+    }
+    const normalized = {
+      enabled: v.enabled !== false,
+      frequency: v.frequency || 'all',
+      fromFriends: v.fromFriends !== false,
+    };
+    sets.push('friend_online_notify = ?');
+    args.push(JSON.stringify(normalized));
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'allowDms')) {
     if (!['everyone', 'friends', 'server_members'].includes(body.allowDms)) {
       throw httpError(400, 'allowDms must be everyone, friends or server_members');

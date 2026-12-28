@@ -757,7 +757,7 @@ export function VoiceCallView({
               <span className="voice-call-count">
                 {members.length} in call{snapshot.rttMs != null ? ` · ${snapshot.rttMs} ms` : ''}
               </span>
-              <CallTimer startedAt={snapshot.startedAt} />
+              <CallTimer startedAt={(merged[selfId] && merged[selfId].joinedAt) || snapshot.startedAt} />
             </>
           ) : null}
           {snapshot.connectionStatus === 'reconnecting' ? (

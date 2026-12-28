@@ -17,9 +17,10 @@ export function setToken(token) {
 }
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.status = status;
+    this.code = code || null;
   }
 }
 
@@ -55,7 +56,18 @@ export async function api(path, { method = 'GET', body, token } = {}) {
         /* ignore */
       }
     }
-    throw new ApiError((data && (data.error || data.message)) || `Request failed (${res.status})`, res.status);
+    if (data && data.code === 'RULES_NOT_ACCEPTED' && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('parallax:rules-blocked'));
+      } catch {
+        /* ignore */
+      }
+    }
+    throw new ApiError(
+      (data && (data.error || data.message)) || `Request failed (${res.status})`,
+      res.status,
+      data && data.code
+    );
   }
   return data;
 }

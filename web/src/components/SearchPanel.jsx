@@ -204,7 +204,7 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
         <input
           aria-label="Search messages"
           autoFocus
-          placeholder="Search messages — try from:alice in:general has:link"
+          placeholder="Search messages — try from:alice in:general has:link (in: matches threads too)"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

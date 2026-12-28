@@ -28,8 +28,8 @@ export default function GroupDmModal({ friendsData, user, onClose, onCreated, on
     setError('');
     setSelected((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id);
-      if (prev.length >= 9) {
-        setError('Group DMs can include up to 10 people (you + 9 others).');
+      if (prev.length >= 24) {
+        setError('Group DMs can include up to 25 people (you + 24 others).');
         return prev;
       }
       return [...prev, id];

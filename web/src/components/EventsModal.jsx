@@ -327,6 +327,14 @@ export default function EventsModal({ guild, user, onClose, toast }) {
                       >
                         {mine === 'going' ? 'Going ✓' : 'Going'}
                       </button>
+                      <button
+                        type="button"
+                        className={`btn btn-small ${mine === 'no' ? 'btn-danger' : 'btn-ghost'}`}
+                        disabled={ev.status === 'CANCELED'}
+                        onClick={() => toggleRsvp(ev, 'no')}
+                      >
+                        {mine === 'no' ? 'Not Going ✓' : 'Not Going'}
+                      </button>
                       {mineCanManage && ev.status === 'SCHEDULED' ? (
                         <>
                           <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditing(ev)}>

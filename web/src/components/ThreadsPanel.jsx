@@ -381,6 +381,8 @@ function ThreadChat({
       <div
         className="thread-messages"
         ref={scrollRef}
+        tabIndex={0}
+        aria-label={`Messages in thread ${thread.name}`}
         onScroll={(e) => {
           const el = e.currentTarget;
           bottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;

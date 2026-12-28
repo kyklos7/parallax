@@ -359,6 +359,8 @@ function ChannelSidebar({
   onBrowseChannels,
   onOpenThread,
   onThreadContextMenu,
+  upcomingEvents = [],
+  onOpenEvents,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [threads, setThreads] = useState([]);
@@ -653,6 +655,35 @@ function ChannelSidebar({
               Saved Messages
             </button>
           ) : null}
+        </div>
+      ) : null}
+
+      {upcomingEvents.length ? (
+        <div className="sidebar-events" data-testid="sidebar-upcoming-events">
+          <button type="button" className="sidebar-events-head" onClick={() => onOpenEvents && onOpenEvents()}>
+            <GiftIcon size={13} /> Upcoming Events
+          </button>
+          {upcomingEvents.slice(0, 3).map((ev) => (
+            <button
+              type="button"
+              key={ev.id}
+              className="sidebar-event"
+              data-event-id={ev.id}
+              onClick={() => onOpenEvents && onOpenEvents()}
+            >
+              <span className="sidebar-event-name">{ev.name}</span>
+              <span className="sidebar-event-time">
+                {ev.status === 'ACTIVE'
+                  ? 'Live now'
+                  : new Date(ev.scheduledStartTime).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+              </span>
+            </button>
+          ))}
         </div>
       ) : null}
 
@@ -1990,6 +2021,10 @@ function Chat({
         const wait = Number(m[1]) || 1;
         setSlowUntil(Date.now() + wait * 1000);
         onToast && onToast(`Slowmode: wait ${wait}s`);
+      } else if (err && err.code === 'RULES_NOT_ACCEPTED') {
+        onToast && onToast('Accept the server rules to send messages.');
+      } else if (err && err.message) {
+        onToast && onToast(err.message);
       }
     }
   }
@@ -3526,6 +3561,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
   const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
   const [rulesGate, setRulesGate] = useState(null);
+  const [upcomingEvents, setUpcomingEvents] = useState([]);
   const [reportTarget, setReportTarget] = useState(null);
   const [attachmentMeta, setAttachmentMeta] = useState(null);
   const [channelInfo, setChannelInfo] = useState(null);
@@ -3639,6 +3675,33 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       alive = false;
     };
   }, [guildId, user.id]);
+
+  const openRulesGate = useCallback(async (gid) => {
+    if (!gid) return;
+    let rules = { enabled: true, items: [] };
+    let welcome = null;
+    try {
+      const fetched = await fetchRules(gid);
+      if (fetched) rules = { ...fetched, enabled: true };
+    } catch {
+      /* keep default enabled gate */
+    }
+    try {
+      const onb = await fetchOnboarding(gid);
+      welcome = (onb && onb.welcome) || null;
+    } catch {
+      /* ignore */
+    }
+    setRulesGate({ guildId: gid, rules, welcome });
+  }, []);
+
+  useEffect(() => {
+    const onBlocked = () => {
+      if (guildRef.current) openRulesGate(guildRef.current);
+    };
+    window.addEventListener('parallax:rules-blocked', onBlocked);
+    return () => window.removeEventListener('parallax:rules-blocked', onBlocked);
+  }, [openRulesGate]);
 
   const railPrefsRef = useRef(railPrefs);
   railPrefsRef.current = railPrefs;
@@ -4175,6 +4238,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       case 'READY': {
         if (Array.isArray(data?.pinnedDms)) setPinnedDms(data.pinnedDms);
         if (Array.isArray(data?.pinnedChannels)) setPinnedChannels(data.pinnedChannels);
+        if (Array.isArray(data?.upcomingEvents)) setUpcomingEvents(data.upcomingEvents);
         if (Array.isArray(data?.voiceStates)) {
           try {
             voiceRef.current?.handleWsMessage?.({ type: 'VOICE_STATE_LIST', data: { states: data.voiceStates } });
@@ -4224,6 +4288,19 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               }
             : prev
         );
+        break;
+      }
+      case 'GUILD_SCHEDULED_EVENT_NOTIFY': {
+        const ev = data && data.event;
+        if (ev) {
+          setUpcomingEvents((prev) => {
+            const exists = prev.some((x) => x.id === ev.id);
+            const next = exists ? prev.map((x) => (x.id === ev.id ? { ...x, ...ev } : x)) : [...prev, ev];
+            return next.sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0)).slice(0, 20);
+          });
+          const kind = data.kind === 'start' ? 'Event starting now' : 'Event starting soon';
+          showToast?.(`${kind}: ${ev.name}`);
+        }
         break;
       }
       case 'MESSAGE_CREATE': {
@@ -6402,6 +6479,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onChannelContextMenu={openChannelContextMenu}
                 onInvite={openInvite}
                 onOpenSettings={() => setGuildSettingsOpen(true)}
+                upcomingEvents={upcomingEvents.filter((e) => e && e.guildId === guildId).sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0))}
+                onOpenEvents={() => setEventsOpen(true)}
                 onUserMenu={() => setSettingsOpen(true)}
                 onUserStatusMenu={openUserStatusMenu}
                 onOpenAdd={() => setModal('add')}
@@ -7035,6 +7114,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 else navigate(`/channels/@me/${cid}${mid ? `/${mid}` : ''}`);
               }}
               onUnreadChange={(n) => setInboxMentions(n)}
+              onOpenEvent={(gid) => {
+                setInboxOpen(false);
+                if (gid) navigate(`/channels/${gid}`);
+                setEventsOpen(true);
+              }}
               refreshKey={friendsNonce}
             />
           </div>

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Avatar from '../Avatar.jsx';
-import { BellIcon, CheckIcon, ParallaxMark } from '../icons.jsx';
+import { BellIcon, CheckIcon, GiftIcon, ParallaxMark } from '../icons.jsx';
 import { fetchInbox, markInboxRead } from '../api.js';
 
 function relativeTime(ts) {
@@ -14,8 +14,8 @@ function relativeTime(ts) {
   return `${days}d ago`;
 }
 
-export default function NotificationsView({ onOpenChannel, onUnreadChange, refreshKey = 0 }) {
-  const [inbox, setInbox] = useState({ mentions: [], unread: [], totalMentions: 0 });
+export default function NotificationsView({ onOpenChannel, onOpenEvent, onUnreadChange, refreshKey = 0 }) {
+  const [inbox, setInbox] = useState({ mentions: [], unread: [], notifications: [], totalMentions: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('mentions');
@@ -26,6 +26,7 @@ export default function NotificationsView({ onOpenChannel, onUnreadChange, refre
       setInbox({
         mentions: Array.isArray(data.mentions) ? data.mentions : [],
         unread: Array.isArray(data.unread) ? data.unread : [],
+        notifications: Array.isArray(data.notifications) ? data.notifications : [],
         totalMentions: data.totalMentions || 0,
       });
       setError('');
@@ -71,7 +72,23 @@ export default function NotificationsView({ onOpenChannel, onUnreadChange, refre
     onOpenChannel?.(null, u.channelId, u.lastMessageId);
   }
 
-  const list = tab === 'mentions' ? inbox.mentions : inbox.unread;
+  const unreadEventCount = inbox.notifications.filter((n) => !n.read).length;
+
+  async function openEventNotification(n) {
+    const d = n.data || {};
+    const ev = d.event || {};
+    try {
+      await markInboxRead();
+    } catch {
+      /* ignore */
+    }
+    const cid = ev.channelId || d.channelId || null;
+    if (d.guildId && cid) onOpenChannel?.(d.guildId, cid, null);
+    else if (d.guildId) onOpenEvent?.(d.guildId);
+    load();
+  }
+
+  const list = tab === 'mentions' ? inbox.mentions : tab === 'unread' ? inbox.unread : inbox.notifications;
 
   return (
     <div className="inbox-pane" data-testid="notifications-page">
@@ -97,12 +114,22 @@ export default function NotificationsView({ onOpenChannel, onUnreadChange, refre
             Unread
             {inbox.unread.length ? <span className="friends-tab-count">{inbox.unread.length}</span> : null}
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'events'}
+            className={`friends-tab ${tab === 'events' ? 'active' : ''}`}
+            onClick={() => setTab('events')}
+          >
+            Events
+            {unreadEventCount ? <span className="friends-tab-count">{unreadEventCount}</span> : null}
+          </button>
         </div>
         <button
           type="button"
           className="btn btn-ghost btn-small"
           onClick={markAll}
-          disabled={!inbox.totalMentions && !inbox.unread.length}
+          disabled={!inbox.totalMentions && !inbox.unread.length && !unreadEventCount}
         >
           <CheckIcon size={14} /> Mark all read
         </button>
@@ -116,11 +143,15 @@ export default function NotificationsView({ onOpenChannel, onUnreadChange, refre
         ) : list.length === 0 ? (
           <div className="friends-empty">
             <ParallaxMark size={48} />
-            <h3>{tab === 'mentions' ? 'You are all caught up' : 'Nothing unread'}</h3>
+            <h3>
+              {tab === 'mentions' ? 'You are all caught up' : tab === 'unread' ? 'Nothing unread' : 'No event updates'}
+            </h3>
             <p>
               {tab === 'mentions'
                 ? 'Mentions, replies and highlight words will land here.'
-                : 'Channels with unread messages will show up here.'}
+                : tab === 'unread'
+                  ? 'Channels with unread messages will show up here.'
+                  : 'Reminders for events you RSVP to will land here.'}
             </p>
           </div>
         ) : tab === 'mentions' ? (
@@ -148,7 +179,7 @@ export default function NotificationsView({ onOpenChannel, onUnreadChange, refre
               </span>
             </button>
           ))
-        ) : (
+        ) : tab === 'unread' ? (
           inbox.unread.map((u) => (
             <button
               key={u.channelId}
@@ -165,6 +196,27 @@ export default function NotificationsView({ onOpenChannel, onUnreadChange, refre
                   <span className="inbox-row-where">{u.mentionCount ? `${u.mentionCount} mention${u.mentionCount === 1 ? '' : 's'}` : ''}</span>
                 </span>
                 <span className="inbox-row-text">Channel {u.channelId} · {relativeTime(u.lastReadAt || Date.now())}</span>
+              </span>
+            </button>
+          ))
+        ) : (
+          inbox.notifications.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              className={`inbox-row ${n.read ? '' : 'unread-event'}`}
+              data-notification-type={n.type}
+              onClick={() => openEventNotification(n)}
+            >
+              <span className="inbox-unread-icon">
+                <GiftIcon size={18} />
+              </span>
+              <span className="inbox-row-body">
+                <span className="inbox-row-head">
+                  <strong>{n.title || 'Event'}</strong>
+                  <span className="inbox-row-time">{relativeTime(n.createdAt || Date.now())}</span>
+                </span>
+                <span className="inbox-row-text">{n.body || ''}</span>
               </span>
             </button>
           ))

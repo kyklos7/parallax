@@ -40,6 +40,20 @@ export function publicUser(row, { presence = null } = {}) {
   } catch {
     profileWidgets = [];
   }
+  let gameCollection = { favorite: '', liked: [], wantToPlay: [], rotation: [] };
+  try {
+    const gc = row.game_collection ? JSON.parse(row.game_collection) : null;
+    if (gc && typeof gc === 'object') {
+      gameCollection = {
+        favorite: typeof gc.favorite === 'string' ? gc.favorite : '',
+        liked: Array.isArray(gc.liked) ? gc.liked.slice(0, 20).map(String) : [],
+        wantToPlay: Array.isArray(gc.wantToPlay) ? gc.wantToPlay.slice(0, 20).map(String) : [],
+        rotation: Array.isArray(gc.rotation) ? gc.rotation.slice(0, 5).map(String) : [],
+      };
+    }
+  } catch {
+    /* default empty collection */
+  }
   return {
     id: row.id,
     username: row.username,
@@ -57,6 +71,7 @@ export function publicUser(row, { presence = null } = {}) {
     nameplate: row.nameplate || null,
     profileEffect: row.profile_effect || null,
     profileWidgets,
+    gameCollection,
     createdAt: row.created_at ?? null,
     bot: !!row.is_bot,
   };

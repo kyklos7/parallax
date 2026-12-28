@@ -299,6 +299,22 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     sets.push('profile_widgets = ?');
     args.push(JSON.stringify(widgets));
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'gameCollection')) {
+    const gc = body.gameCollection;
+    if (!gc || typeof gc !== 'object' || Array.isArray(gc)) {
+      throw httpError(400, 'gameCollection must be an object');
+    }
+    const cleanList = (v, max) =>
+      Array.isArray(v) ? [...new Set(v.map((x) => String(x || '').trim().slice(0, 60)).filter(Boolean))].slice(0, max) : [];
+    const normalized = {
+      favorite: typeof gc.favorite === 'string' ? gc.favorite.trim().slice(0, 60) : '',
+      liked: cleanList(gc.liked, 20),
+      wantToPlay: cleanList(gc.wantToPlay, 20),
+      rotation: cleanList(gc.rotation, 5),
+    };
+    sets.push('game_collection = ?');
+    args.push(JSON.stringify(normalized));
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'analyticsOptOut')) {
     if (typeof body.analyticsOptOut !== 'boolean') throw httpError(400, 'analyticsOptOut must be a boolean');
     sets.push('analytics_opt_out = ?');

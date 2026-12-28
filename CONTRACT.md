@@ -732,6 +732,10 @@ Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniff
 - **F5 media URL validation**: guild `icon` (create + PATCH), `banner`, and `splash` only accept `null` or uploaded-image paths `/uploads/<file>.(png|jpg|jpeg|gif|webp)`; external, `data:`, `javascript:` and other URLs → `400` (role `icon` keeps uploaded-image-or-emoji rule).
 - **F6 link-preview media**: extracted `og:image`/`twitter:image`/favicon URLs must be http(s), pass hostname/IP literal checks, and resolve only to public IPs (same SSRF blocklist, DNS-validated); `data:` URLs are stripped; unsafe media fields become `null`.
 
+## GIF provider config
+
+`GET /api/gifs/config` (auth required) → `{provider:"klipy", appKey:string|null}` — returns the KLIPY client-side app key from env `KLIPY_APP_KEY`. By KLIPY's design the key is client-side: the frontend calls `api.klipy.com` directly; there is **no** server-side proxy, search, or caching endpoint. `appKey` is `null` when the env is unset.
+
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).
 

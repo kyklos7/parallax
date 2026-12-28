@@ -826,6 +826,14 @@ export const BUILTIN_STICKERS = [
   { id: 'builtin_spacejunk_08', pack: 'Space Junk', name: 'Astronaut', url: '/stickers/spacejunk-astronaut.svg' },
 ];
 
+if (db.pragma('user_version', { simple: true }) < 24) {
+  const migrate = db.transaction(() => {
+    addColumn('guild_members', 'join_method', 'join_method TEXT');
+    db.pragma('user_version = 24');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

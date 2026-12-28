@@ -148,10 +148,11 @@ router.post('/api/templates/:code', authRequired, (req, res) => {
       `INSERT INTO roles (id, guild_id, name, permissions, color, hoist, mentionable, position, managed, created_at)
        VALUES (?, ?, '@everyone', ?, 0, 0, 0, 0, 0, ?)`
     ).run(guildId, guildId, (DEFAULT_EVERYONE_PERMS | 0n).toString(), now);
-    db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+    db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, join_method) VALUES (?, ?, NULL, ?, ?)').run(
       guildId,
       req.user.id,
-      now
+      now,
+      'Server Owner'
     );
     const roleIdByIndex = new Map();
     for (let i = 0; i < (snapshot.roles || []).length; i++) {

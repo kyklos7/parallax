@@ -12,6 +12,7 @@ import {
   GiftIcon,
   LinkIcon,
   MembersIcon,
+  MoreIcon,
   PlusIcon,
   SearchIcon,
   SmileIcon,
@@ -1608,9 +1609,21 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
   const [query, setQuery] = useState('');
   const [members, setMembers] = useState(guild.members || []);
   const [roles, setRoles] = useState(guild.roles || []);
-  const [selectedId, setSelectedId] = useState(null);
-  const [nick, setNick] = useState('');
-  const [timeoutMs, setTimeoutMs] = useState('');
+  const [checkedIds, setCheckedIds] = useState(() => new Set());
+  const [manageId, setManageId] = useState(null);
+  const [rowMenuId, setRowMenuId] = useState(null);
+  const [sortSheetOpen, setSortSheetOpen] = useState(false);
+  const [selectSheetOpen, setSelectSheetOpen] = useState(false);
+  const [sortKey, setSortKey] = useState('name');
+  const [sortDirLocal, setSortDirLocal] = useState('asc');
+  const [roleFilterId, setRoleFilterId] = useState('');
+  const [pruneOpen, setPruneOpen] = useState(false);
+  const [pruneDays, setPruneDays] = useState('7');
+  const [showMembersList, setShowMembersList] = useState(guild.showMembersChannelList !== false);
+  const [newSince] = useState(() => Date.now());
+  const [headerFlash, setHeaderFlash] = useState(false);
+  const [seenNew, setSeenNew] = useState(false);
+  const [indexed, setIndexed] = useState(true);
   const [busy, setBusy] = useState(false);
   const [transferConfirm, setTransferConfirm] = useState(false);
 
@@ -1618,7 +1631,10 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
     let cancelled = false;
     Promise.all([fetchMembers(guild.id).catch(() => null), fetchRoles(guild.id).catch(() => null)]).then(([ms, rs]) => {
       if (cancelled) return;
-      if (Array.isArray(ms)) setMembers(ms);
+      if (Array.isArray(ms)) {
+        setMembers(ms);
+        setIndexed(true);
+      }
       if (Array.isArray(rs)) setRoles(rs);
     });
     return () => {
@@ -1626,11 +1642,14 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
     };
   }, [guild.id]);
 
-  const selected = members.find((m) => m.user?.id === selectedId) || null;
   useEffect(() => {
-    setNick(selected ? selected.nickname || '' : '');
-    setTimeoutMs('');
-  }, [selectedId]);
+    if (!rowMenuId) return undefined;
+    const close = () => setRowMenuId(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [rowMenuId]);
+
+  const manageMember = members.find((m) => m.user?.id === manageId) || null;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1640,7 +1659,8 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
       return (
         String(m.user.username || '').toLowerCase().includes(q) ||
         String(m.user.displayName || '').toLowerCase().includes(q) ||
-        String(m.nickname || '').toLowerCase().includes(q)
+        String(m.nickname || '').toLowerCase().includes(q) ||
+        String(m.user.id || '').toLowerCase().includes(q)
       );
     });
   }, [members, query]);
@@ -1651,115 +1671,14 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
     reloadGuild?.();
   }
 
-  async function saveNick() {
-    if (!selected || !canNick) return;
-    setBusy(true);
-    try {
-      const updated = await patchMember(guild.id, selected.user.id, { nickname: nick.trim() || null });
-      applyMember(updated);
-      toast('Nickname updated', 'success');
-    } catch (err) {
-      toast(err.message || 'Could not change the nickname');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggleRole(roleId) {
-    if (!selected || !canManageRoles) return;
-    const uid = selected.user.id;
-    const current = selected.roles || [];
-    const next = current.includes(roleId) ? current.filter((r) => r !== roleId) : [...current, roleId];
-    setMembers((prev) => prev.map((m) => (m.user?.id === uid ? { ...m, roles: next } : m)));
-    try {
-      const updated = await patchMember(guild.id, uid, { roles: next });
-      applyMember(updated);
-    } catch (err) {
-      setMembers((prev) => prev.map((m) => (m.user?.id === uid ? { ...m, roles: current } : m)));
-      toast(err.message || 'Could not update roles');
-    }
-  }
-
-  async function applyTimeout() {
-    if (!selected || !canTimeout) return;
-    try {
-      const ms = Number(timeoutMs);
-      const updated = await patchMember(guild.id, selected.user.id, {
-        timeoutUntil: ms ? Date.now() + ms : null,
-      });
-      applyMember(updated);
-      toast(ms ? 'Member timed out' : 'Timeout removed', 'success');
-    } catch (err) {
-      toast(err.message || 'Could not update the timeout');
-    }
-  }
-
-  async function transferOwnershipToSelected() {
-    if (!selected || guild.ownerId !== user.id) return;
-    setBusy(true);
-    try {
-      await transferOwnership(guild.id, selected.user.id);
-      toast(`${selected.user.displayName || selected.user.username} is now the server owner`, 'success');
-      setTransferConfirm(false);
-      reloadGuild?.();
-    } catch (err) {
-      toast(err.message || 'Could not transfer ownership');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function kick() {
-    if (!selected || !canKick) return;
-    const reason = window.prompt(`Kick ${selected.user.displayName || selected.user.username}? Optional reason:`);
-    if (reason === null) return;
-    try {
-      await kickMember(guild.id, selected.user.id, reason || undefined);
-      setMembers((prev) => prev.filter((m) => m.user?.id !== selected.user.id));
-      setSelectedId(null);
-      toast('Member kicked', 'success');
-      reloadGuild?.();
-    } catch (err) {
-      toast(err.message || 'Could not kick that member');
-    }
-  }
-
-  async function ban() {
-    if (!selected || !canBan) return;
-    const reason = window.prompt(`Ban ${selected.user.displayName || selected.user.username}? Optional reason:`);
-    if (reason === null) return;
-    try {
-      await banMember(guild.id, selected.user.id, { reason: reason || undefined });
-      setMembers((prev) => prev.filter((m) => m.user?.id !== selected.user.id));
-      setSelectedId(null);
-      toast('Member banned', 'success');
-      reloadGuild?.();
-    } catch (err) {
-      toast(err.message || 'Could not ban that member');
-    }
-  }
-
-  const [sortDir, setSortDir] = useState('name-asc');
-  const [roleFilterId, setRoleFilterId] = useState('');
-  const [pruneOpen, setPruneOpen] = useState(false);
-  const [pruneDays, setPruneDays] = useState('7');
-  const [showMembersList, setShowMembersList] = useState(guild.showMembersChannelList !== false);
-
-  const visible = useMemo(() => {
-    let list = filtered.filter((m) => {
-      if (!roleFilterId) return true;
-      if (roleFilterId === '__none__') return !(m.roles || []).some((r) => r !== guild.id);
-      return (m.roles || []).includes(roleFilterId);
+  function toggleChecked(id) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
-    const nameOf = (m) => String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase();
-    const sorted = list.slice().sort((a, b) => {
-      if (sortDir === 'name-desc') return nameOf(b).localeCompare(nameOf(a));
-      if (sortDir === 'joined-asc') return (a.joinedAt || 0) - (b.joinedAt || 0);
-      if (sortDir === 'joined-desc') return (b.joinedAt || 0) - (a.joinedAt || 0);
-      return nameOf(a).localeCompare(nameOf(b));
-    });
-    return sorted;
-  }, [filtered, roleFilterId, sortDir, guild.id]);
+  }
 
   async function toggleShowMembersList(v) {
     setShowMembersList(v);
@@ -1770,6 +1689,119 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
       setShowMembersList(!v);
       toast(err.message || 'Could not update the member list setting');
     }
+  }
+
+  const roleName = (m) => {
+    const ids = (m.roles || []).filter((r) => r !== guild.id);
+    if (!ids.length) return null;
+    return ids
+      .map((id) => roles.find((r) => r.id === id))
+      .filter(Boolean)
+      .sort((a, b) => (b.position || 0) - (a.position || 0))[0];
+  };
+
+  const visible = useMemo(() => {
+    let list = filtered.filter((m) => {
+      if (!roleFilterId) return true;
+      if (roleFilterId === '__none__') return !(m.roles || []).some((r) => r !== guild.id);
+      return (m.roles || []).includes(roleFilterId);
+    });
+    const nameOf = (m) => String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase();
+    const cmp = (a, b) => {
+      if (sortKey === 'joined') return (a.joinedAt || 0) - (b.joinedAt || 0);
+      if (sortKey === 'discord') return (a.user.createdAt || 0) - (b.user.createdAt || 0);
+      if (sortKey === 'method') return String(a.joinMethod || '').localeCompare(String(b.joinMethod || ''));
+      if (sortKey === 'signals') return (a.signals || []).length - (b.signals || []).length;
+      if (sortKey === 'roles') return String(roleName(a)?.name || '').localeCompare(String(roleName(b)?.name || ''));
+      return nameOf(a).localeCompare(nameOf(b));
+    };
+    const sorted = list.slice().sort(cmp);
+    if (sortDirLocal === 'desc') sorted.reverse();
+    return sorted;
+  }, [filtered, roleFilterId, sortKey, sortDirLocal, roles]);
+
+  function clickHeader(key) {
+    if (sortKey === key) {
+      setSortDirLocal((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDirLocal('asc');
+    }
+  }
+
+  function SortGlyph({ col }) {
+    const on = sortKey === col;
+    return (
+      <svg className={`gs-sort-glyph ${on ? 'on' : ''}`} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M4 1v10M4 1L2 3.2M4 1l2 2.2M8 11V1M8 11l-2-2.2M8 11l2-2.2" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  function joinMethodLabel(m) {
+    if (m.user?.id === guild.ownerId) return 'Server Owner';
+    return m.joinMethod || 'Unknown';
+  }
+
+  function signalsFor(m) {
+    const out = [];
+    if (m.user?.bot) out.push('BOT');
+    if (m.timeoutUntil && m.timeoutUntil > Date.now()) out.push('Timed out');
+    if (m.user?.id === guild.ownerId) out.push('Owner');
+    return out;
+  }
+
+  async function timeoutMember(m, ms) {
+    if (!canTimeout) return;
+    try {
+      const updated = await patchMember(guild.id, m.user.id, { timeoutUntil: ms ? Date.now() + ms : null });
+      applyMember(updated);
+      toast(ms ? 'Member timed out' : 'Timeout removed', 'success');
+    } catch (err) {
+      toast(err.message || 'Could not update the timeout');
+    }
+    setRowMenuId(null);
+  }
+
+  async function kickMemberRow(m) {
+    if (!canKick) return;
+    const reason = window.prompt(`Kick ${m.user.displayName || m.user.username}? Optional reason:`);
+    if (reason === null) return;
+    try {
+      await kickMember(guild.id, m.user.id, reason || undefined);
+      setMembers((prev) => prev.filter((x) => x.user?.id !== m.user.id));
+      setCheckedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(m.user.id);
+        return next;
+      });
+      toast('Member kicked', 'success');
+      reloadGuild?.();
+    } catch (err) {
+      toast(err.message || 'Could not kick that member');
+    }
+    setRowMenuId(null);
+  }
+
+  async function banSelected() {
+    const ids = [...checkedIds];
+    if (!ids.length || !canBan) return;
+    const label = `${ids.length} member${ids.length === 1 ? '' : 's'}`;
+    const reason = window.prompt(`Ban ${label}? Optional reason:`);
+    if (reason === null) return;
+    let done = 0;
+    for (const id of ids) {
+      try {
+        await banMember(guild.id, id, { reason: reason || undefined });
+        done += 1;
+      } catch {
+        /* skip individual failures */
+      }
+    }
+    setMembers((prev) => prev.filter((m) => !checkedIds.has(m.user?.id)));
+    setCheckedIds(new Set());
+    toast(`Banned ${done} member${done === 1 ? '' : 's'}`, 'success');
+    reloadGuild?.();
   }
 
   async function pruneInactive() {
@@ -1804,87 +1836,87 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
     reloadGuild?.();
   }
 
-  const fmtDay = (ts) => {
+  /** Rolling relative time ("16 hrs ago", "1 year ago") to match the refs. */
+  function relTime(ts) {
     if (!ts) return '—';
-    try {
-      return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-    } catch {
-      return '—';
-    }
-  };
+    const diff = Math.max(0, Date.now() - ts);
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} hr${hrs === 1 ? '' : 's'} ago`;
+    const days = Math.floor(hrs / 24);
+    if (days < 365) return `${days} day${days === 1 ? '' : 's'} ago`;
+    const years = Math.max(1, Math.floor(days / 365));
+    return `${years} year${years === 1 ? '' : 's'} ago`;
+  }
 
-  const roleName = (m) => {
-    const ids = (m.roles || []).filter((r) => r !== guild.id);
-    if (!ids.length) return null;
-    return ids
-      .map((id) => roles.find((r) => r.id === id))
-      .filter(Boolean)
-      .sort((a, b) => (b.position || 0) - (a.position || 0))[0];
-  };
+  const newMembers = useMemo(
+    () => members.filter((m) => m.user && m.joinedAt && newSince - m.joinedAt <= 24 * 60 * 60 * 1000),
+    [members, newSince]
+  );
+  const allChecked = visible.length > 0 && visible.every((m) => checkedIds.has(m.user.id));
+  const selectedCount = checkedIds.size;
 
   return (
-    <div className="gs-pane gs-members-pane">
+    <div className="gs-pane gs-members-pane" data-testid="members-pane">
       <div className="gs-members-head">
+        <h2 className="gs-members-title">Server Members</h2>
+      </div>
+
+      <div className="gs-toggle-line">
         <div>
-          <h2 className="gs-members-title">Server Members</h2>
-          <div className="settings-muted">Manage who is in this server and what they can do.</div>
+          <div className="gs-row-title">Show Members In Channel List</div>
+          <div className="settings-row-hint">
+            Enabling this will show the members page in the channel list, allowing you to quickly see who&apos;s
+            recently joined your server, and find any users flagged for unusual activity.
+          </div>
         </div>
-        <Toggle
-          label="Show Members in Channel List"
-          checked={showMembersList}
-          onChange={toggleShowMembersList}
-        />
+        <Toggle label="Show Members In Channel List" checked={showMembersList} onChange={toggleShowMembersList} />
       </div>
 
       <div className="gs-members-block">
-        <div className="gs-members-block-title">Recent Members</div>
-        <div className="gs-members-toolbar">
-          <div className="gs-member-search">
-            <SearchIcon size={16} />
-            <input
-              aria-label="Search members"
-              placeholder={`Search ${members.length} members`}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <div className="gs-members-actions">
-            <select
-              aria-label="Sort members"
-              value={sortDir}
-              onChange={(e) => setSortDir(e.target.value)}
-              className="gs-members-select"
-            >
-              <option value="name-asc">Name (A–Z)</option>
-              <option value="name-desc">Name (Z–A)</option>
-              <option value="joined-asc">Joined (oldest)</option>
-              <option value="joined-desc">Joined (newest)</option>
-            </select>
-            <select
-              aria-label="Select by role"
-              value={roleFilterId}
-              onChange={(e) => setRoleFilterId(e.target.value)}
-              className="gs-members-select"
-            >
-              <option value="">Select by: All Members</option>
-              <option value="__none__">No Roles</option>
-              {roles
-                .filter((r) => r.id !== guild.id)
-                .sort((a, b) => (b.position || 0) - (a.position || 0))
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-            </select>
-            <button
-              type="button"
-              className="btn btn-small gs-prune-btn"
-              data-testid="members-prune-button"
-              onClick={() => setPruneOpen((v) => !v)}
-            >
-              Prune
-            </button>
+        <div className="gs-members-block-head">
+          <div className="gs-members-block-title">Recent Members</div>
+          <div className="gs-members-toolbar">
+            <div className="gs-member-search">
+              <SearchIcon size={16} />
+              <input
+                aria-label="Search members"
+                placeholder="Search by username or id"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="gs-members-actions">
+              <button
+                type="button"
+                className="btn btn-small gs-members-btn"
+                onClick={() => setSortSheetOpen(true)}
+                data-testid="members-sort-button"
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M4.5 2v10M4.5 2 2 4.6M4.5 2l2.5 2.6M9.5 12V2M9.5 12 7 9.4M9.5 12 12 9.4" stroke="currentColor" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                </svg>
+                Sort
+              </button>
+              <button
+                type="button"
+                className="btn btn-small gs-members-btn"
+                onClick={() => setSelectSheetOpen(true)}
+                data-testid="members-select-list-button"
+              >
+                Select by List
+              </button>
+              <button
+                type="button"
+                className={`btn btn-small gs-prune-btn ${pruneOpen ? 'active' : ''}`}
+                data-testid="members-prune-button"
+                onClick={() => setPruneOpen((v) => !v)}
+              >
+                Prune
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1903,141 +1935,408 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
           </div>
         ) : null}
 
-        {members.length === 0 ? (
+        {!indexed || members.length === 0 ? (
           <div className="gs-members-empty">
             <div className="gs-members-empty-title">Before searching, we need to index this server.</div>
-            <div className="settings-muted">Give us a bit. Members will appear here once indexing finishes.</div>
+            <div className="settings-muted">Member indexing is running — this can take a moment on larger servers.</div>
+            <div className="gs-members-index-bar" role="progressbar" aria-label="Indexing progress" aria-valuetext="Indexing">
+              <span style={{ width: '100%' }} />
+            </div>
           </div>
         ) : (
-          <div className="gs-members-table-wrap">
-            <table className="gs-members-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Member Since</th>
-                  <th>Joined Discord</th>
-                  <th>Join Method</th>
-                  <th>Roles</th>
-                  <th>Signals</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((m) => {
-                  const r = roleName(m);
-                  return (
-                    <tr
-                      key={m.user.id}
-                      className={`gs-member-row ${m.user.id === selectedId ? 'active' : ''}`}
-                      onClick={() => setSelectedId(m.user.id)}
-                    >
-                      <td>
-                        <div className="gs-member-cell">
-                          <Avatar user={m.user} size={32} status={m.status || 'offline'} />
-                          <div className="gs-member-names">
-                            <span className="gs-member-display">
-                              {m.nickname || m.user.displayName || m.user.username}
-                            </span>
-                            <span className="gs-member-username">@{m.user.username}</span>
-                          </div>
+          <>
+            <div className="gs-members-table-wrap">
+              <table className="gs-members-table">
+                <thead>
+                  <tr>
+                    <th className="gs-col-check">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all members"
+                        checked={allChecked}
+                        onChange={(e) => {
+                          if (e.target.checked) setCheckedIds(new Set(visible.map((m) => m.user.id)));
+                          else setCheckedIds(new Set());
+                        }}
+                      />
+                    </th>
+                    <th>
+                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('name')}>
+                        Name <SortGlyph col="name" />
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('joined')}>
+                        Member Since <SortGlyph col="joined" />
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('discord')}>
+                        Joined Discord <SortGlyph col="discord" />
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('method')}>
+                        Join Method <SortGlyph col="method" />
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('roles')}>
+                        Roles <SortGlyph col="roles" />
+                      </button>
+                    </th>
+                    <th>
+                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('signals')}>
+                        Signals <SortGlyph col="signals" />
+                      </button>
+                    </th>
+                    <th className="gs-col-menu" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {newMembers.length > 0 ? (
+                    <tr className={`gs-new-members-row ${headerFlash ? 'flash' : ''}`}>
+                      <td colSpan={8}>
+                        <div className="gs-new-bar">
+                        <span>
+                          {newMembers.length} new members since{' '}
+                          {new Date(newSince).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                        </span>
+                        <button
+                          type="button"
+                          className="gs-view-new-members"
+                          onClick={() => {
+                            setQuery('');
+                            setRoleFilterId('');
+                            setSortKey('joined');
+                            setSortDirLocal('desc');
+                            setHeaderFlash(true);
+                            setSeenNew(true);
+                            setTimeout(() => setHeaderFlash(false), 900);
+                          }}
+                        >
+                          View New Members <MembersIcon size={14} />
+                        </button>
                         </div>
                       </td>
-                      <td>{fmtDay(m.joinedAt)}</td>
-                      <td>{fmtDay(m.user.createdAt)}</td>
-                      <td>Invite</td>
-                      <td>
-                        {r ? (
-                          <span className="gs-role-tag" style={{ color: permColor(r.color) }}>
-                            {r.name}
-                          </span>
-                        ) : (
-                          <span className="settings-muted">No roles</span>
-                        )}
-                      </td>
-                      <td>
-                        {m.user.bot || (m.timeoutUntil && m.timeoutUntil > Date.now()) || m.user.id === guild.ownerId ? (
-                          <div className="gs-member-signals">
-                            {m.user.bot ? <span className="gs-role-tag">BOT</span> : null}
-                            {m.timeoutUntil && m.timeoutUntil > Date.now() ? (
-                              <span className="gs-role-tag">timed out</span>
-                            ) : null}
-                            {m.user.id === guild.ownerId ? <span className="gs-role-tag">OWNER</span> : null}
+                    </tr>
+                  ) : null}
+                  {visible.map((m) => {
+                    const r = roleName(m);
+                    const sig = signalsFor(m);
+                    const checked = checkedIds.has(m.user.id);
+                    const menuOpen = rowMenuId === m.user.id;
+                    return (
+                      <tr
+                        key={m.user.id}
+                        className={`gs-member-row ${checked ? 'checked' : ''} ${menuOpen ? 'menu-open' : ''}`}
+                        data-testid={`member-row-${m.user.id}`}
+                      >
+                        <td className="gs-col-check">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${m.user.username}`}
+                            checked={checked}
+                            onChange={() => toggleChecked(m.user.id)}
+                          />
+                        </td>
+                        <td>
+                          <div className="gs-member-cell">
+                            <Avatar user={m.user} size={28} status={m.status || 'offline'} />
+                            <div className="gs-member-names">
+                              <span className="gs-member-display">
+                                {m.nickname || m.user.displayName || m.user.username}
+                              </span>
+                              <span className="gs-member-username">{m.user.username}</span>
+                            </div>
                           </div>
-                        ) : (
-                          <span className="settings-muted" title="No signals yet">
-                            —
-                          </span>
-                        )}
+                        </td>
+                        <td>{relTime(m.joinedAt)}</td>
+                        <td>{relTime(m.user.createdAt)}</td>
+                        <td>{joinMethodLabel(m)}</td>
+                        <td>
+                          {r ? (
+                            <span className="gs-role-tag" style={{ color: permColor(r.color) }}>
+                              {r.name}
+                            </span>
+                          ) : (
+                            <span className="gs-role-add" aria-label="No roles">
+                              +
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {sig.length ? (
+                            <div className="gs-member-signals">
+                              {sig.map((s) => (
+                                <span className="gs-role-tag" key={s}>
+                                  {s}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="gs-col-menu">
+                          <button
+                            type="button"
+                            className="gs-row-action"
+                            aria-label={`More actions for ${m.user.username}`}
+                            title="Member actions"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRowMenuId((prev) => (prev === m.user.id ? null : m.user.id));
+                            }}
+                          >
+                            <MembersIcon size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="gs-row-more"
+                            aria-label={`More options for ${m.user.username}`}
+                            aria-haspopup="menu"
+                            aria-expanded={menuOpen}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRowMenuId((prev) => (prev === m.user.id ? null : m.user.id));
+                            }}
+                          >
+                            <MoreIcon size={16} />
+                          </button>
+                          {menuOpen ? (
+                            <div
+                              className="gs-row-menu"
+                              role="menu"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="gs-row-menu-item danger"
+                                disabled={!canTimeout}
+                                onClick={() => timeoutMember(m, 86400000)}
+                              >
+                                Timeout
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="gs-row-menu-item danger"
+                                disabled={!canKick || m.user.id === user.id}
+                                onClick={() => kickMemberRow(m)}
+                              >
+                                Kick
+                              </button>
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {visible.length === 0 ? (
+                    <tr>
+                      <td colSpan={8}>
+                        <div className="gs-empty">No members match that search.</div>
                       </td>
                     </tr>
-                  );
-                })}
-                {visible.length === 0 ? (
-                  <tr>
-                    <td colSpan={6}>
-                      <div className="gs-empty">No members match that search.</div>
-                    </td>
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </div>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            <div className="gs-members-count">
+              Showing {visible.length} member{visible.length === 1 ? '' : 's'}
+            </div>
+          </>
         )}
       </div>
 
-      {selected ? (
+      {selectedCount > 0 ? (
+        <div className="gs-selection-bar" role="region" aria-label="Selected members actions" data-testid="members-selection-bar">
+          <span className="gs-selection-count">
+            <MembersIcon size={16} /> {selectedCount} member{selectedCount === 1 ? '' : 's'} selected
+          </span>
+          <button type="button" className="gs-link-btn" onClick={() => setCheckedIds(new Set())}>
+            Clear selection
+          </button>
+          <div className="gs-selection-actions">
+            <button
+              type="button"
+              className="btn btn-small gs-selection-btn"
+              onClick={() => setManageId([...checkedIds][0] || null)}
+            >
+              Edit Roles
+            </button>
+            <button
+              type="button"
+              className="btn btn-small btn-danger gs-selection-btn"
+              disabled={!canBan}
+              onClick={banSelected}
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M2 4h10M5 4V2.6h4V4M3.5 4l.7 7.4h5.6l.7-7.4M6 6.2v3.6M8 6.2v3.6" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" />
+              </svg>
+              Ban Members
+            </button>
+            <button type="button" className="btn btn-small gs-selection-more" aria-label="More bulk actions">
+              <MoreIcon size={16} />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {sortSheetOpen ? (
+        <div className="gs-sheet-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSortSheetOpen(false)}>
+          <div className="gs-sheet" role="dialog" aria-modal="true" aria-label="Sort members">
+            <div className="gs-sheet-head">
+              <h3>Sort</h3>
+              <button type="button" className="modal-close" aria-label="Close" onClick={() => setSortSheetOpen(false)}>
+                <CloseIcon size={16} />
+              </button>
+            </div>
+            <div className="gs-sheet-body">
+              {[
+                ['name', 'Name'],
+                ['joined', 'Member Since'],
+                ['discord', 'Joined Discord'],
+                ['method', 'Join Method'],
+                ['roles', 'Roles'],
+                ['signals', 'Signals'],
+              ].map(([key, label]) => (
+                <button
+                  type="button"
+                  key={key}
+                  className={`gs-sheet-row ${sortKey === key ? 'active' : ''}`}
+                  onClick={() => {
+                    setSortKey(key);
+                    setSortDirLocal('asc');
+                    setSortSheetOpen(false);
+                  }}
+                >
+                  {label}
+                  {sortKey === key ? <CheckIcon size={14} /> : null}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="gs-sheet-row"
+                onClick={() => {
+                  setSortDirLocal((d) => (d === 'asc' ? 'desc' : 'asc'));
+                  setSortSheetOpen(false);
+                }}
+              >
+                {sortDirLocal === 'asc' ? 'Descending' : 'Ascending'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {selectSheetOpen ? (
+        <div className="gs-sheet-overlay" onMouseDown={(e) => e.target === e.currentTarget && setSelectSheetOpen(false)}>
+          <div className="gs-sheet" role="dialog" aria-modal="true" aria-label="Select members by list">
+            <div className="gs-sheet-head">
+              <h3>Select by List</h3>
+              <button type="button" className="modal-close" aria-label="Close" onClick={() => setSelectSheetOpen(false)}>
+                <CloseIcon size={16} />
+              </button>
+            </div>
+            <div className="gs-sheet-body">
+              <button
+                type="button"
+                className={`gs-sheet-row ${roleFilterId === '' ? 'active' : ''}`}
+                onClick={() => {
+                  setRoleFilterId('');
+                  setCheckedIds(new Set(members.map((m) => m.user.id)));
+                  setSelectSheetOpen(false);
+                }}
+              >
+                All Members
+              </button>
+              <button
+                type="button"
+                className={`gs-sheet-row ${roleFilterId === '__none__' ? 'active' : ''}`}
+                onClick={() => {
+                  setRoleFilterId('__none__');
+                  setCheckedIds(new Set(members.filter((m) => !(m.roles || []).some((r) => r !== guild.id)).map((m) => m.user.id)));
+                  setSelectSheetOpen(false);
+                }}
+              >
+                No Roles
+              </button>
+              {roles
+                .filter((r) => r.id !== guild.id)
+                .sort((a, b) => (b.position || 0) - (a.position || 0))
+                .map((r) => (
+                  <button
+                    type="button"
+                    key={r.id}
+                    className={`gs-sheet-row ${roleFilterId === r.id ? 'active' : ''}`}
+                    onClick={() => {
+                      setRoleFilterId(r.id);
+                      setCheckedIds(new Set(members.filter((m) => (m.roles || []).includes(r.id)).map((m) => m.user.id)));
+                      setSelectSheetOpen(false);
+                    }}
+                  >
+                    <span className="gs-sheet-dot" style={{ background: permColor(r.color) }} />
+                    {r.name}
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {manageMember ? (
         <div
           className="gs-member-modal-overlay"
-          onMouseDown={(e) => e.target === e.currentTarget && setSelectedId(null)}
+          onMouseDown={(e) => e.target === e.currentTarget && setManageId(null)}
         >
-          <div className="gs-member-modal" role="dialog" aria-modal="true" aria-label="Manage member">
+          <div className="gs-member-modal" role="dialog" aria-modal="true" aria-label="Edit Roles">
             <button
               type="button"
               className="modal-close"
               aria-label="Close member management"
-              onClick={() => setSelectedId(null)}
+              onClick={() => setManageId(null)}
             >
               ✕
             </button>
             <div className="gs-member-head">
-              <Avatar user={selected.user} size={56} status={selected.status || 'offline'} />
+              <Avatar user={manageMember.user} size={56} status={manageMember.status || 'offline'} />
               <div>
                 <div className="gs-member-display">
-                  {selected.nickname || selected.user.displayName || selected.user.username}
+                  {manageMember.nickname || manageMember.user.displayName || manageMember.user.username}
                 </div>
-                <div className="gs-member-username">@{selected.user.username}</div>
+                <div className="gs-member-username">@{manageMember.user.username}</div>
               </div>
             </div>
-
-            <div className="field">
-              <label htmlFor="gs-nick">NICKNAME</label>
-              <div className="gs-inline">
-                <input
-                  id="gs-nick"
-                  value={nick}
-                  disabled={!canNick || (selected.user.id === user.id && !hasPerm(myPerms, 26))}
-                  placeholder="Set a server nickname"
-                  onChange={(e) => setNick(e.target.value)}
-                />
-                <button type="button" className="btn btn-ghost btn-small" disabled={!canNick || busy} onClick={saveNick}>
-                  Save
-                </button>
-              </div>
-            </div>
-
             <div className="settings-subhead">Roles</div>
             <div className="gs-member-roles">
               {roles
                 .filter((r) => r.id !== guild.id)
                 .sort((a, b) => (b.position || 0) - (a.position || 0))
                 .map((r) => {
-                  const on = (selected.roles || []).includes(r.id);
+                  const on = (manageMember.roles || []).includes(r.id);
                   return (
                     <label key={r.id} className="gs-role-toggle">
                       <input
                         type="checkbox"
                         checked={on}
                         disabled={!canManageRoles}
-                        onChange={() => toggleRole(r.id)}
+                        onChange={async () => {
+                          if (!canManageRoles) return;
+                          const uid = manageMember.user.id;
+                          const current = manageMember.roles || [];
+                          const next = current.includes(r.id) ? current.filter((x) => x !== r.id) : [...current, r.id];
+                          setMembers((prev) => prev.map((m) => (m.user?.id === uid ? { ...m, roles: next } : m)));
+                          try {
+                            const updated = await patchMember(guild.id, uid, { roles: next });
+                            applyMember(updated);
+                          } catch (err) {
+                            setMembers((prev) =>
+                              prev.map((m) => (m.user?.id === uid ? { ...m, roles: current } : m))
+                            );
+                            toast(err.message || 'Could not update roles');
+                          }
+                        }}
                       />
                       <RoleIcon role={r} size={16} />
                       <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
@@ -2046,78 +2345,18 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                   );
                 })}
             </div>
-
-            <div className="settings-subhead">Moderation</div>
-            <div className="gs-inline">
-              <select
-                aria-label="Timeout duration"
-                value={timeoutMs}
-                disabled={!canTimeout}
-                onChange={(e) => setTimeoutMs(e.target.value)}
-              >
-                <option value="">No timeout</option>
-                {TIMEOUT_OPTIONS.map((o) => (
-                  <option key={o.ms} value={o.ms}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              <button type="button" className="btn btn-ghost btn-small" disabled={!canTimeout} onClick={applyTimeout}>
-                {timeoutMs ? 'Apply Timeout' : 'Clear Timeout'}
+            <div className="gs-save-row gs-save-split">
+              <button type="button" className="btn btn-primary btn-small" onClick={() => setManageId(null)}>
+                Done
               </button>
             </div>
-            {selected.timeoutUntil && selected.timeoutUntil > Date.now() ? (
-              <p className="settings-muted">Timed out until {fmtDate(selected.timeoutUntil)}</p>
-            ) : null}
-            <div className="gs-save-row gs-save-split">
-              <div className="gs-inline">
-                <button type="button" className="btn btn-danger btn-small" disabled={!canKick} onClick={kick}>
-                  Kick
-                </button>
-                <button type="button" className="btn btn-danger btn-small" disabled={!canBan} onClick={ban}>
-                  Ban
-                </button>
-              </div>
-            </div>
-            {guild.ownerId === user.id && selected.user.id !== user.id ? (
-              <div className="gs-transfer-zone">
-                <div className="settings-subhead">Ownership Transfer</div>
-                <p className="settings-muted">
-                  Make {selected.user.displayName || selected.user.username} the owner of this server. This cannot be undone
-                  unless they transfer it back.
-                </p>
-                {transferConfirm ? (
-                  <div className="gs-inline" data-testid="transfer-confirm">
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-small"
-                      disabled={busy}
-                      onClick={transferOwnershipToSelected}
-                    >
-                      {busy ? 'Transferring…' : 'Confirm Transfer'}
-                    </button>
-                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setTransferConfirm(false)}>
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-small"
-                    data-testid="transfer-ownership-btn"
-                    onClick={() => setTransferConfirm(true)}
-                  >
-                    <CrownIcon size={14} /> Transfer Ownership
-                  </button>
-                )}
-              </div>
-            ) : null}
           </div>
         </div>
       ) : null}
     </div>
   );
 }
+
 
 // ---------------------------------------------------------------------------
 // Bans

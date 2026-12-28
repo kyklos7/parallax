@@ -108,6 +108,7 @@ export function memberPublic(row) {
     nickname: row.nickname || null,
     roles: getMemberRoleIds(row.guild_id, row.id),
     joinedAt: row.joined_at,
+    joinMethod: row.join_method || null,
     timeoutUntil: row.timeout_until || null,
     status: getVisibleStatus(row.id),
     profile: profile ? { avatar: profile.avatar || null, banner: profile.banner || null, bio: profile.bio || '' } : null,
@@ -117,7 +118,7 @@ export function memberPublic(row) {
 export function memberPublicById(guildId, userId) {
   const row = db
     .prepare(
-      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until
        FROM guild_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.guild_id = ? AND gm.user_id = ?`
     )

@@ -289,7 +289,7 @@ router.get('/api/guilds/:id/members', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
   const limit = clampInt(req.query.limit, 1, 1000, 100);
   const after = typeof req.query.after === 'string' && req.query.after ? req.query.after : null;
-  let sql = `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until
+  let sql = `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until
              FROM guild_members gm JOIN users u ON u.id = gm.user_id WHERE gm.guild_id = ?`;
   const params = [req.params.id];
   if (after) {
@@ -737,11 +737,12 @@ router.post('/api/invites/:code', authRequired, (req, res) => {
   if (banned) throw httpError(403, 'You are banned from this server');
   if (!isMember(invite.guild_id, req.user.id)) {
     const join = db.transaction(() => {
-      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, temporary) VALUES (?, ?, NULL, ?, ?)').run(
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, temporary, join_method) VALUES (?, ?, NULL, ?, ?, ?)').run(
         invite.guild_id,
         req.user.id,
         now,
-        invite.temporary ? 1 : 0
+        invite.temporary ? 1 : 0,
+        'Invite'
       );
       db.prepare('UPDATE invites SET uses = uses + 1 WHERE code = ?').run(invite.code);
     });
@@ -832,10 +833,11 @@ router.post('/api/discovery/guilds/:id/join', authRequired, (req, res) => {
   if (!isMember(guild.id, req.user.id)) {
     const now = Date.now();
     const tx = db.transaction(() => {
-      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, join_method) VALUES (?, ?, NULL, ?, ?)').run(
         guild.id,
         req.user.id,
-        now
+        now,
+        'Discovery'
       );
     });
     tx();

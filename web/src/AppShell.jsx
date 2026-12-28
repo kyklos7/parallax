@@ -784,6 +784,7 @@ function MessageRow({
   ctx,
   compact,
   highlighted,
+  mentioned,
   blocked,
   revealed,
   reactionPop,
@@ -895,7 +896,7 @@ function MessageRow({
       ref={rowRef}
       className={`msg ${newGroup ? 'msg-group-start' : ''} ${showDay ? 'msg-after-day' : ''} ${
         compact ? 'msg-compact' : ''
-      } ${highlighted ? 'msg-highlighted' : ''}`}
+      } ${highlighted ? 'msg-highlighted' : ''} ${mentioned ? 'msg-mentioned' : ''}`}
       data-message-id={message.id}
       data-pinned={message.pinned ? '1' : '0'}
       {...lp}
@@ -1147,6 +1148,7 @@ function Chat({
   const [highlightId, setHighlightId] = useState(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const [revealed, setRevealed] = useState(() => new Set());
   const [attachments, setAttachments] = useState([]);
   const [dragOver, setDragOver] = useState(false);
@@ -1232,6 +1234,7 @@ function Chat({
     setComposerMenu(false);
     setPollOpen(false);
     setRevealed(new Set());
+    setShowJump(false);
     lastTypingRef.current = 0;
   }, [channel.id]);
 
@@ -1767,6 +1770,7 @@ function Chat({
         ctx={ctx}
         compact={display === 'compact'}
         highlighted={highlightId === m.id}
+        mentioned={Array.isArray(m.mentions) && m.mentions.some((u) => u && u.id === user.id)}
         blocked={!!(blockedIds && blockedIds.has(m.author.id)) && m.type !== 1 && !m.system}
         revealed={revealed.has(m.id) || revealed.has('all')}
         reactionPop={reactionPops[m.id] || null}
@@ -1903,7 +1907,9 @@ function Chat({
         {...dropProps}
         onScroll={(e) => {
           const el = e.currentTarget;
-          atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          atBottomRef.current = bottom;
+          setShowJump(!bottom);
         }}
       >
         <div className="messages-inner">
@@ -1947,6 +1953,20 @@ function Chat({
           )}
         </div>
       </div>
+      {showJump ? (
+        <button
+          type="button"
+          className="jump-present"
+          onClick={() => {
+            const el = scrollRef.current;
+            atBottomRef.current = true;
+            setShowJump(false);
+            if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+          }}
+        >
+          Jump to Present <ChevronIcon size={14} />
+        </button>
+      ) : null}
 
       <div className={`composer-wrap ${dragOver ? 'is-dragging' : ''}`} {...dropProps}>
         <TypingIndicator users={typingUsers} />

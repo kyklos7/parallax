@@ -6,7 +6,7 @@ import { mediaUrl } from '../api.js';
 // Formatting tokens may not span angle brackets, so literal HTML-ish text is
 // preserved verbatim (and never re-interpreted).
 const INLINE_SOURCE =
-  '`[^`\\n]+`|\\|\\|[\\s\\S]+?\\|\\||\\*\\*[^*<>\\n]+\\*\\*|__[^_<>\\n]+__|~~[^~<>\\n]+~~|\\*[^*<>\\n]+\\*|(?<![A-Za-z0-9])_[^_<>\\n]+_(?![A-Za-z0-9])|https?:\\/\\/[^\\s<]+|<@!?\\d+>|<#\\d+>|<@&\\d+>|<t:\\d+(?::[tTdDfFR])?>|:[A-Za-z0-9_+\\-]{2,}:';
+  '`[^`\\n]+`|\\|\\|[\\s\\S]+?\\|\\||\\*\\*[^*<>\\n]+\\*\\*|__[^_<>\\n]+__|~~[^~<>\\n]+~~|\\*[^*<>\\n]+\\*|(?<![A-Za-z0-9])_[^_<>\\n]+_(?![A-Za-z0-9])|\\[[^\\]\\n<>]+\\]\\(https?:\\/\\/[^\\s<>()]+\\)|https?:\\/\\/[^\\s<]+|<@!?\\d+>|<#\\d+>|<@&\\d+>|<t:\\d+(?::[tTdDfFR])?>|:[A-Za-z0-9_+\\-]{2,}:';
 
 const TS_STYLES = {
   t: { hour: 'numeric', minute: '2-digit' },
@@ -99,6 +99,17 @@ function renderInline(text, ctx, depth = 0) {
       out.push(<del key={k}>{depth < 3 ? renderInline(inner, ctx, depth + 1) : inner}</del>);
     } else if (token[0] === '*' || token[0] === '_') {
       out.push(<em key={k}>{depth < 3 ? renderInline(token.slice(1, -1), ctx, depth + 1) : token.slice(1, -1)}</em>);
+    } else if (token[0] === '[' && token.includes('](')) {
+      const mm = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token);
+      if (mm) {
+        out.push(
+          <a key={k} href={mm[2]} target="_blank" rel="noreferrer noopener" className="msg-link">
+            {renderInline(mm[1], ctx, depth + 1)}
+          </a>
+        );
+      } else {
+        out.push(token);
+      }
     } else if (token.startsWith('http')) {
       let href = token;
       let tail = '';

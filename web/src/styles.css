@@ -6905,3 +6905,35 @@ html[data-streamer='true'] .no-guild-user span {
   opacity: 1;
   filter: grayscale(0.85);
 }
+
+/* ping highlight + jump to present ------------------------------------- */
+.msg-mentioned {
+  background: rgba(88, 101, 242, 0.08);
+  box-shadow: inset 2px 0 0 var(--blurple);
+}
+
+.msg-mentioned:hover {
+  background: rgba(88, 101, 242, 0.14);
+}
+
+.jump-present {
+  position: absolute;
+  right: 24px;
+  bottom: 96px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: var(--menu);
+  border: 1px solid var(--border-strong);
+  color: var(--text-normal);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.jump-present:hover {
+  background: var(--hover-strong);
+}

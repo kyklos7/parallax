@@ -170,7 +170,7 @@ export default async function frontend7UiSuite({ world, browser, t }) {
         await sleep(250);
       }
       eq(roles.data.find((r) => r.id === role.id)?.icon, '🎮', 'saved role icon');
-      await p.page.locator('.settings-nav-foot button', { hasText: 'Done' }).click();
+      await p.page.locator('.settings-close').click();
       await p.page.waitForSelector('.settings-card[aria-label="Server settings"]', { state: 'detached', timeout: 8000 });
       const memberRow = p.page.locator('.member-row', { hasText: member.displayName });
       await memberRow.waitFor({ timeout: 12000 });

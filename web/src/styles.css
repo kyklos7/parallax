@@ -11238,3 +11238,40 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .dm-chat-header .chat-header-actions .icon-btn:hover {
   color: var(--text-strong);
 }
+
+/* Inbox drawer tabs (Inbox | Threads) */
+.inbox-drawer-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  margin-left: 12px;
+}
+.inbox-drawer-tab {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.inbox-drawer-tab:hover {
+  background: var(--hover);
+  color: var(--text-normal);
+}
+.inbox-drawer-tab.active {
+  background: var(--active);
+  color: var(--text-strong);
+}
+.inbox-drawer .threads-inbox-modal {
+  width: auto;
+  max-width: none;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+}

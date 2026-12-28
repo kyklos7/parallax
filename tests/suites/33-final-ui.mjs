@@ -234,9 +234,13 @@ export default async function finalUiSuite({ world, browser, t }) {
     });
     eq(req.status, 201, 'friend request');
     eq((await api(world, `/api/friends/requests/${req.data.id}/accept`, { method: 'POST', token: friend.token, body: {} })).status, 200, 'accept');
-    await api(world, '/api/users/@me', { method: 'PATCH', token: friend.token, body: { presence: 'online' } });
+    // Live presence comes from an open gateway connection, so hold one for the
+    // friend while the owner checks the Online tab.
+    const friendPage = await newPage(browser, { token: friend.token });
     const p = await newPage(browser, { token: owner.token });
     try {
+      await friendPage.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await friendPage.page.waitForFunction(() => !document.querySelector('.ws-banner'), null, { timeout: 20000 });
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       await p.page.locator('.friends-tab', { hasText: 'Online' }).click();
@@ -250,6 +254,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       return `Online list shows ${friend.displayName} with @username; no fake activity line`;
     } finally {
       await p.ctx.close();
+      await friendPage.ctx.close();
     }
   });
 

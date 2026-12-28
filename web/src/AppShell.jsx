@@ -5727,6 +5727,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [dmsLoaded, setDmsLoaded] = useState(false);
   const [dmModal, setDmModal] = useState(null);
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [inboxTab, setInboxTab] = useState('inbox');
   const [notifModal, setNotifModal] = useState(null);
   const [mentionRequest, setMentionRequest] = useState(null);
   const [notifNonce, setNotifNonce] = useState(0);
@@ -10003,7 +10004,27 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 </div>
               ) : null}
             </main>
-            {!isMobile && membersOpen ? (
+            {!isMobile && threadPanel && String(threadPanel.guildId || guildId) === String(guildId) ? (
+              <ThreadsPanel
+                guild={guildDetail || activeGuild}
+                channel={threadPanel.channel}
+                thread={threadPanel.thread}
+                user={user}
+                members={guildDetail?.members || []}
+                lastEvent={lastEvent}
+                toast={showToast}
+                onClose={() => setThreadPanel(null)}
+                onCloseThread={() => setThreadPanel((prev) => (prev ? { ...prev, thread: null } : prev))}
+                onSelectThread={(t) => setThreadPanel((prev) => (prev ? { ...prev, thread: t } : prev))}
+                onOpenNotification={(t) => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } })}
+                notifNonce={notifNonce}
+                onOpenInbox={() => setThreadsInboxOpen(true)}
+                onThreadsChanged={(t) => {
+                  setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
+                }}
+              />
+            ) : null}
+            {!isMobile && membersOpen && !threadPanel ? (
               <>
                 <div
                   className="members-resizer"
@@ -10079,26 +10100,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           sendGateway={sendGateway}
           onClose={() => setSoundboardOpen(false)}
           toast={showToast}
-        />
-      ) : null}
-      {threadPanel ? (
-        <ThreadsPanel
-          guild={guildDetail || activeGuild}
-          channel={threadPanel.channel}
-          thread={threadPanel.thread}
-          user={user}
-          members={guildDetail?.members || []}
-          lastEvent={lastEvent}
-          toast={showToast}
-          onClose={() => setThreadPanel(null)}
-          onCloseThread={() => setThreadPanel((prev) => (prev ? { ...prev, thread: null } : prev))}
-          onSelectThread={(t) => setThreadPanel((prev) => (prev ? { ...prev, thread: t } : prev))}
-          onOpenNotification={(t) => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } })}
-          notifNonce={notifNonce}
-          onOpenInbox={() => setThreadsInboxOpen(true)}
-          onThreadsChanged={(t) => {
-            setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
-          }}
         />
       ) : null}
       {threadsInboxOpen ? (
@@ -10287,6 +10288,27 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           <aside className="inbox-drawer" role="dialog" aria-modal="true" aria-label="Notifications">
             <div className="inbox-drawer-head">
               <h2 className="inbox-drawer-title">Inbox</h2>
+              <div className="inbox-drawer-tabs" role="tablist" aria-label="Inbox sections">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inboxTab !== 'threads'}
+                  className={`inbox-drawer-tab ${inboxTab !== 'threads' ? 'active' : ''}`}
+                  onClick={() => setInboxTab('inbox')}
+                >
+                  Inbox
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inboxTab === 'threads'}
+                  className={`inbox-drawer-tab ${inboxTab === 'threads' ? 'active' : ''}`}
+                  data-testid="inbox-threads-tab"
+                  onClick={() => setInboxTab('threads')}
+                >
+                  Threads
+                </button>
+              </div>
               <button
                 type="button"
                 className="icon-btn"
@@ -10296,6 +10318,23 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 <CloseIcon size={20} />
               </button>
             </div>
+            {inboxTab === 'threads' ? (
+              <ThreadsInbox
+                guilds={guilds}
+                user={user}
+                onClose={() => setInboxOpen(false)}
+                onOpenThread={(gid, info) => {
+                  const g = guilds.find((x) => String(x.id) === String(gid));
+                  const ch =
+                    (g && (g.channels || []).find((c) => String(c.id) === String(info.channelId))) ||
+                    (guildDetail && guildDetail.channels ? guildDetail.channels.find((c) => String(c.id) === String(info.channelId)) : null) ||
+                    { id: info.channelId, name: 'thread', type: 0, guildId: gid };
+                  setInboxOpen(false);
+                  navigate(`/channels/${gid}/${info.channelId}`);
+                  setThreadPanel({ channel: ch, thread: info.thread, guildId: gid });
+                }}
+              />
+            ) : (
             <NotificationsView
               onOpenChannel={(gid, cid, mid) => {
                 setInboxOpen(false);
@@ -10310,6 +10349,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               }}
               refreshKey={friendsNonce}
             />
+            )}
           </aside>
         </div>
       ) : null}

@@ -163,6 +163,9 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
       await pageB.waitForSelector('[data-testid="friends-page"]', { timeout: 15000 });
       const dmRow = pageB.locator('.dm-row', { hasText: A.displayName });
       await dmRow.waitFor({ timeout: 15000 });
+      // Wait until B's gateway is actually connected; otherwise the realtime
+      // MESSAGE_CREATE can be sent before B is subscribed and the badge never appears.
+      await pageB.waitForFunction(() => !document.querySelector('.ws-banner'), null, { timeout: 15000 });
 
       dmMsg4 = `qa-dm-unread-${world.tag}`;
       await sendViaComposer(pageA, dmMsg4);

@@ -78,7 +78,10 @@ export default function ProfilePopout({
     let left = x;
     let top = y;
     if (left + rect.width > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - rect.width - pad);
-    if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+    if (left < pad) left = pad;
+    if (rect.height > window.innerHeight - pad * 2) top = pad;
+    else if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad);
+    if (top < pad) top = pad;
     setPos({ left, top });
   }, [x, y]);
 
@@ -457,16 +460,6 @@ export default function ProfilePopout({
               }}
             >
               <ReplyIcon size={14} /> Message
-            </button>
-          ) : null}
-          {onCall && !isSelf ? (
-            <button
-              className="btn btn-ghost btn-small"
-              onClick={() => {
-                onCall(user);
-              }}
-            >
-              <PhoneIcon size={14} /> Call
             </button>
           ) : null}
           <button

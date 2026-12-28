@@ -151,15 +151,6 @@ export default function LinkPreviewCard({ content, messageId }) {
           </span>
         ) : null}
       </a>
-      <button
-        type="button"
-        className="link-preview-hide"
-        title="Hide link preview"
-        aria-label="Hide link preview"
-        onClick={toggleHidden}
-      >
-        Hide
-      </button>
     </div>
   );
 }

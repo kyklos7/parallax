@@ -662,13 +662,7 @@
     padding: 2px 12px;
   }
   .msg-actions {
-    display: flex;
-    top: -12px;
-    right: 6px;
-  }
-  .msg-actions button {
-    width: 44px;
-    height: 44px;
+    display: none !important;
   }
   .ws-banner {
     bottom: 76px;
@@ -810,10 +804,6 @@
     width: 44px;
     height: 44px;
   }
-  .composer-icon[aria-label="Gift"],
-  .composer-icon[aria-label="GIF"] {
-    display: none;
-  }
 
   /* touch targets */
   .icon-btn,
@@ -940,6 +930,9 @@
   }
   .settings-nav-group {
     display: none;
+  }
+  .settings-nav-section {
+    display: contents;
   }
   .settings-nav-item {
     width: auto;

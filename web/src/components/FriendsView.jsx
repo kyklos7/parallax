@@ -28,7 +28,6 @@ const TABS = [
   { id: 'online', label: 'Online' },
   { id: 'all', label: 'All' },
   { id: 'pending', label: 'Pending' },
-  { id: 'requests', label: 'Requests' },
   { id: 'blocked', label: 'Blocked' },
 ];
 
@@ -369,9 +368,6 @@ export default function FriendsView({
       <div className="friends-header">
         <div className="friends-title-row">
           <h2>Friends</h2>
-          <span className="friends-count">
-            {counts.online} online · {counts.all} total
-          </span>
         </div>
         <div className="friends-tools">
           <div className="friends-tabs" role="tablist" aria-label="Friends filters">
@@ -385,7 +381,6 @@ export default function FriendsView({
                 onClick={() => setTab(t.id)}
               >
                 {t.label}
-                {counts[t.id] ? <span className="friends-tab-count">{counts[t.id]}</span> : null}
               </button>
             ))}
           </div>
@@ -398,16 +393,6 @@ export default function FriendsView({
               aria-label="Search friends"
             />
           </div>
-          <select
-            className="friends-sort"
-            aria-label="Sort friends"
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-          >
-            <option value="name">Sort: Name</option>
-            <option value="status">Sort: Status</option>
-            <option value="recent">Sort: Recent</option>
-          </select>
         </div>
         <form className="friends-add" onSubmit={addFriend}>
           <div className="friends-add-field">
@@ -585,10 +570,6 @@ export default function FriendsView({
           ))
         )}
         {emptyState()}
-      </div>
-      <div className="friends-footnote">
-        <MembersIcon size={14} /> {counts.all} friend{counts.all === 1 ? '' : 's'} · {counts.pending} pending ·{' '}
-        {counts.blocked} blocked
       </div>
     </div>
   );

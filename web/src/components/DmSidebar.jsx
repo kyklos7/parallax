@@ -33,11 +33,6 @@ function DmRow({ channel, user, active, unread, onSelect, onContextMenu }) {
       <Avatar user={dmAvatarUser(channel, user)} size={32} status={status} />
       <span className="dm-row-text">
         <span className="dm-row-name">{name}</span>
-        {channel.type === 3 ? (
-          <span className="dm-row-sub">{channel.recipients ? `${channel.recipients.length} members` : 'Group DM'}</span>
-        ) : (
-          <span className="dm-row-sub">{presenceLabel(status, other)}</span>
-        )}
       </span>
       {unread ? <span className="dm-unread-badge">{unread > 99 ? '99+' : unread}</span> : null}
     </button>
@@ -78,6 +73,18 @@ export default function DmSidebar({
     <aside className="sidebar dm-sidebar" aria-label="Direct messages">
       <div className="sidebar-header dm-sidebar-head">
         <span className="sidebar-guild-name">Direct Messages</span>
+        {onOpenSaved ? (
+          <button
+            type="button"
+            className="category-add"
+            aria-label="Saved Messages"
+            title="Saved Messages"
+            data-testid="dm-saved-link"
+            onClick={onOpenSaved}
+          >
+            <PinIcon size={16} />
+          </button>
+        ) : null}
         <button
           type="button"
           className="category-add dm-new-group"
@@ -96,15 +103,12 @@ export default function DmSidebar({
       >
         <MembersIcon size={20} />
         <span>Friends</span>
-        {pendingCount ? <span className="dm-pending-badge">{pendingCount}</span> : null}
-      </button>
-
-      {onOpenSaved ? (
-        <button type="button" className="dm-nav-row" onClick={onOpenSaved} data-testid="dm-saved-link">
-          <PinIcon size={18} />
-          <span>Saved Messages</span>
-        </button>
+      {pendingCount ? (
+        <span className="dm-pending-badge" aria-label="Pending requests">
+          {pendingCount}
+        </span>
       ) : null}
+      </button>
 
       {pinnedRows.length ? <div className="dm-list-head">Pinned</div> : null}
       {pinnedRows.length ? (
@@ -142,12 +146,6 @@ export default function DmSidebar({
           ))
         )}
       </div>
-      {hasGroups && onBulkLeave ? (
-        <button type="button" className="dm-cleanup-btn" onClick={onBulkLeave}>
-          Clean up group DMs
-        </button>
-      ) : null}
-
       <UserPanel
         user={user}
         voice={voice}

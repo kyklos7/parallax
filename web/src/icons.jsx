@@ -270,3 +270,27 @@ export const HelpIcon = ({ size = 20, ...p }) => (
     <circle cx="12" cy="17" r="1.1" fill="currentColor" />
   </Svg>
 );
+
+export const ThreadIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 4h16a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H9.6l-4.3 3.5A.8.8 0 0 1 4 20.9V18a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1Zm2 4v2h12V8H6Zm0 4v2h8v-2H6Z" fill="currentColor" />
+  </Svg>
+);
+
+export const InboxIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v7h4a3 3 0 0 0 6 0h4V6H5Z" fill="currentColor" />
+  </Svg>
+);
+
+export const PollIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M5 12h4v7H5v-7Zm5-4h4v11h-4V8Zm5-3h4v14h-4V5Zm-11 15h16v2H4v-2Z" fill="currentColor" />
+  </Svg>
+);
+
+export const VoicemailIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 6a6 6 0 0 1 5.7 8H18a4 4 0 1 1 1.3-7.7A6 6 0 0 1 12 6Zm0 2a4 4 0 0 0-3.8 5.1A4 4 0 1 1 6 8.9 4 4 0 0 0 12 8Z" fill="currentColor" />
+  </Svg>
+);

@@ -36,6 +36,9 @@ import {
   UserPlusIcon,
   VideoIcon,
   VolumeIcon,
+  ThreadIcon,
+  InboxIcon,
+  PollIcon,
 } from './icons.jsx';
 import EmojiPicker from './components/EmojiPicker.jsx';
 import MessageComponents from './components/MessageComponents.jsx';
@@ -579,17 +582,6 @@ function ChannelSidebar({
               <>
                 <button
                   type="button"
-                  aria-label={`Invite people to ${c.name}`}
-                  title="Create invite"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onInvite && onInvite(c);
-                  }}
-                >
-                  <LinkIcon size={15} />
-                </button>
-                <button
-                  type="button"
                   aria-label={`Edit ${c.name}`}
                   title="Edit channel"
                   onClick={(e) => {
@@ -655,17 +647,6 @@ function ChannelSidebar({
         dragProps={dragProps}
         actions={
           <>
-            <button
-              type="button"
-              aria-label={`Invite people to ${c.name}`}
-              title="Create invite"
-              onClick={(e) => {
-                e.stopPropagation();
-                onInvite && onInvite(c);
-              }}
-            >
-              <LinkIcon size={15} />
-            </button>
             <button
               type="button"
               aria-label={`Edit ${c.name}`}
@@ -741,15 +722,6 @@ function ChannelSidebar({
           >
             Create Channel
           </button>
-          <button
-            className="guild-menu-item"
-            onClick={() => {
-              setMenuOpen(false);
-              onOpenAdd();
-            }}
-          >
-            Add a Server
-          </button>
           {onBrowseChannels ? (
             <button
               className="guild-menu-item"
@@ -759,17 +731,6 @@ function ChannelSidebar({
               }}
             >
               Browse Channels
-            </button>
-          ) : null}
-          {onOpenSaved ? (
-            <button
-              className="guild-menu-item"
-              onClick={() => {
-                setMenuOpen(false);
-                onOpenSaved();
-              }}
-            >
-              Saved Messages
             </button>
           ) : null}
         </div>
@@ -805,19 +766,6 @@ function ChannelSidebar({
       ) : null}
 
       <div className="channels-scroll" tabIndex={0}>
-        {pinnedChannels.length ? (
-          <>
-            <div className="category pinned-category">
-              <span className="category-name">
-                <PinIcon size={12} /> Pinned
-              </span>
-            </div>
-            {pinnedChannels
-              .map((id) => channels.find((c) => c.id === id && c.type !== 4 && c.type !== 11 && c.type !== 12))
-              .filter(Boolean)
-              .map((c) => renderChannel(c))}
-          </>
-        ) : null}
         {categories.map((cat) => {
           const isCollapsed = !!collapsed[cat.id];
           const children = nonCats.filter((c) => c.parentId === cat.id).sort(byPos);
@@ -1424,6 +1372,22 @@ function LinkPreviewCards({ content, ctx }) {
   );
 }
 
+// Particle layout for the Discord-style super-reaction burst (~1.2s).
+const SUPER_BURST_PARTICLES = [
+  { dx: -96, dy: -54, rot: -38, delay: 0, size: 22 },
+  { dx: -64, dy: -92, rot: 24, delay: 40, size: 15 },
+  { dx: -28, dy: -64, rot: -12, delay: 90, size: 26 },
+  { dx: 10, dy: -98, rot: 42, delay: 30, size: 18 },
+  { dx: 48, dy: -68, rot: -28, delay: 110, size: 24 },
+  { dx: 86, dy: -40, rot: 18, delay: 60, size: 16 },
+  { dx: -110, dy: -18, rot: 52, delay: 130, size: 14 },
+  { dx: 104, dy: -8, rot: -46, delay: 20, size: 20 },
+  { dx: -74, dy: 8, rot: 30, delay: 150, size: 16 },
+  { dx: 72, dy: 14, rot: -22, delay: 80, size: 22 },
+  { dx: -42, dy: -116, rot: 8, delay: 70, size: 12 },
+  { dx: 36, dy: -120, rot: -64, delay: 120, size: 14 },
+];
+
 function MessageRow({
   message,
   newGroup,
@@ -1447,6 +1411,8 @@ function MessageRow({
   onDelete,
   onOpenImage,
   onOpenMenu,
+  onQuickReact,
+  onReply,
   onToggleReaction,
   onJump,
   pollUserId,
@@ -1606,27 +1572,6 @@ function MessageRow({
           {newGroup && !compact ? (
             <div className="msg-head">
               <span className={`msg-author ${nameCosmeticClass(author)}`}>{name}</span>
-              {ctx && ctx.guildTag ? (
-                <button
-                  type="button"
-                  className="server-tag"
-                  data-testid="server-tag"
-                  title="View server info"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (ctx.onOpenServerTag) {
-                      ctx.onOpenServerTag({ code: ctx.guildTag, guildId: ctx.guildId, name: ctx.guildName });
-                    }
-                  }}
-                >
-                  {String(ctx.guildTag).toUpperCase().slice(0, 8)}
-                </button>
-              ) : null}
-              {isOwner ? (
-                <span className="msg-owner-badge" title="Server owner">
-                  <CrownIcon size={13} />
-                </span>
-              ) : null}
               <span className="msg-time" title={formatFull(message.createdAt)}>
                 {formatTime(message.createdAt)}
               </span>
@@ -1685,11 +1630,6 @@ function MessageRow({
                 {compact && newGroup ? (
                   <span className="compact-prefix">
                     <span className={`msg-author ${nameCosmeticClass(author)}`}>{name}</span>
-                    {isOwner ? (
-                      <span className="msg-owner-badge" title="Server owner">
-                        <CrownIcon size={12} />
-                      </span>
-                    ) : null}
                     <span className="msg-time" title={formatFull(message.createdAt)}>
                       {formatTime(message.createdAt)}
                     </span>
@@ -1809,6 +1749,25 @@ function MessageRow({
               ) : null}
             </>
           )}
+          {!editing && reactionPop && reactionPop.super ? (
+            <div className="super-burst" aria-hidden="true" data-testid="super-reaction-burst">
+              {SUPER_BURST_PARTICLES.map((p, i) => (
+                <span
+                  key={`${reactionPop.ts}-${i}`}
+                  className="super-burst-particle"
+                  style={{
+                    '--dx': `${p.dx}px`,
+                    '--dy': `${p.dy}px`,
+                    '--rot': `${p.rot}deg`,
+                    '--delay': `${p.delay}ms`,
+                    '--size': `${p.size}px`,
+                  }}
+                >
+                  {reactionPop.emoji}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {!editing && message.reactions && message.reactions.length ? (
             <div className="msg-reactions">
               {message.reactions.map((r) => {
@@ -1849,13 +1808,8 @@ function MessageRow({
                     onClick={() => onToggleReaction && onToggleReaction(message, r.emoji)}
                   >
                     <span className="reaction-emoji">{emojiEl}</span>
+                    {isSuper ? <span className="reaction-super-glyph" aria-hidden="true">✦</span> : null}
                     <span className="reaction-count">{r.count}</span>
-                    {isSuper ? (
-                      <span className="reaction-super-count" aria-label={`${superCount} super reactions`}>
-                        <span className="reaction-super-glyph" aria-hidden="true">✦</span>
-                        {superCount}
-                      </span>
-                    ) : null}
                     {names.length ? <span className="reaction-tooltip">{names.join(', ')}</span> : null}
                   </button>
                 );
@@ -1865,16 +1819,26 @@ function MessageRow({
         </div>
         {!editing ? (
           <div className="msg-actions">
-            {isOwn ? (
-              <button aria-label="Edit message" title="Edit" onClick={() => onEditStart(message)}>
-                <EditIcon size={17} />
-              </button>
-            ) : null}
-            {isOwn ? (
-              <button aria-label="Delete message" title="Delete" onClick={() => onDelete(message.id)}>
-                <TrashIcon size={17} />
-              </button>
-            ) : null}
+            <button
+              aria-label="Add Reaction"
+              title="Add Reaction"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onQuickReact) onQuickReact(message, rowRef.current);
+              }}
+            >
+              <SmileIcon size={18} />
+            </button>
+            <button
+              aria-label="Reply"
+              title="Reply"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onReply) onReply(message);
+              }}
+            >
+              <ReplyIcon size={18} />
+            </button>
             <button aria-label="More" title="More" onClick={(e) => onOpenMenu(message, e)}>
               <MoreIcon size={18} />
             </button>
@@ -1980,6 +1944,7 @@ function Chat({
   onRetryMessage,
   onRemoveLocal,
   wsStatus,
+  superBurst,
 }) {
   const [draft, setDraft] = useState('');
   const mirrorRef = useRef(null);
@@ -1996,6 +1961,35 @@ function Chat({
   const [pickerTab, setPickerTab] = useState(null);
   const [pickerQuery, setPickerQuery] = useState('');
   const [reactionPops, setReactionPops] = useState({});
+  useEffect(() => {
+    if (!superBurst || !superBurst.messageId) return;
+    const ts = superBurst.ts || Date.now();
+    setReactionPops((prev) => ({
+      ...prev,
+      [superBurst.messageId]: { emoji: superBurst.emoji, super: true, ts },
+    }));
+    const timer = setTimeout(() => {
+      setReactionPops((prev) => {
+        if (!prev[superBurst.messageId] || prev[superBurst.messageId].ts !== ts) return prev;
+        const next = { ...prev };
+        delete next[superBurst.messageId];
+        return next;
+      });
+    }, 1300);
+    return () => clearTimeout(timer);
+  }, [superBurst]);
+  // Suppress the hover toolbar while the user is selecting message text.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root) return undefined;
+    const onSel = () => {
+      const sel = window.getSelection();
+      const text = sel && !sel.isCollapsed && sel.rangeCount ? String(sel) : '';
+      root.classList.toggle('has-selection', !!text && root.contains(sel.anchorNode));
+    };
+    document.addEventListener('selectionchange', onSel);
+    return () => document.removeEventListener('selectionchange', onSel);
+  }, []);
   const [emojiQuery, setEmojiQuery] = useState(null);
   const [emojiResults, setEmojiResults] = useState([]);
   const [emojiIndex, setEmojiIndex] = useState(0);
@@ -2111,7 +2105,7 @@ function Chat({
       guildId: guild && guild.id,
       guildName: guild && guild.name,
       channelId: channel && channel.id,
-      guildTag: (guild && (guild.vanityCode || (Array.isArray(guild.tags) && guild.tags[0]))) || null,
+      guildTag: (guild && Array.isArray(guild.tags) && guild.tags[0]) || null,
       onOpenServerTag,
       voiceStates: voiceStates || {},
       toast: onToast,
@@ -2538,15 +2532,17 @@ function Chat({
 
   function reactWithPop(message, emoji, opts = {}) {
     const isSuper = !!(opts && opts.super);
-    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, super: isSuper, ts: Date.now() } }));
+    const ts = Date.now();
+    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, super: isSuper, ts } }));
     setTimeout(() => {
       setReactionPops((prev) => {
-        if (!prev[message.id] || prev[message.id].ts !== prev[message.id].ts) return prev;
+        const cur = prev[message.id];
+        if (!cur || cur.ts !== ts) return prev;
         const next = { ...prev };
-        if (next[message.id] && next[message.id].emoji === emoji) delete next[message.id];
+        delete next[message.id];
         return next;
       });
-    }, 750);
+    }, isSuper ? 1300 : 750);
     if (onToggleReaction) onToggleReaction(message, emoji, { super: isSuper });
   }
 
@@ -2684,6 +2680,29 @@ function Chat({
       taRef.current.setSelectionRange(pos, pos + selected.length);
       autoResize();
     });
+  }
+
+  function applySpoilerFromMenu() {
+    const el = taRef.current;
+    const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : draft.length;
+    const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
+    if (end > start) {
+      wrapSelection('||');
+    } else if (draft.length) {
+      const next = draft.slice(0, start) + '||spoiler||' + draft.slice(end);
+      setDraft(next);
+      requestAnimationFrame(() => {
+        if (!taRef.current) return;
+        taRef.current.focus();
+        taRef.current.setSelectionRange(start + 2, start + 9);
+        autoResize();
+      });
+    } else {
+      insertAtCursor('||spoiler||');
+    }
+    if (attachments.length) {
+      setAttachments((prev) => prev.map((it) => ({ ...it, spoiler: true })));
+    }
   }
 
   function onKeyDown(e) {
@@ -3016,6 +3035,22 @@ function Chat({
         onDelete={onDelete}
         onOpenImage={(src, alt, spoiler) => setLightbox({ src, alt, spoiler: !!spoiler })}
         onOpenMenu={openMessageMenu}
+        onQuickReact={(m, rowEl) => {
+          if (!rowEl) return;
+          const rect = rowEl.getBoundingClientRect();
+          setSuperReaction(false);
+          setReactionPicker({
+            messageId: m.id,
+            x: Math.max(8, Math.min(window.innerWidth - 330, rect.left + 24)),
+            y: Math.max(8, rect.top - 52),
+          });
+        }}
+        onReply={(m) => {
+          setReplyTarget(m);
+          requestAnimationFrame(() => {
+            if (taRef.current) taRef.current.focus();
+          });
+        }}
         onToggleReaction={reactWithPop}
         onJump={jumpTo}
         pollUserId={user.id}
@@ -3138,16 +3173,13 @@ function Chat({
               <button className="icon-btn" aria-label="Search" title="Search" onClick={() => onOpenSearch && onOpenSearch()}>
                 <SearchIcon size={21} />
               </button>
-              <button className="icon-btn" aria-label="Invite People" title="Invite People" onClick={onInvite}>
-                <LinkIcon size={22} />
-              </button>
               <button className="icon-btn" aria-label="Threads" title="Threads" onClick={() => onOpenThreads && onOpenThreads()}>
-                <GiftIcon size={22} />
+                <ThreadIcon size={22} />
               </button>
-              <button className="icon-btn" aria-label="Notifications" title="Notifications" onClick={onOpenInbox}>
-                <BellIcon size={22} />
+              <button className="icon-btn" aria-label="Inbox" title="Inbox" onClick={onOpenInbox}>
+                <InboxIcon size={22} />
               </button>
-              <button className="icon-btn" aria-label="Pinned messages" title="Pinned messages" onClick={onOpenPins}>
+              <button className="icon-btn" aria-label="Pinned messages" title="Pinned Messages" onClick={onOpenPins}>
                 <PinIcon size={22} />
               </button>
               <button className="icon-btn" aria-label="Show member list" title="Show Member List" onClick={onToggleMembers}>
@@ -3528,17 +3560,6 @@ function Chat({
           onRetry={retryAttachment}
           onToggleSpoiler={toggleAttachmentSpoiler}
         />
-        {draftMentions.length ? (
-          <div className="composer-mention-preview" data-testid="mention-preview" aria-label="Mentions in message">
-            <span className="cmp-label">Mentioning</span>
-            {draftMentions.map((dm) => (
-              <span key={dm.key} className={`mention-chip ${dm.kind}`}>
-                {dm.kind === 'role' && dm.role && dm.role.icon ? <RoleIcon role={dm.role} size={13} /> : null}
-                {dm.label}
-              </span>
-            ))}
-          </div>
-        ) : null}
         {voiceOpen ? (
           <VoiceRecorder
             onCancel={() => setVoiceOpen(false)}
@@ -3595,39 +3616,48 @@ function Chat({
                 role="menuitem"
                 onClick={() => {
                   setComposerMenu(false);
-                  setPollOpen(true);
+                  if (attachInputRef.current) attachInputRef.current.click();
                 }}
               >
-                Create Poll
+                <ClipIcon size={18} />
+                <span>Upload a File</span>
               </button>
               <button
                 type="button"
                 role="menuitem"
-                data-testid="composer-send-later"
                 onClick={() => {
                   setComposerMenu(false);
-                  const text = draft.trim();
-                  if (!text) {
-                    onToast && onToast('Type a message first, then choose when to send it.');
-                    return;
-                  }
-                  onScheduleDraft && onScheduleDraft(text);
+                  setPollOpen(true);
                 }}
               >
-                Send Later…
+                <PollIcon size={18} />
+                <span>Create Poll</span>
               </button>
-              {!isDm ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setComposerMenu(false);
-                    onOpenThreads && onOpenThreads();
-                  }}
-                >
-                  Browse Threads
-                </button>
-              ) : null}
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setComposerMenu(false);
+                  applySpoilerFromMenu();
+                }}
+              >
+                <EyeOffIcon size={18} />
+                <span>Spoiler</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="voice-mic-btn"
+                onClick={() => {
+                  setComposerMenu(false);
+                  if (postingDisabled) return;
+                  setVoiceOpen(true);
+                  setEmojiOpen(false);
+                }}
+              >
+                <MicIcon size={18} />
+                <span>Voice Message</span>
+              </button>
             </div>
           ) : null}
           <button
@@ -3638,15 +3668,6 @@ function Chat({
             onClick={() => setComposerMenu((v) => !v)}
           >
             <PlusIcon size={20} />
-          </button>
-          <button
-            type="button"
-            className="composer-plus composer-attach"
-            aria-label="Attach files"
-            title="Upload files"
-            onClick={() => attachInputRef.current && attachInputRef.current.click()}
-          >
-            <ClipIcon size={20} />
           </button>
           <div className={`composer-field ${draftMentions.length ? 'has-mentions' : ''}`}>
             <div className="composer-mirror" aria-hidden="true" ref={mirrorRef} data-testid="composer-mirror">
@@ -3702,19 +3723,20 @@ function Chat({
           ) : null}
           <div className="composer-right">
             <button
-              type="button"
-              className="composer-icon composer-mic"
-              aria-label="Voice message"
-              title="Voice message"
-              data-testid="voice-mic-btn"
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={() => {
-                if (postingDisabled) return;
-                setVoiceOpen((v) => !v);
-                setEmojiOpen(false);
-              }}
+              className="composer-icon composer-gif"
+              aria-label="GIF"
+              title="GIFs"
+              onClick={() => openPickerWithTab('gif')}
             >
-              <MicIcon size={22} />
+              <GIFIcon size={22} />
+            </button>
+            <button
+              className="composer-icon composer-sticker"
+              aria-label="Sticker"
+              title="Stickers"
+              onClick={() => openPickerWithTab('stickers')}
+            >
+              <StickerIcon size={22} />
             </button>
             <button
               className="composer-icon"
@@ -3730,22 +3752,6 @@ function Chat({
               }}
             >
               <SmileIcon size={22} />
-            </button>
-            <button
-              className="composer-icon composer-gif"
-              aria-label="GIF"
-              title="GIFs"
-              onClick={() => openPickerWithTab('gif')}
-            >
-              <GIFIcon size={22} />
-            </button>
-            <button
-              className="composer-icon composer-sticker"
-              aria-label="Sticker"
-              title="Stickers"
-              onClick={() => openPickerWithTab('stickers')}
-            >
-              <StickerIcon size={22} />
             </button>
           </div>
         </div>
@@ -3855,7 +3861,7 @@ function memberActivityText(member) {
   return '';
 }
 
-function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, prioritySpeaker = false }) {
+function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, prioritySpeaker = false, serverTag, onOpenServerTag }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
   const color = memberRoleColor(member, guild);
@@ -3880,23 +3886,41 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, priority
     >
       <Avatar user={{ ...member.user, displayName: name }} size={32} status={member.status} />
       <span className="member-row-text">
-        <span className={`member-name ${nameCosmeticClass(member.user)}`} style={color ? { color } : undefined}>
-          {iconRole ? <RoleIcon role={iconRole} size={14} /> : null}
-          {name}
+        <span className="member-name-line">
+          <span className={`member-name ${nameCosmeticClass(member.user)}`} style={color ? { color } : undefined}>
+            {iconRole ? <RoleIcon role={iconRole} size={14} /> : null}
+            {name}
+          </span>
+          {owner ? <CrownIcon size={13} className="member-crown" /> : null}
+          {serverTag ? (
+            <button
+              type="button"
+              className="server-tag"
+              data-testid="server-tag"
+              title="Server tag"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenServerTag &&
+                  onOpenServerTag({ code: serverTag, guildId: guild.id, name: guild.name });
+              }}
+            >
+              {String(serverTag).toUpperCase().slice(0, 8)}
+            </button>
+          ) : null}
+          {prioritySpeaker ? (
+            <span className="member-priority" title="Priority Speaker" aria-label="Priority Speaker">
+              <CrownIcon size={13} />
+            </span>
+          ) : null}
         </span>
         {line ? <span className="member-subline">{line}</span> : null}
-        {owner ? <CrownIcon size={13} className="member-crown" /> : null}
-        {prioritySpeaker ? (
-          <span className="member-priority" title="Priority Speaker" aria-label="Priority Speaker">
-            <CrownIcon size={13} />
-          </span>
-        ) : null}
       </span>
     </div>
   );
 }
 
-function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, prioritySpeakerIds, width }) {
+function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, prioritySpeakerIds, width, onOpenServerTag }) {
+  const serverTag = Array.isArray(guild.tags) && guild.tags[0] ? guild.tags[0] : null;
   const [query, setQuery] = useState('');
   const members = useMemo(() => {
     const list = (guild.members || []).filter((m) => m && m.user);
@@ -3920,6 +3944,8 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
       onMemberClick={onMemberClick}
       onMemberContextMenu={onMemberContextMenu}
       prioritySpeaker={!!(prioritySpeakerIds && prioritySpeakerIds.has(String(m.user.id)))}
+      serverTag={serverTag}
+      onOpenServerTag={onOpenServerTag}
     />
   );
 
@@ -4573,6 +4599,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [customStickers, setCustomStickers] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [superBurstSignal, setSuperBurstSignal] = useState(null);
   // Keep the signed-in user's cosmetic fields in sync across already-rendered
   // messages and member lists after they save something in Settings.
   useEffect(() => {
@@ -5854,6 +5881,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'REACTION_ADD': {
         if (!data) break;
+        if (data.super && data.userId !== user.id) {
+          setSuperBurstSignal({ messageId: data.messageId, emoji: data.emoji, ts: Date.now() });
+        }
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== data.messageId) return m;
@@ -6254,14 +6284,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         { label: 'Invisible', icon: <span className="status-menu-dot status-offline" />, onClick: () => setPresence('invisible') },
         { divider: true },
         { label: 'Edit Profile', icon: <EditIcon size={16} />, onClick: () => setSettingsOpen(true) },
-        { label: 'Copy User ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(user.id) },
         { divider: true },
-        {
-          label: 'Log Out All Devices',
-          icon: <CloseIcon size={16} />,
-          danger: true,
-          onClick: handleLogoutAll,
-        },
         { label: 'Log Out', icon: <DoorIcon size={16} />, danger: true, onClick: () => onLogout?.() },
       ],
     });
@@ -7926,6 +7949,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       });
     },
     onMemberContextMenu: openMemberContextMenu,
+    onOpenServerTag: (info) => setServerInfo(info),
   };
 
   function startMembersResize(e) {
@@ -8293,6 +8317,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
               onSetAttachmentSpoilers={setAttachmentSpoilers}
               wsStatus={wsStatus}
+              superBurst={superBurstSignal}
             />
           </main>
         ) : dmId ? (
@@ -8503,6 +8528,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
               onSetAttachmentSpoilers={setAttachmentSpoilers}
               wsStatus={wsStatus}
+              superBurst={superBurstSignal}
                 />
               ) : (
                 <div className="chat-empty">

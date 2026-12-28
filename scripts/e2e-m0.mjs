@@ -209,7 +209,8 @@ ok('A\'s member list updates to show B', (await pageA.locator(`.member-row:has-t
 // edit from A, realtime update on B
 const row2 = pageA.locator('.msg', { hasText: msgA2 });
 await row2.hover();
-await row2.locator('button[aria-label="Edit message"]').click();
+await row2.locator('button[aria-label="More"]').click();
+await pageA.locator('.context-menu-item', { hasText: 'Edit Message' }).click();
 const editBox = pageA.locator('.msg-edit textarea');
 await editBox.fill(`${msgA2} (edited)`);
 await editBox.press('Enter');
@@ -220,7 +221,9 @@ ok('edited tag shown', (await pageB.locator(`.msg:has-text("${msgA2} (edited)") 
 // delete from A, realtime removal on B
 const row2b = pageA.locator('.msg', { hasText: msgA2 });
 await row2b.hover();
-await row2b.locator('button[aria-label="Delete message"]').click();
+await row2b.locator('button[aria-label="More"]').click();
+await pageA.locator('.context-menu-item', { hasText: 'Delete Message' }).click();
+await pageA.locator('.confirm-modal button.btn-danger', { hasText: 'Delete' }).click();
 await pageB.waitForFunction(
   (txt) => !Array.from(document.querySelectorAll('.msg-content')).some((el) => el.textContent.includes(txt + ' (edited)')),
   msgA2,

@@ -204,13 +204,47 @@ members [{userId,selfMute,selfDeaf,video,streaming}], peers {userId→{connectio
 audioStream, videoStream, screenStream, hasAudio, hasVideo, hasScreen,
 screenShareAudio, rttMs}}, speaking {userId→bool}, localSpeaking, devices,
 audioInputId, audioOutputId, videoInputId, canSelectOutput, processing,
-localVideoStream, localScreenStream, localHasAudio, rttMs, startedAt`.
+localVideoStream, localScreenStream, localHasAudio, rttMs, jitterMs, packetLoss,
+safety {code, groups, emoji, fingerprintCount} | null, startedAt`.
 
 Performance: speaking is sampled at ~10 Hz (100 ms tick) from the local
 AnalyserNode RMS and remote `getSynchronizationSources().audioLevel`, with
 threshold/release/hangover (default 300 ms). The snapshot is only rebuilt and
 subscribers notified when membership/track flags/speaking booleans change or
 stats update every 2 s — never per audio frame.
+
+---
+
+## 3b. Encryption model + safety code (E2EE decision)
+
+- **Media path**: calls are a WebRTC mesh. Audio/video/screen media travels
+  **peer-to-peer** between browsers using DTLS-SRTP; the Parallax server only
+  relays signalling (`VOICE_SIGNAL`). When a TURN server is configured it
+  relays **opaque encrypted packets** — it cannot see or decrypt media. There is
+  no SFU in Parallax today.
+- **Certificate fingerprints**: each `VoiceClient` generates one ECDSA P-256
+  DTLS certificate and reuses it for every peer connection, so every peer in the
+  call sees the same identity fingerprint. Fingerprints are read from
+  `pc.localDescription.sdp` / `pc.remoteDescription.sdp`
+  (`a=fingerprint:sha-256 …`).
+- **Safety code**: `await client.getSafetyCode()` waits until every expected
+  channel peer is connected, then SHA-256 hashes
+  `channelId + sorted(own fingerprints + all remote fingerprints)` and renders
+  3 groups of 4 base32 characters plus a 4-emoji row from a fixed table. Every
+  participant in the mesh computes the **same** code; if the sorted fingerprint
+  set differs (peer joined/left, or a machine-in-the-middle substituted a
+  certificate), the code changes/mismatches. It returns `null` while alone or
+  connecting (the UI shows `—`). The snapshot exposes the current value as
+  `safety`; it is recomputed whenever peers join/leave or connections change.
+- **UI**: the call-view header has a **Verify** shield button that opens a
+  popover with the encryption label, safety code and emoji row.
+- **E2EE decision (FEATURES F20 / L23)**: Parallax ships p2p DTLS-SRTP with
+  verifiable certificate fingerprints (the safety code) and TURN that only sees
+  opaque packets. **Full DAVE / SFrame end-to-end message encryption is
+  deferred until an SFU exists**, because mesh calls are already browser-to-
+  browser and an application-layer frame cipher would only be needed once media
+  is terminated/forwarded by a server. No server-readable media path exists
+  today outside the peers themselves.
 
 ---
 
@@ -224,9 +258,10 @@ stats update every 2 s — never per audio frame.
 - **Mesh limits**: audio good to ~8 peers; video calls ≤4–6; screen share one
   sender, ≤4 viewers. An SFU (>4 video) is out of scope for this module.
 - **Not included**: stage channels, push-to-talk/voice-activity input modes
-  (client exposes RMS/speaking only), soundboard, E2EE, video backgrounds, ring/accept
+  (client exposes RMS/speaking only), soundboard, DAVE/SFrame (see 3b), video backgrounds, ring/accept
   flow for incoming DM calls, PiP pop-out (fullscreen is supported on the screen stage),
   per-user local volume/mute, server mute/mod actions. Those need UI/backend work in
   other lanes.
-- **Verification**: `node web/src/voice/dev/run-loopback.mjs` (uses Playwright from
-  the host cache; see `dev/README.md`).
+- **Verification**: `node web/src/voice/dev/run-loopback.mjs` and
+  `node web/src/voice/dev/run-safety.mjs` (safety codes across 2 then 3
+  browser contexts; uses Playwright from the host cache; see `dev/README.md`).

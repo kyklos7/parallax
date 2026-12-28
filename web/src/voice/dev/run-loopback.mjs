@@ -188,7 +188,7 @@ async function buildHarness() {
     target: 'es2020',
     jsx: 'automatic',
     loader: { '.js': 'jsx' },
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{"VITE_API_URL":""}' },
     logLevel: 'silent',
   });
   const files = {};

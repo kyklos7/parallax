@@ -4,6 +4,7 @@
 
 ```bash
 node web/src/voice/dev/run-loopback.mjs
+node web/src/voice/dev/run-safety.mjs   # p2p safety codes: 2 peers match, 3rd peer changes it
 ```
 
 It does not touch `web/package.json`:

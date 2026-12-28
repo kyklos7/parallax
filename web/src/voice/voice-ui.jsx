@@ -254,6 +254,13 @@ export const PrioritySpeakerIcon = ({ size, ...p }) => (
   </Svg>
 );
 
+export const ShieldIcon = ({ size, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 3l7 3v5.2c0 4.3-2.9 8-7 9.3-4.1-1.3-7-5-7-9.3V6z" />
+    <path d="M9 12l2 2 4-4" />
+  </Svg>
+);
+
 // ---------------------------------------------------------------------------
 // avatars + media surfaces
 // ---------------------------------------------------------------------------
@@ -802,7 +809,31 @@ export function VoiceCallView({
   }, [snapshot.video]);
   const [focusId, setFocusId] = useState(null);
   const [hideMembers, setHideMembers] = useState(false);
+  const [safetyOpen, setSafetyOpen] = useState(false);
+  const [safetyCode, setSafetyCode] = useState(null);
   const rootRef = useRef(null);
+
+  useEffect(() => {
+    if (!safetyOpen) return undefined;
+    let alive = true;
+    const load = () => {
+      if (!client || typeof client.getSafetyCode !== 'function') return;
+      client
+        .getSafetyCode()
+        .then((code) => {
+          if (alive) setSafetyCode(code || null);
+        })
+        .catch(() => {
+          if (alive) setSafetyCode(null);
+        });
+    };
+    load();
+    const timer = setInterval(load, 1500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [safetyOpen, client, members.length, snapshot.connectionStatus]);
 
   useEffect(() => {
     if (focusId && !members.some((m) => m.userId === focusId)) setFocusId(null);
@@ -868,6 +899,56 @@ export function VoiceCallView({
                 {members.length} in call{snapshot.rttMs != null ? ` · ${snapshot.rttMs} ms` : ''}
               </span>
               <CallTimer startedAt={(merged[selfId] && merged[selfId].joinedAt) || snapshot.startedAt} />
+              <span className="voice-call-region" data-testid="voice-region">
+                Region: Automatic
+              </span>
+              {snapshot.joined ? (
+                <span className="voice-call-stats" data-testid="voice-connection-stats">
+                  RTT {snapshot.rttMs != null ? `${snapshot.rttMs} ms` : '—'} · Jitter{' '}
+                  {snapshot.jitterMs != null ? `${snapshot.jitterMs} ms` : '—'} · Loss{' '}
+                  {snapshot.packetLoss != null ? `${snapshot.packetLoss}%` : '—'}
+                </span>
+              ) : null}
+              <span className="voice-safety-wrap">
+                <button
+                  type="button"
+                  className={`voice-icon-btn voice-safety-btn ${safetyOpen ? 'voice-icon-btn-active' : ''}`}
+                  data-testid="voice-safety-open"
+                  title="Peer-to-peer encrypted — view safety code"
+                  aria-label="Verify call encryption"
+                  aria-expanded={safetyOpen}
+                  onClick={() => setSafetyOpen((v) => !v)}
+                >
+                  <ShieldIcon size={16} />
+                  <span>Verify</span>
+                </button>
+                {safetyOpen ? (
+                  <div className="voice-safety-popover" role="dialog" aria-label="Call encryption safety code" data-testid="voice-safety-popover">
+                    <div className="voice-safety-title">
+                      <ShieldIcon size={16} /> Peer-to-peer encrypted
+                    </div>
+                    <p className="voice-safety-copy">
+                      Audio goes straight between browsers (DTLS-SRTP); no server relays media. Compare this code
+                      with the others in the call to verify nobody is in the middle:
+                    </p>
+                    <div className="voice-safety-code" data-testid="voice-safety-code">
+                      {safetyCode ? safetyCode.code : '—'}
+                    </div>
+                    <div className="voice-safety-emoji" data-testid="voice-safety-emoji">
+                      {safetyCode && Array.isArray(safetyCode.emoji)
+                        ? safetyCode.emoji.map((e, i) => <span key={i}>{e}</span>)
+                        : '—'}
+                    </div>
+                    {!safetyCode ? (
+                      <div className="voice-safety-hint">Waiting for everyone in the call to connect…</div>
+                    ) : (
+                      <div className="voice-safety-hint">
+                        Same code on every screen = no one is in the middle.
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </span>
             </>
           ) : null}
           {snapshot.connectionStatus === 'reconnecting' ? (
@@ -1185,7 +1266,7 @@ export function VoiceConnectedPanel({ client, channel, onDisconnect, className =
         </div>
         <div className="voice-connected-meta">
           {snapshot.rttMs != null ? `${snapshot.rttMs} ms · ` : ''}
-          {snapshot.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Parallax'}
+          {snapshot.connectionStatus === 'reconnecting' ? 'Reconnecting…' : 'Region: Automatic'}
         </div>
       </div>
       <button
@@ -1223,6 +1304,169 @@ export function VoiceDeviceSettings({ client, className = '' }) {
   } = useVoiceDevices(client);
   const [capturing, setCapturing] = useState(false);
   const fileRef = useRef(null);
+  const [micState, setMicState] = useState('idle'); // idle | recording | recorded
+  const [micUrl, setMicUrl] = useState('');
+  const [testError, setTestError] = useState('');
+  const [speakerBusy, setSpeakerBusy] = useState(false);
+  const micRecorderRef = useRef(null);
+  const micStreamRef = useRef(null);
+  const micChunksRef = useRef([]);
+  const micTimerRef = useRef(null);
+
+  function stopMicTracks() {
+    if (micTimerRef.current) {
+      clearTimeout(micTimerRef.current);
+      micTimerRef.current = null;
+    }
+    if (micStreamRef.current) {
+      try {
+        micStreamRef.current.getTracks().forEach((t) => t.stop());
+      } catch {
+        /* ignore */
+      }
+      micStreamRef.current = null;
+    }
+  }
+
+  useEffect(
+    () => () => {
+      try {
+        if (micRecorderRef.current && micRecorderRef.current.state !== 'inactive') {
+          micRecorderRef.current.onstop = null;
+          micRecorderRef.current.stop();
+        }
+      } catch {
+        /* ignore */
+      }
+      stopMicTracks();
+      if (micUrl) URL.revokeObjectURL(micUrl);
+    },
+    // only on unmount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  function stopMicTest() {
+    if (micTimerRef.current) {
+      clearTimeout(micTimerRef.current);
+      micTimerRef.current = null;
+    }
+    const rec = micRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        /* ignore */
+      }
+    } else {
+      stopMicTracks();
+      setMicState('idle');
+    }
+  }
+
+  async function startMicTest() {
+    setTestError('');
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setTestError('Microphone access is not available in this browser.');
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      setTestError('Recording is not supported in this browser.');
+      return;
+    }
+    try {
+      stopMicTest();
+      stopMicTracks();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: audioInputId ? { deviceId: { exact: audioInputId } } : true,
+      });
+      micStreamRef.current = stream;
+      micChunksRef.current = [];
+      const rec = new MediaRecorder(stream);
+      micRecorderRef.current = rec;
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size) micChunksRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        const blob = new Blob(micChunksRef.current, { type: rec.mimeType || 'audio/webm' });
+        micChunksRef.current = [];
+        const url = URL.createObjectURL(blob);
+        setMicUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return url;
+        });
+        setMicState('recorded');
+        stopMicTracks();
+      };
+      setMicState('recording');
+      rec.start();
+      // Cap the test clip so nobody records forever by accident.
+      micTimerRef.current = setTimeout(() => stopMicTest(), 10000);
+    } catch (err) {
+      stopMicTracks();
+      setMicState('idle');
+      setTestError(
+        err && err.name === 'NotAllowedError'
+          ? 'Microphone permission was blocked.'
+          : 'Could not start the microphone test.'
+      );
+    }
+  }
+
+  async function playSpeakerTest() {
+    if (speakerBusy) return;
+    setTestError('');
+    setSpeakerBusy(true);
+    const sampleRate = 44100;
+    const duration = 0.7;
+    const freq = 440;
+    const samples = Math.floor(sampleRate * duration);
+    const buffer = new ArrayBuffer(44 + samples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + samples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, samples * 2, true);
+    for (let i = 0; i < samples; i += 1) {
+      const fade = Math.min(1, i / 1200, (samples - i) / 1200);
+      const s = Math.sin((2 * Math.PI * freq * i) / sampleRate) * 0.28 * fade;
+      view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 0x7fff, true);
+    }
+    const url = URL.createObjectURL(new Blob([view], { type: 'audio/wav' }));
+    try {
+      const audio = new Audio(url);
+      if (canSelectOutput && audioOutputId && typeof audio.setSinkId === 'function') {
+        try {
+          await audio.setSinkId(audioOutputId);
+        } catch {
+          /* fall back to the default output */
+        }
+      }
+      const done = () => {
+        URL.revokeObjectURL(url);
+        setSpeakerBusy(false);
+      };
+      audio.onended = done;
+      audio.onerror = done;
+      await audio.play();
+    } catch {
+      URL.revokeObjectURL(url);
+      setSpeakerBusy(false);
+      setTestError('Could not play the test tone. Check your speakers.');
+    }
+  }
 
   useEffect(() => {
     if (!capturing) return undefined;
@@ -1282,6 +1526,58 @@ export function VoiceDeviceSettings({ client, className = '' }) {
           {renderSelect(videoInputId, devices.videoinput || [], (v) => setVideoInput(v || undefined), 'Default camera')}
         </label>
       </div>
+      <div className="voice-test-row">
+        <div className="voice-test-card">
+          <div className="voice-test-title">
+            <MicIcon size={15} /> Test microphone
+          </div>
+          <div className="voice-test-actions">
+            {micState === 'recording' ? (
+              <button type="button" className="voice-secondary-btn recording" data-testid="mic-test-stop" onClick={stopMicTest}>
+                Stop recording…
+              </button>
+            ) : (
+              <button type="button" className="voice-secondary-btn" data-testid="mic-test-start" onClick={startMicTest}>
+                {micState === 'recorded' ? 'Record again' : 'Record test'}
+              </button>
+            )}
+            {micState === 'recording' ? <span className="voice-test-live" role="status">Recording…</span> : null}
+          </div>
+          {micState === 'recorded' && micUrl ? (
+            <audio
+              className="voice-test-playback"
+              data-testid="mic-test-playback"
+              src={micUrl}
+              controls
+              aria-label="Microphone test recording"
+            />
+          ) : (
+            <div className="voice-device-hint">Record a short clip and play it back to check your mic.</div>
+          )}
+        </div>
+        <div className="voice-test-card">
+          <div className="voice-test-title">
+            <HeadphonesIcon size={15} /> Test speakers
+          </div>
+          <div className="voice-test-actions">
+            <button
+              type="button"
+              className="voice-secondary-btn"
+              data-testid="speaker-test"
+              disabled={speakerBusy}
+              onClick={playSpeakerTest}
+            >
+              {speakerBusy ? 'Playing…' : 'Play test tone'}
+            </button>
+          </div>
+          <div className="voice-device-hint">Plays a short tone through the selected speakers.</div>
+        </div>
+      </div>
+      {testError ? (
+        <div className="voice-device-hint voice-test-error" role="alert" data-testid="voice-test-error">
+          {testError}
+        </div>
+      ) : null}
       {!canSelectOutput ? (
         <div className="voice-device-hint">Output device selection (setSinkId) is not supported by this browser.</div>
       ) : null}
@@ -1443,3 +1739,107 @@ export function VoiceDeviceSettings({ client, className = '' }) {
 }
 
 export default VoiceCallView;
+
+/** Standalone "Video Background" user-settings section (all backgrounds are free). */
+export function VideoBackgroundSettings({ client, className = '' }) {
+  const snapshot = useVoice(client);
+  const fileRef = useRef(null);
+  const bg = snapshot.videoBackground || { mode: 'none', image: '' };
+
+  function pickImage(file) {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    client?.setVideoBackground?.('image', url);
+  }
+
+  return (
+    <div className={`voice-root voice-device-settings video-background-settings ${className}`} data-testid="video-background-settings">
+      <p className="settings-muted">
+        Blur or replace your camera background in calls. Every background is free — nothing to unlock.
+      </p>
+      <div className="voice-camera-row">
+        <div className="voice-camera-preview">
+          {snapshot.previewStream ? (
+            <VideoSurface stream={snapshot.previewStream} muted mirror className="voice-camera-preview-video" />
+          ) : snapshot.joined && snapshot.localVideoStream ? (
+            <VideoSurface stream={snapshot.localVideoStream} muted mirror className="voice-camera-preview-video" />
+          ) : (
+            <div className="voice-camera-placeholder">Camera preview is off</div>
+          )}
+        </div>
+        <div className="voice-camera-controls">
+          <div className="voice-device-toggles">
+            {snapshot.previewStream ? (
+              <button
+                type="button"
+                className="voice-secondary-btn"
+                data-testid="video-bg-preview-stop"
+                onClick={() => client?.stopPreview?.()}
+              >
+                Stop preview
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="voice-secondary-btn"
+                data-testid="video-bg-preview"
+                onClick={() => client?.startPreview?.()}
+              >
+                Preview camera
+              </button>
+            )}
+          </div>
+          <label className="voice-field">
+            <span>Background</span>
+            <select
+              className="voice-select"
+              data-testid="video-bg-mode"
+              value={bg.mode || 'none'}
+              onChange={(e) => {
+                const mode = e.target.value;
+                if (mode === 'image' && !bg.image) {
+                  if (fileRef.current) fileRef.current.click();
+                  return;
+                }
+                client?.setVideoBackground?.(mode, bg.image || '');
+              }}
+            >
+              <option value="none">None</option>
+              <option value="blur">Blur</option>
+              <option value="image">Custom image</option>
+            </select>
+          </label>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            aria-label="Upload background image"
+            onChange={(e) => {
+              pickImage(e.target.files && e.target.files[0]);
+              e.target.value = '';
+            }}
+          />
+          <div className="voice-device-toggles">
+            <button
+              type="button"
+              className="voice-secondary-btn"
+              onClick={() => fileRef.current && fileRef.current.click()}
+            >
+              {bg.mode === 'image' && bg.image ? 'Change image' : 'Choose image'}
+            </button>
+            {bg.mode === 'image' && bg.image ? (
+              <button
+                type="button"
+                className="voice-secondary-btn"
+                onClick={() => client?.setVideoBackground?.('none', '')}
+              >
+                Remove background
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

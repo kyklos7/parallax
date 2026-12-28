@@ -16,6 +16,7 @@ export {
   VoiceControls,
   VoiceConnectedPanel,
   VoiceDeviceSettings,
+  VideoBackgroundSettings,
   VoiceAudioSinks,
   VoiceAvatar,
   VideoSurface,

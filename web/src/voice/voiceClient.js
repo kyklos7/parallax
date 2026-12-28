@@ -64,6 +64,9 @@ export const EMPTY_VOICE_SNAPSHOT = Object.freeze({
   localHasAudio: false,
   iceServers: [],
   rttMs: null,
+  jitterMs: null,
+  packetLoss: null,
+  safety: null,
   startedAt: null,
   inputMode: 'activity',
   sensitivity: 50,
@@ -136,6 +139,45 @@ function drawCover(ctx, source, sw, sh, dx, dy, dw, dh, radius = 0) {
  * Canvas-processed video track: blur / custom background image / no effect.
  * Returns { stream, stop }. The caller owns the raw stream lifecycle.
  */
+const SAFETY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const SAFETY_EMOJI = [
+  '🦊', '🌊', '🔭', '🎵', '🌵', '🍀', '🦉', '🐙',
+  '🐝', '🦋', '🌈', '⚡', '🔥', '🌙', '⭐', '🍄',
+  '🐳', '🦕', '🍉', '🎲', '🧭', '🔑', '🛰️', '🎯',
+  '🧩', '🎨', '🚀', '🪐', '🐢', '🦩', '🌻', '🍋',
+];
+
+/** Extracts DTLS certificate fingerprints from an SDP blob. */
+function sdpFingerprints(sdp) {
+  const out = [];
+  for (const raw of String(sdp || '').split(/\r?\n/)) {
+    const m = /^a=fingerprint:(\S+)\s+([0-9A-Fa-f:]{20,})/.exec(raw.trim());
+    if (m) out.push(`${m[1].toLowerCase()} ${m[2].toUpperCase()}`);
+  }
+  return out;
+}
+
+/** Turns SHA-256 digest bytes into 12 base32 chars (3 groups of 4) + 4 emoji. */
+function safetyCodeFromDigest(bytes) {
+  let bits = 0;
+  let acc = 0;
+  let chars = '';
+  for (const b of bytes) {
+    acc = (acc << 8) | b;
+    bits += 8;
+    while (bits >= 5 && chars.length < 12) {
+      chars += SAFETY_ALPHABET[(acc >>> (bits - 5)) & 31];
+      bits -= 5;
+      acc &= (1 << bits) - 1;
+    }
+    if (chars.length >= 12) break;
+  }
+  const emoji = [];
+  for (let i = 0; i < 4; i += 1) emoji.push(SAFETY_EMOJI[bytes[16 + i] & 31]);
+  const groups = [chars.slice(0, 4), chars.slice(4, 8), chars.slice(8, 12)];
+  return { code: groups.join('-'), groups, emoji };
+}
+
 function createProcessedVideo(rawStream, { mode = 'none', imageUrl = '', width = 1280, height = 720, fps = 30 } = {}) {
   if (typeof document === 'undefined') return null;
   const rawTrack = rawStream && rawStream.getVideoTracks ? rawStream.getVideoTracks()[0] : null;
@@ -229,6 +271,11 @@ export class VoiceClient {
     this._apiBase = String(options.apiBase || DEFAULT_VOICE_API_BASE).replace(/\/+$/, '');
     this._fetchIceConfig = options.fetchIceConfig !== false;
     this._icePromise = null;
+    this._certificate = null;
+    this._certificatePromise = null;
+    this._safety = null;
+    this._safetyBusy = false;
+    this._safetySnapshot = null;
 
     this._processing = {
       echoCancellation: true,
@@ -576,6 +623,7 @@ export class VoiceClient {
     this._emit();
 
     await this._loadIceServers();
+    await this._ensureCertificate();
 
     if (!this._micTrack) {
       try {
@@ -657,6 +705,9 @@ export class VoiceClient {
     this._joined = false;
     this._startedAt = null;
     this._avgRtt = null;
+    this._safety = null;
+    this._safetySnapshot = null;
+    this._safetyBusy = false;
     this._stage = null;
     this._activity = null;
     this._vadOpen = false;
@@ -895,6 +946,113 @@ export class VoiceClient {
   // peers
   // -------------------------------------------------------------------------
 
+  /** Single DTLS certificate per client so every peer sees the same identity fingerprint. */
+  async _ensureCertificate() {
+    if (this._certificate) return this._certificate;
+    if (this._certificatePromise) return this._certificatePromise;
+    if (typeof RTCPeerConnection === 'undefined' || typeof RTCPeerConnection.generateCertificate !== 'function') {
+      return null;
+    }
+    this._certificatePromise = RTCPeerConnection.generateCertificate({ name: 'ECDSA', namedCurve: 'P-256' })
+      .then((cert) => {
+        this._certificate = cert;
+        return cert;
+      })
+      .catch(() => null);
+    return this._certificatePromise;
+  }
+
+  _expectedPeerIds() {
+    const out = new Set();
+    if (!this._joined || !this._channelId) return out;
+    for (const [uid, state] of Object.entries(this._states || {})) {
+      if (uid === this.userId) continue;
+      if (!state || !state.channelId) continue;
+      if (String(state.channelId) !== String(this._channelId)) continue;
+      if (this._guildId && state.guildId && String(state.guildId) !== String(this._guildId)) continue;
+      out.add(uid);
+    }
+    return out;
+  }
+
+  /**
+   * Verifies the mesh's DTLS fingerprints and returns a shared human safety
+   * code. Every participant computes the same code from the sorted set of
+   * fingerprints + channelId. Returns null when alone or still connecting.
+   */
+  async getSafetyCode() {
+    if (!this._joined || !this._channelId) return null;
+    const expected = this._expectedPeerIds();
+    if (!expected.size) return null;
+    if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') return null;
+    const local = new Set();
+    const remote = new Set();
+    for (const uid of expected) {
+      const peer = this._peers.get(uid);
+      if (!peer || peer.closed || !peer.pc) return null;
+      const pc = peer.pc;
+      const connected =
+        pc.connectionState === 'connected' ||
+        pc.iceConnectionState === 'connected' ||
+        pc.iceConnectionState === 'completed';
+      if (!connected) return null;
+      const lf = sdpFingerprints(pc.localDescription && pc.localDescription.sdp);
+      const rf = sdpFingerprints(pc.remoteDescription && pc.remoteDescription.sdp);
+      if (!lf.length || !rf.length) return null;
+      lf.forEach((f) => local.add(f));
+      rf.forEach((f) => remote.add(f));
+    }
+    // Any peer connections beyond the expected channel members mean the mesh is
+    // still settling; wait for a clean set.
+    for (const [uid, peer] of this._peers) {
+      if (!peer || peer.closed) continue;
+      if (!expected.has(uid) && peer.pc && peer.pc.connectionState === 'connected') return null;
+    }
+    const fingerprints = Array.from(new Set([...local, ...remote])).sort();
+    if (!fingerprints.length) return null;
+    const input = `${this._channelId}|${fingerprints.join('|')}`;
+    if (this._safety && this._safety.input === input) return this._safety.public;
+    let digest;
+    try {
+      digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+    } catch {
+      return null;
+    }
+    const bytes = new Uint8Array(digest);
+    const code = safetyCodeFromDigest(bytes);
+    const pub = { ...code, fingerprintCount: fingerprints.length };
+    this._safety = { input, public: pub };
+    return pub;
+  }
+
+  _refreshSafetySnapshot() {
+    if (this._safetyBusy) return;
+    if (!this._joined || !this._channelId) {
+      if (this._safetySnapshot !== null) {
+        this._safetySnapshot = null;
+        this._scheduleEmit();
+      }
+      return;
+    }
+    this._safetyBusy = true;
+    this.getSafetyCode()
+      .then((code) => {
+        this._safetyBusy = false;
+        const prev = this._safetySnapshot;
+        const changed =
+          (!prev && !!code) ||
+          (prev && !code) ||
+          (prev && code && prev.code !== code.code);
+        if (changed) {
+          this._safetySnapshot = code;
+          this._emit();
+        }
+      })
+      .catch(() => {
+        this._safetyBusy = false;
+      });
+  }
+
   _isInitiator(peerId) {
     return String(this.userId) < String(peerId);
   }
@@ -923,6 +1081,7 @@ export class VoiceClient {
         this._negotiate(peer).catch(() => {});
       }
     }
+    this._refreshSafetySnapshot();
   }
 
   _ensurePeer(userId) {
@@ -934,7 +1093,9 @@ export class VoiceClient {
     }
     let pc;
     try {
-      pc = new RTCPeerConnection({ iceServers: this._iceServers || [] });
+      const pcConfig = { iceServers: this._iceServers || [] };
+      if (this._certificate) pcConfig.certificates = [this._certificate];
+      pc = new RTCPeerConnection(pcConfig);
     } catch (err) {
       this._setError(`Could not start WebRTC: ${err.message || err}`);
       return null;
@@ -956,6 +1117,8 @@ export class VoiceClient {
       remoteSet: false,
       connectionState: 'new',
       rttMs: null,
+      jitterMs: null,
+      packetLoss: null,
       closed: false,
       restartAttempts: 0,
       restartTimer: null,
@@ -1019,6 +1182,7 @@ export class VoiceClient {
       } else if (st === 'failed') {
         this._restartPeerIce(peer);
       }
+      if (st === 'connected') this._refreshSafetySnapshot();
       this._emit();
     };
 
@@ -2104,13 +2268,30 @@ export class VoiceClient {
       for (const peer of this._peers.values()) {
         if (peer.closed) continue;
         let rtt = null;
+        let jitter = null;
+        let loss = null;
         try {
           const stats = await peer.pc.getStats();
           let selectedPair = null;
+          let jitterMax = null;
+          let packetsLost = 0;
+          let packetsReceived = 0;
+          let sawInbound = false;
           stats.forEach((report) => {
             if (report.type === 'transport' && report.selectedCandidatePairId) {
               const pair = stats.get(report.selectedCandidatePairId);
               if (pair) selectedPair = pair;
+            }
+            if (
+              report.type === 'inbound-rtp' &&
+              (report.kind === 'audio' || report.mediaType === 'audio')
+            ) {
+              sawInbound = true;
+              if (typeof report.jitter === 'number') {
+                jitterMax = jitterMax == null ? report.jitter : Math.max(jitterMax, report.jitter);
+              }
+              if (typeof report.packetsLost === 'number') packetsLost += Math.max(0, report.packetsLost);
+              if (typeof report.packetsReceived === 'number') packetsReceived += Math.max(0, report.packetsReceived);
             }
           });
           if (!selectedPair) {
@@ -2123,11 +2304,25 @@ export class VoiceClient {
           if (selectedPair && typeof selectedPair.currentRoundTripTime === 'number') {
             rtt = Math.max(0, Math.round(selectedPair.currentRoundTripTime * 1000));
           }
+          if (jitterMax != null) jitter = Math.max(0, Math.round(jitterMax * 1000 * 10) / 10);
+          if (sawInbound && packetsReceived + packetsLost > 0) {
+            loss = Math.round((packetsLost / (packetsReceived + packetsLost)) * 1000) / 10;
+          }
         } catch {
           rtt = null;
+          jitter = null;
+          loss = null;
         }
         if (peer.rttMs !== rtt) {
           peer.rttMs = rtt;
+          changed = true;
+        }
+        if (peer.jitterMs !== jitter) {
+          peer.jitterMs = jitter;
+          changed = true;
+        }
+        if (peer.packetLoss !== loss) {
+          peer.packetLoss = loss;
           changed = true;
         }
         if (rtt != null) maxRtt = maxRtt == null ? rtt : Math.max(maxRtt, rtt);
@@ -2140,6 +2335,7 @@ export class VoiceClient {
       changed = true;
     }
     if (changed) this._emit();
+    this._refreshSafetySnapshot();
   }
 
   // -------------------------------------------------------------------------
@@ -2180,8 +2376,16 @@ export class VoiceClient {
         hasScreen: !!(screenWanted && screenVideoTrack && screenVideoTrack.readyState === 'live'),
         screenShareAudio: !!(screenWanted && screenAudioTrack && screenAudioTrack.readyState === 'live'),
         rttMs: peer.rttMs,
+        jitterMs: peer.jitterMs ?? null,
+        packetLoss: peer.packetLoss ?? null,
         error: peer.error,
       };
+    }
+    let maxJitter = null;
+    let maxLoss = null;
+    for (const p of Object.values(peers)) {
+      if (p.jitterMs != null) maxJitter = maxJitter == null ? p.jitterMs : Math.max(maxJitter, p.jitterMs);
+      if (p.packetLoss != null) maxLoss = maxLoss == null ? p.packetLoss : Math.max(maxLoss, p.packetLoss);
     }
     return {
       userId: this.userId,
@@ -2217,6 +2421,9 @@ export class VoiceClient {
       localHasAudio: !!this._micTrack,
       iceServers: this._iceServers ? this._iceServers.map((s) => ({ ...s })) : [],
       rttMs: this._avgRtt,
+      jitterMs: maxJitter,
+      packetLoss: maxLoss,
+      safety: this._safetySnapshot || null,
       startedAt: this._startedAt,
       inputMode: this._inputMode,
       sensitivity: this._sensitivity,

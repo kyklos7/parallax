@@ -3058,8 +3058,8 @@ function Chat({
             onCancel={() => setVoiceOpen(false)}
             onToast={onToast}
             onSend={async (res) => {
-              const mime = res.blob.type || 'audio/webm';
-              const ext = /ogg/i.test(mime) ? 'ogg' : /mp4/i.test(mime) ? 'm4a' : 'webm';
+              const mime = res.blob.type || 'audio/wav';
+              const ext = /wav/i.test(mime) ? 'wav' : /ogg/i.test(mime) ? 'ogg' : /mp4/i.test(mime) ? 'm4a' : 'webm';
               const file = new File([res.blob], `voice-message.${ext}`, { type: mime });
               const up = await uploadFileWithProgress(file, { channelId: channel.id });
               if (!up || !up.id) throw new Error('Could not upload the voice message');

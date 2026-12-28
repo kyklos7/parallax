@@ -31,6 +31,78 @@ function extForMime(mime) {
   return 'webm';
 }
 
+// The upload service sniffs containers and stores WebM as video/webm, while
+// voice messages must be an audio/* attachment. Re-encode the recording to
+// mono 16 kHz WAV (audio/wav) so every browser's voice note is accepted and
+// stays well under the upload cap.
+function encodeWav(audioBuffer) {
+  const channels = Math.min(2, audioBuffer.numberOfChannels || 1);
+  const frames = audioBuffer.length;
+  const sampleRate = audioBuffer.sampleRate;
+  const outChannels = 1;
+  const bytesPerSample = 2;
+  const dataSize = frames * outChannels * bytesPerSample;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const writeStr = (off, str) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(off + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, outChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * outChannels * bytesPerSample, true);
+  view.setUint16(32, outChannels * bytesPerSample, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataSize, true);
+  const chData = [];
+  for (let c = 0; c < channels; c += 1) chData.push(audioBuffer.getChannelData(c));
+  let off = 44;
+  for (let i = 0; i < frames; i += 1) {
+    let s = 0;
+    for (let c = 0; c < channels; c += 1) s += chData[c][i] || 0;
+    s /= channels;
+    const clamped = Math.max(-1, Math.min(1, s));
+    view.setInt16(off, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    off += 2;
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+async function convertToWav(blob) {
+  const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+  if (!AC) return blob;
+  let ac;
+  try {
+    ac = new AC({ sampleRate: 16000 });
+  } catch {
+    try {
+      ac = new AC();
+    } catch {
+      return blob;
+    }
+  }
+  try {
+    const ab = await blob.arrayBuffer();
+    const audioBuf = await new Promise((resolve, reject) => ac.decodeAudioData(ab, resolve, reject));
+    const wav = encodeWav(audioBuf);
+    return wav.size > 44 ? wav : blob;
+  } catch {
+    return blob;
+  } finally {
+    try {
+      ac.close();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function formatVoiceTime(ms) {
   const total = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(total / 60);
@@ -123,22 +195,23 @@ export function VoiceRecorder({ onCancel, onSend, onToast }) {
     [cleanupAudio]
   );
 
-  const finish = useCallback(() => {
+  const finish = useCallback(async () => {
     const durationMs = Math.max(1, Math.min(MAX_VOICE_MS, Date.now() - startRef.current));
     const mime = (recorderRef.current && recorderRef.current.mimeType) || 'audio/webm';
-    const blob = new Blob(chunksRef.current, { type: mime.split(';')[0] || 'audio/webm' });
+    const rawBlob = new Blob(chunksRef.current, { type: mime.split(';')[0] || 'audio/webm' });
     cleanupAudio();
-    if (!blob.size || durationMs < 350) {
+    if (!rawBlob.size || durationMs < 350) {
       onToast?.('That voice message was too short — hold on a moment longer.');
       onCancel?.();
       return;
     }
+    const blob = await convertToWav(rawBlob);
     const waveform = downsample(samplesRef.current, BAR_COUNT).map((n) => Math.max(0, Math.min(255, Math.round(n))));
     const url = URL.createObjectURL(blob);
     previewUrlRef.current = url;
     setPreviewUrl(url);
     setElapsed(durationMs);
-    setResult({ blob, durationMs, waveform, mime });
+    setResult({ blob, durationMs, waveform, mime: blob.type || 'audio/wav' });
     setStatus('stopped');
   }, [cleanupAudio, onCancel, onToast]);
 

@@ -145,6 +145,7 @@ export function StageView({
   onMemberMenu,
   headerExtra,
   canPrioritySpeaker = false,
+  hideNames = false,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -175,7 +176,7 @@ export function StageView({
 
   const memberFor = (uid) => merged[String(uid)] || { userId: String(uid), selfMute: false, selfDeaf: false };
   const isSpeaking = (m) => !(m.selfMute || m.selfDeaf || m.serverMute || m.serverDeaf) && !!speakingMap[String(m.userId)];
-  const userName = (uid) => nameOf(uid === selfId ? currentUser : userMap[String(uid)], String(uid));
+  const userName = (uid) => (hideNames ? (uid === selfId ? 'You' : 'Hidden') : nameOf(uid === selfId ? currentUser : userMap[String(uid)], String(uid)));
 
   const [live, setLive] = useState(0);
   useEffect(() => {
@@ -240,6 +241,7 @@ export function StageView({
               isSelf={String(m.userId) === selfId}
               speaking={isSpeaking(m)}
               variant="grid"
+              hideNames={hideNames}
               onContextMenu={
                 onMemberMenu
                   ? (e) => {
@@ -584,7 +586,7 @@ export function WatchTogetherPanel({
 // ---------------------------------------------------------------------------
 // Text-in-voice chat panel
 // ---------------------------------------------------------------------------
-export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClose, className = '' }) {
+export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClose, className = '', mentionRequest, onMentionHandled }) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const listRef = useRef(null);
@@ -592,6 +594,13 @@ export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClo
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages && messages.length]);
+
+  useEffect(() => {
+    if (!mentionRequest) return;
+    setDraft((prev) => `<@${mentionRequest.userId}> ${prev}`);
+    onMentionHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mentionRequest]);
 
   async function submit(e) {
     e.preventDefault();

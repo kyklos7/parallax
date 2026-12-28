@@ -55,6 +55,7 @@ export default function DmSidebar({
   voiceSnap,
   onUserMenu,
   onUserStatusMenu,
+  onUserContextMenu,
   pinnedDms = [],
   onOpenSaved,
   onBulkLeave,
@@ -152,6 +153,7 @@ export default function DmSidebar({
         voiceSnap={voiceSnap}
         onUserMenu={onUserMenu}
         onUserStatusMenu={onUserStatusMenu}
+        onUserContextMenu={onUserContextMenu}
       />
     </aside>
   );

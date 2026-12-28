@@ -73,6 +73,7 @@ export const EMPTY_VOICE_SNAPSHOT = Object.freeze({
   pttKey: 'Space',
   pttHeld: false,
   localMuted: {},
+  localDeaf: {},
   localVolumes: {},
   videoBackground: { mode: 'none', image: '' },
   camQuality: '720',
@@ -320,6 +321,7 @@ export class VoiceClient {
     this._vadOpen = false;
     this._vadLastLoud = 0;
     this._localMuted = {};
+    this._localDeaf = {};
     this._localVolumes = {};
 
     // video processing
@@ -1620,6 +1622,16 @@ export class VoiceClient {
     this._emit();
   }
 
+  setLocalDeaf(userId, deaf) {
+    const uid = String(userId || '');
+    if (!uid) return;
+    const next = { ...this._localDeaf };
+    if (deaf) next[uid] = true;
+    else delete next[uid];
+    this._localDeaf = next;
+    this._emit();
+  }
+
   setLocalVolume(userId, volume) {
     const uid = String(userId || '');
     if (!uid) return;
@@ -2456,6 +2468,7 @@ export class VoiceClient {
       pttKey: this._pttKey,
       pttHeld: this._pttHeld || !!this._pttReleaseTimer,
       localMuted: { ...this._localMuted },
+      localDeaf: { ...this._localDeaf },
       localVolumes: { ...this._localVolumes },
       videoBackground: { ...this._videoBackground },
       camQuality: this._camQuality,

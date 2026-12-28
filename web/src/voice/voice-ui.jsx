@@ -336,6 +336,7 @@ export function VoiceAudioSinks({ snapshot }) {
   if (!snapshot) return null;
   const peers = snapshot.peers || {};
   const localMuted = snapshot.localMuted || {};
+  const localDeaf = snapshot.localDeaf || {};
   const localVolumes = snapshot.localVolumes || {};
   const states = snapshot.states || {};
   const speaking = snapshot.speaking || {};
@@ -360,7 +361,7 @@ export function VoiceAudioSinks({ snapshot }) {
           <RemoteAudio
             key={peer.userId}
             stream={peer.audioStream}
-            muted={snapshot.selfDeaf || !!localMuted[peer.userId]}
+            muted={snapshot.selfDeaf || !!localMuted[peer.userId] || !!localDeaf[peer.userId]}
             sinkId={snapshot.audioOutputId}
             volume={baseVolume * duck}
           />
@@ -413,6 +414,7 @@ export function VoiceTile({
   onClick,
   onContextMenu,
   showName = true,
+  hideNames = false,
 }) {
   const selfCam = snapshot.video && snapshot.localVideoStream ? snapshot.localVideoStream : null;
   const selfScreen = snapshot.localScreenStream || null;
@@ -425,7 +427,7 @@ export function VoiceTile({
   const showCam = !!camStream;
   const showScreenThumb = !showCam && !!screenStream && !!member.streaming;
   const media = showCam ? camStream : showScreenThumb ? screenStream : null;
-  const name = personName(user, member.userId);
+  const name = hideNames ? (isSelf ? 'You' : 'Hidden') : personName(user, member.userId);
   const tileAccent = user && typeof user.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(user.accentColor) ? user.accentColor : null;
   const CompTag = onClick ? 'button' : 'div';
   return (
@@ -749,6 +751,7 @@ export function VoiceCallView({
   onMemberMenu,
   headerExtra,
   canPrioritySpeaker = false,
+  hideNames = false,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -964,6 +967,7 @@ export function VoiceCallView({
                   isSelf={m.userId === selfId}
                   speaking={isSpeaking(m)}
                   variant="grid"
+                  hideNames={hideNames}
                   onClick={() => selectTile(m)}
                   onContextMenu={(e) => {
                     if (!onMemberMenu) return;

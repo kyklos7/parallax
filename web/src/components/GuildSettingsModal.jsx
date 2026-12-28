@@ -34,6 +34,7 @@ import {
   fetchAuditLogs,
   fetchBans,
   fetchBoosts,
+  fetchBuiltinStickers,
   fetchGuildEmojis,
   fetchGuildInvites,
   fetchGuildTheme,
@@ -2160,22 +2161,31 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
   const [kind, setKind] = useState(initialKind);
   const [emojis, setEmojis] = useState([]);
   const [stickers, setStickers] = useState([]);
+  const [builtin, setBuiltin] = useState([]);
   const [sounds, setSounds] = useState([]);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [volume, setVolume] = useState('100');
   const [busy, setBusy] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+
+  useEffect(() => {
+    setKind(initialKind);
+    setUploadOpen(false);
+  }, [initialKind]);
 
   const load = useCallback(async () => {
     try {
-      const [e, s, sb] = await Promise.all([
+      const [e, s, sb, b] = await Promise.all([
         fetchGuildEmojis(guild.id).catch(() => []),
         fetchGuildStickers(guild.id).catch(() => []),
         fetchSoundboard(guild.id).catch(() => []),
+        fetchBuiltinStickers().catch(() => []),
       ]);
       setEmojis(Array.isArray(e) ? e : []);
       setStickers(Array.isArray(s) ? s : []);
       setSounds(Array.isArray(sb) ? sb : []);
+      setBuiltin(Array.isArray(b) ? b : []);
     } catch {
       /* handled per call */
     }
@@ -2197,6 +2207,7 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
       else await uploadSound(guild.id, name.trim(), Number(volume) || 100, file);
       setName('');
       setDesc('');
+      setUploadOpen(false);
       toast('Uploaded', 'success');
       load();
     } catch (err) {
@@ -2218,92 +2229,191 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
     }
   }
 
+  const copy =
+    kind === 'emojis'
+      ? {
+          heading: 'Emoji',
+          desc: 'Add up to 50 custom emoji that anyone can use in this server.',
+          button: 'Upload Emoji',
+          emptyTitle: 'No Emoji',
+          emptySub: 'Get the party started by uploading some custom emoji.',
+          accept: 'image/png,image/jpeg,image/gif,image/webp',
+        }
+      : kind === 'stickers'
+        ? {
+            heading: 'Stickers',
+            desc: 'Add up to 5 custom stickers that anyone can use in this server.',
+            button: 'Upload Stickers',
+            emptyTitle: 'No Stickers',
+            emptySub: 'Get the party started by uploading some custom stickers.',
+            accept: 'image/png,image/webp,image/gif',
+          }
+        : {
+            heading: 'Soundboard',
+            desc: 'Add up to 50 custom sounds that anyone can play in voice channels.',
+            button: 'Upload Sound',
+            emptyTitle: 'No Sounds',
+            emptySub: 'Get the party started by uploading some sounds.',
+            accept: 'audio/*',
+          };
+
+  const freeSlots = Math.max(0, 5 - stickers.length);
+
   return (
-    <div className="gs-pane">
-      <div className="gs-segment" role="tablist">
-        <button type="button" role="tab" aria-selected={kind === 'emojis'} className={kind === 'emojis' ? 'active' : ''} onClick={() => setKind('emojis')}>
-          Emoji ({emojis.length})
-        </button>
-        <button type="button" role="tab" aria-selected={kind === 'stickers'} className={kind === 'stickers' ? 'active' : ''} onClick={() => setKind('stickers')}>
-          Stickers ({stickers.length})
-        </button>
-        <button type="button" role="tab" aria-selected={kind === 'soundboard'} className={kind === 'soundboard' ? 'active' : ''} onClick={() => setKind('soundboard')}>
-          Soundboard ({sounds.length})
+    <div className="gs-pane expressions-pane" data-expression-kind={kind}>
+      <div className="expressions-head">
+        <div>
+          <p className="expressions-desc">{copy.desc}</p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-small"
+          disabled={!canManage || busy}
+          onClick={() => setUploadOpen((v) => !v)}
+        >
+          {copy.button}
         </button>
       </div>
 
       {!canManage ? <p className="settings-muted">You need Manage Emojis and Stickers to change these.</p> : null}
 
-      <div className="gs-inline gs-inline-wrap">
-        <input aria-label="Name" placeholder="Name" value={name} disabled={!canManage} onChange={(e) => setName(e.target.value)} maxLength={32} />
-        {kind === 'stickers' ? (
-          <input aria-label="Description" placeholder="Description (optional)" value={desc} disabled={!canManage} onChange={(e) => setDesc(e.target.value)} />
-        ) : null}
-        {kind === 'soundboard' ? (
-          <input aria-label="Volume" type="number" min="0" max="200" value={volume} disabled={!canManage} onChange={(e) => setVolume(e.target.value)} style={{ width: 80 }} />
-        ) : null}
-        <label className={`btn btn-primary btn-small ${!canManage || busy ? 'disabled' : ''}`}>
-          Upload
-          <input
-            type="file"
-            hidden
-            disabled={!canManage || busy}
-            aria-label="Upload file"
-            accept={kind === 'emojis' ? 'image/png,image/jpeg,image/gif,image/webp' : kind === 'stickers' ? 'image/png,image/webp,image/gif' : 'audio/*'}
-            onChange={(e) => {
-              const f = e.target.files && e.target.files[0];
-              e.target.value = '';
-              upload(kind, f);
-            }}
-          />
-        </label>
-      </div>
+      {uploadOpen ? (
+        <div className="gs-inline gs-inline-wrap expressions-upload">
+          <input aria-label="Name" placeholder="Name" value={name} disabled={!canManage} onChange={(e) => setName(e.target.value)} maxLength={32} />
+          {kind === 'stickers' ? (
+            <input aria-label="Description" placeholder="Description (optional)" value={desc} disabled={!canManage} onChange={(e) => setDesc(e.target.value)} />
+          ) : null}
+          {kind === 'soundboard' ? (
+            <input aria-label="Volume" type="number" min="0" max="200" value={volume} disabled={!canManage} onChange={(e) => setVolume(e.target.value)} style={{ width: 80 }} />
+          ) : null}
+          <label className={`btn btn-primary btn-small ${!canManage || busy ? 'disabled' : ''}`}>
+            Upload
+            <input
+              type="file"
+              hidden
+              disabled={!canManage || busy}
+              aria-label="Upload file"
+              accept={copy.accept}
+              onChange={(e) => {
+                const f = e.target.files && e.target.files[0];
+                e.target.value = '';
+                upload(kind, f);
+              }}
+            />
+          </label>
+        </div>
+      ) : null}
 
       {kind === 'emojis' ? (
-        <div className="gs-emoji-grid">
-          {emojis.map((e) => (
-            <div className="gs-emoji-card" key={e.id}>
-              <img src={mediaUrl(e.url)} alt={e.name} />
-              <span>:{e.name}:</span>
-              <button type="button" aria-label={`Delete ${e.name}`} disabled={!canManage} onClick={() => remove('emojis', e.id)}>
-                <TrashIcon size={14} />
-              </button>
+        emojis.length ? (
+          <div className="gs-emoji-grid">
+            {emojis.map((e) => (
+              <div className="gs-emoji-card" key={e.id}>
+                <img src={mediaUrl(e.url)} alt={e.name} />
+                <span>:{e.name}:</span>
+                <button type="button" aria-label={`Delete ${e.name}`} disabled={!canManage} onClick={() => remove('emojis', e.id)}>
+                  <TrashIcon size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="expressions-empty">
+            <div className="expressions-empty-art" aria-hidden="true">
+              <SmileIcon size={40} />
             </div>
-          ))}
-          {emojis.length === 0 ? <div className="gs-empty">No custom emoji yet.</div> : null}
-        </div>
+            <div className="expressions-empty-title">{copy.emptyTitle}</div>
+            <div className="expressions-empty-sub">{copy.emptySub}</div>
+          </div>
+        )
       ) : null}
 
       {kind === 'stickers' ? (
-        <div className="gs-emoji-grid">
-          {stickers.map((s) => (
-            <div className="gs-emoji-card" key={s.id}>
-              <img src={mediaUrl(s.url)} alt={s.name} />
-              <span>{s.name}</span>
-              <button type="button" aria-label={`Delete ${s.name}`} disabled={!canManage} onClick={() => remove('stickers', s.id)}>
-                <TrashIcon size={14} />
-              </button>
+        <>
+          <div className="sticker-slots">
+            <div className="sticker-slots-row">
+              <span className="sticker-slot-label">Free Slots</span>
+              <span className="sticker-slot-count">{freeSlots}/5</span>
             </div>
-          ))}
-          {stickers.length === 0 ? <div className="gs-empty">No stickers yet.</div> : null}
-        </div>
+            <div className="sticker-slot-grid">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <span key={`free-${i}`} className={`sticker-slot ${i < freeSlots ? 'open' : 'used'}`} />
+              ))}
+            </div>
+            <div className="sticker-slots-row locked">
+              <span className="sticker-slot-label">Level 1</span>
+              <span className="sticker-slot-count">0/1</span>
+            </div>
+            <div className="sticker-slot-grid">
+              <span className="sticker-slot locked" title="Unlock by boosting the server" />
+            </div>
+            <div className="sticker-slots-row locked">
+              <span className="sticker-slot-label">Level 2</span>
+              <span className="sticker-slot-count">0/1</span>
+            </div>
+            <div className="sticker-slot-grid">
+              <span className="sticker-slot locked" title="Unlock by boosting the server" />
+            </div>
+          </div>
+          <div className="sticker-boost-banner">
+            <span>Get more sticker slots by boosting this server.</span>
+            <a className="btn btn-primary btn-small" href="#boosts" onClick={(e) => e.preventDefault()}>
+              Get Boosted
+            </a>
+          </div>
+          {stickers.length ? (
+            <div className="gs-emoji-grid">
+              {stickers.map((s) => (
+                <div className="gs-emoji-card" key={s.id}>
+                  <img src={mediaUrl(s.url)} alt={s.name} />
+                  <span>{s.name}</span>
+                  <button type="button" aria-label={`Delete ${s.name}`} disabled={!canManage} onClick={() => remove('stickers', s.id)}>
+                    <TrashIcon size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="expressions-empty">
+              <div className="expressions-empty-art" aria-hidden="true">
+                <StickerIcon size={40} />
+              </div>
+              <div className="expressions-empty-title">{copy.emptyTitle}</div>
+              <div className="expressions-empty-sub">{copy.emptySub}</div>
+            </div>
+          )}
+          {builtin.length ? (
+            <p className="settings-muted sticker-builtin-note">
+              {builtin.length} built-in stickers are always available to everyone.
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       {kind === 'soundboard' ? (
-        <div className="gs-sound-list">
-          {sounds.map((s) => (
-            <div className="gs-sound-row" key={s.id}>
-              <VolumeIcon size={18} />
-              <span className="gs-sound-name">{s.name}</span>
-              <span className="settings-muted">{s.volume}%</span>
-              <audio controls preload="none" src={mediaUrl(s.url)} />
-              <button type="button" aria-label={`Delete ${s.name}`} disabled={!canManage} onClick={() => remove('soundboard', s.id)}>
-                <TrashIcon size={14} />
-              </button>
+        sounds.length ? (
+          <div className="gs-sound-list">
+            {sounds.map((s) => (
+              <div className="gs-sound-row" key={s.id}>
+                <VolumeIcon size={18} />
+                <span className="gs-sound-name">{s.name}</span>
+                <span className="settings-muted">{s.volume}%</span>
+                <audio controls preload="none" src={mediaUrl(s.url)} />
+                <button type="button" aria-label={`Delete ${s.name}`} disabled={!canManage} onClick={() => remove('soundboard', s.id)}>
+                  <TrashIcon size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="expressions-empty">
+            <div className="expressions-empty-art" aria-hidden="true">
+              <VolumeIcon size={40} />
             </div>
-          ))}
-          {sounds.length === 0 ? <div className="gs-empty">No sounds yet. Upload MP3, OGG or WAV clips.</div> : null}
-        </div>
+            <div className="expressions-empty-title">{copy.emptyTitle}</div>
+            <div className="expressions-empty-sub">{copy.emptySub}</div>
+          </div>
+        )
       ) : null}
     </div>
   );

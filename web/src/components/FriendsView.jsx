@@ -25,10 +25,10 @@ import {
 } from '../api.js';
 
 const TABS = [
+  { id: 'friends', label: 'Friends' },
   { id: 'online', label: 'Online' },
   { id: 'all', label: 'All' },
   { id: 'pending', label: 'Pending' },
-  { id: 'blocked', label: 'Blocked' },
 ];
 
 function FriendRow({ friend, onOpenDm, onRemove, onBlock }) {
@@ -63,10 +63,18 @@ function FriendRow({ friend, onOpenDm, onRemove, onBlock }) {
       <Avatar user={user} size={40} status={friend.status || user.presence || 'offline'} />
       <div className="friend-row-text">
         <div className="friend-row-name">{name}</div>
-        <div className="friend-row-handle">
-          @{user.username}
-          {friend.status && friend.status !== 'offline' ? ` · ${friend.status}` : ''}
-        </div>
+        {user.activity && user.activity.name ? (
+          <div className="friend-row-activity" data-testid="friend-activity">
+            {({ 0: 'Playing', 1: 'Streaming', 2: 'Listening to', 3: 'Watching', 5: 'Competing in' }[Number(user.activity.type) || 0] || 'Playing')}{' '}
+            <strong>{user.activity.name}</strong>
+            {user.activity.details || user.activity.state ? ` · ${user.activity.details || user.activity.state}` : ''}
+          </div>
+        ) : (
+          <div className="friend-row-handle">
+            @{user.username}
+            {friend.status && friend.status !== 'offline' ? ` · ${friend.status}` : ''}
+          </div>
+        )}
       </div>
       <div className="friend-row-actions">
         {onOpenDm ? (
@@ -181,10 +189,13 @@ export default function FriendsView({
   onRefresh,
   onOpenDm,
   onOpenUser,
-  initialTab = 'online',
+  initialTab = 'friends',
   onToast,
 }) {
-  const [tab, setTab] = useState(initialTab);
+  const [tab, setTab] = useState(initialTab || 'friends');
+  const [addOpen, setAddOpen] = useState(false);
+  const [menu, setMenu] = useState(null);
+  const [friendsMenu, setFriendsMenu] = useState(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
   const [messageRequests, setMessageRequests] = useState([]);
@@ -218,6 +229,8 @@ export default function FriendsView({
   const friends = data.friends || [];
   const incoming = data.incoming || [];
   const outgoing = data.outgoing || [];
+  const isActive = (f) =>
+    (f.status || f.user?.presence || 'offline') !== 'offline' || !!(f.user && f.user.activity && f.user.activity.name);
   const activeNow = useMemo(
     () => friends.filter((f) => f && f.user && f.user.activity && f.user.activity.name),
     [friends]
@@ -225,7 +238,7 @@ export default function FriendsView({
 
   const counts = useMemo(
     () => ({
-      online: friends.filter((f) => (f.status || f.user?.presence || 'offline') !== 'offline').length,
+      online: friends.filter((f) => (f.status || f.user?.presence || 'offline') !== 'offline' || !!(f.user && f.user.activity && f.user.activity.name)).length,
       all: friends.length,
       pending: incoming.length + outgoing.length,
       requests: messageRequests.length,
@@ -236,7 +249,7 @@ export default function FriendsView({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = tab === 'online' ? friends.filter((f) => (f.status || f.user?.presence || 'offline') !== 'offline') : friends;
+    let list = tab === 'online' ? friends.filter(isActive) : friends;
     if (q) {
       list = list.filter((f) => {
         const u = f.user || {};
@@ -355,7 +368,7 @@ export default function FriendsView({
           <p>
             {query
               ? 'Try another name.'
-              : 'Add someone by username above — you can also browse servers to meet people.'}
+              : 'Use Add Friend above to send a request — you can also browse servers to meet people.'}
           </p>
         </div>
       );
@@ -363,105 +376,168 @@ export default function FriendsView({
     return null;
   };
 
+  const onlineFriends = friends.filter(isActive);
+
   return (
     <div className="friends-pane" data-testid="friends-page">
       <div className="friends-header">
         <div className="friends-title-row">
           <h2>Friends</h2>
+          <div className="friends-title-actions">
+            <button
+              type="button"
+              className={`btn btn-primary btn-small ${addOpen ? 'active' : ''}`}
+              data-testid="add-friend-toggle"
+              onClick={() => setAddOpen((v) => !v)}
+            >
+              Add Friend
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Friends menu"
+              title="More"
+              data-testid="friends-menu-btn"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setMenu({
+                  x: Math.max(8, rect.right - 200),
+                  y: rect.bottom + 4,
+                  items: [
+                    {
+                      label: 'Blocked',
+                      icon: <CloseIcon size={16} />,
+                      onClick: () => setTab('blocked'),
+                    },
+                    {
+                      label: 'Message Requests',
+                      icon: <ReplyIcon size={16} />,
+                      onClick: () => setTab('requests'),
+                    },
+                  ],
+                });
+              }}
+            >
+              <MoreIcon size={18} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn friends-chat-btn"
+              aria-label="New message"
+              title="New Message"
+              onClick={() => setFriendsMenu(true)}
+            >
+              <ReplyIcon size={18} />
+            </button>
+          </div>
         </div>
-        <div className="friends-tools">
-          <div className="friends-tabs" role="tablist" aria-label="Friends filters">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                className={`friends-tab ${tab === t.id ? 'active' : ''}`}
-                onClick={() => setTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <div className="friends-search">
-            <SearchIcon size={16} />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search friends"
-              aria-label="Search friends"
-            />
-          </div>
+        <div className="friends-tabs" role="tablist" aria-label="Friends filters">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`friends-tab ${tab === t.id ? 'active' : ''}`}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
-        <form className="friends-add" onSubmit={addFriend}>
-          <div className="friends-add-field">
-            <label htmlFor="add-friend-input">ADD FRIEND</label>
-            <input
-              id="add-friend-input"
-              value={addName}
-              onChange={(e) => setAddName(e.target.value)}
-              placeholder="Enter a username"
-              maxLength={32}
-              autoComplete="off"
-            />
-          </div>
-          <div className="friends-add-field friends-add-note-field">
-            <label htmlFor="add-friend-note">NOTE (OPTIONAL)</label>
-            <input
-              id="add-friend-note"
-              value={addNote}
-              onChange={(e) => setAddNote(e.target.value)}
-              placeholder="Say who you are (optional)"
-              maxLength={140}
-              autoComplete="off"
-            />
-          </div>
-          <button type="submit" className="btn btn-primary" disabled={addBusy || !addName.trim()}>
-            <PlusIcon size={16} /> {addBusy ? 'Sending…' : 'Send Friend Request'}
-          </button>
-        </form>
+        <div className="friends-search friends-search-full">
+          <SearchIcon size={16} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search"
+            aria-label="Search friends"
+          />
+        </div>
+        {addOpen ? (
+          <form className="friends-add" onSubmit={addFriend}>
+            <div className="friends-add-field">
+              <label htmlFor="add-friend-input">ADD FRIEND</label>
+              <input
+                id="add-friend-input"
+                value={addName}
+                onChange={(e) => setAddName(e.target.value)}
+                placeholder="Enter a username"
+                maxLength={32}
+                autoComplete="off"
+              />
+            </div>
+            <div className="friends-add-field friends-add-note-field">
+              <label htmlFor="add-friend-note">NOTE (OPTIONAL)</label>
+              <input
+                id="add-friend-note"
+                value={addNote}
+                onChange={(e) => setAddNote(e.target.value)}
+                placeholder="Say who you are (optional)"
+                maxLength={140}
+                autoComplete="off"
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" disabled={addBusy || !addName.trim()}>
+              <PlusIcon size={16} /> {addBusy ? 'Sending…' : 'Send Friend Request'}
+            </button>
+          </form>
+        ) : null}
         {addMessage ? (
           <div className={`friends-add-msg ${addMessage.kind}`} role="status">
             {addMessage.text}
           </div>
         ) : null}
       </div>
+      {menu ? (
+        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
+      ) : null}
+      {friendsMenu ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setFriendsMenu(false)}>
+          <div className="modal new-dm-modal" role="dialog" aria-modal="true" aria-label="New message">
+            <h2 className="modal-title">New Message</h2>
+            <p className="modal-subtitle">Pick a friend to start a conversation.</p>
+            <div className="new-dm-list">
+              {friends.length ? (
+                friends.map((f) => {
+                  const u = f.user || {};
+                  return (
+                    <button
+                      type="button"
+                      key={u.id}
+                      className="new-dm-row"
+                      onClick={() => {
+                        setFriendsMenu(false);
+                        onOpenDm && onOpenDm(u);
+                      }}
+                    >
+                      <Avatar user={u} size={32} status={f.status || u.presence || 'offline'} />
+                      <span className="new-dm-name">{u.displayName || u.username}</span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="friends-empty">No friends yet. Add someone to start a conversation.</div>
+              )}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setFriendsMenu(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="friends-list" role="tabpanel">
-        {tab === 'online' && activeNow.length ? (
-          <div className="active-now" data-testid="active-now">
-            <div className="active-now-head">
-              Active Now <span className="active-now-count">{activeNow.length}</span>
-            </div>
-            <div className="active-now-cards">
-              {activeNow.slice(0, 8).map((f) => {
-                const u = f.user;
-                const act = u.activity || {};
-                const verbs = { 0: 'Playing', 1: 'Streaming', 2: 'Listening to', 3: 'Watching', 5: 'Competing in' };
-                const verb = verbs[Number(act.type) || 0] || 'Playing';
-                return (
-                  <button
-                    type="button"
-                    key={u.id}
-                    className="active-card"
-                    data-testid="active-now-card"
-                    onClick={() => onOpenDm && onOpenDm(u)}
-                  >
-                    <Avatar user={u} size={48} status={f.status || u.presence || 'online'} />
-                    <span className="active-card-body">
-                      <span className="active-card-name">{u.displayName || u.username}</span>
-                      <span className="active-card-activity">
-                        {verb} <strong>{act.name}</strong>
-                      </span>
-                      {act.details || act.state ? (
-                        <span className="active-card-detail">{act.details || act.state}</span>
-                      ) : null}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+        {tab === 'online' ? (
+          <div className="friends-group-title" data-testid="friends-online-header">
+            Online — {onlineFriends.length}
+          </div>
+        ) : null}
+        {tab === 'friends' && onlineFriends.length ? (
+          <div className="friends-group-title" data-testid="friends-online-header">
+            Online — {onlineFriends.length}
           </div>
         ) : null}
         {tab === 'requests' ? (

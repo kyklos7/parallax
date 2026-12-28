@@ -68,9 +68,16 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
         await page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       }
       const tabs = await pageA.locator('.friends-tab').allInnerTexts();
-      for (const label of ['Online', 'All', 'Pending', 'Blocked']) {
+      for (const label of ['Friends', 'Online', 'All', 'Pending']) {
         assert(tabs.some((x) => x.trim().startsWith(label)), `missing tab ${label}: ${tabs.join('|')}`);
       }
+      await pageA.click('[data-testid="friends-menu-btn"]');
+      await pageA.waitForSelector('.context-menu[role="menu"]', { timeout: 5000 });
+      assert(
+        (await pageA.locator('.context-menu-item', { hasText: 'Blocked' }).count()) >= 1,
+        'Blocked tab moved to the Friends kebab menu'
+      );
+      await pageA.keyboard.press('Escape');
       assert(await pageA.locator('.dm-sidebar').isVisible(), 'DM sidebar not visible on Friends');
       await pageA.click('.friends-tab:has-text("All")');
       await pageA.locator('.friend-row', { hasText: B.displayName }).waitFor({ timeout: 10000 });
@@ -79,6 +86,7 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
     });
 
     await t.check('[B1] add friend by username via UI (outgoing request)', async () => {
+      await pageA.click('[data-testid="add-friend-toggle"]');
       await pageA.fill('#add-friend-input', D.username);
       await pageA.click('button:has-text("Send Friend Request")');
       await pageA.waitForSelector('.friends-add-msg', { timeout: 10000 });
@@ -290,7 +298,9 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
         C.displayName,
         { timeout: 10000 }
       );
-      await pageA.click('.friends-tab:has-text("Blocked")');
+      await pageA.click('[data-testid="friends-menu-btn"]');
+      await pageA.waitForSelector('.context-menu[role="menu"]', { timeout: 5000 });
+      await pageA.locator('.context-menu-item', { hasText: 'Blocked' }).click();
       const blockedRow = pageA.locator('.friend-row', { hasText: C.displayName });
       await blockedRow.waitFor({ timeout: 10000 });
       includes(await blockedRow.innerText(), 'blocked', 'blocked row label');

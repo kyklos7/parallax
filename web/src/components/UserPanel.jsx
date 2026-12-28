@@ -113,7 +113,7 @@ function DeviceMenu({ kind, voice, onOpenSettings, onClose }) {
   );
 }
 
-export default function UserPanel({ user, voice, voiceSnap, onUserMenu, onUserStatusMenu }) {
+export default function UserPanel({ user, voice, voiceSnap, onUserMenu, onUserStatusMenu, onUserContextMenu }) {
   const [deviceMenu, setDeviceMenu] = useState(null); // 'input' | 'output' | null
 
   useEffect(() => {
@@ -128,7 +128,16 @@ export default function UserPanel({ user, voice, voiceSnap, onUserMenu, onUserSt
 
   return (
     <div className="user-panel">
-      <button className="user-panel-main" aria-label="User menu" onClick={onUserStatusMenu}>
+      <button
+        className="user-panel-main"
+        aria-label="User menu"
+        onClick={onUserStatusMenu}
+        onContextMenu={(e) => {
+          if (!onUserContextMenu) return;
+          e.preventDefault();
+          onUserContextMenu(e);
+        }}
+      >
         <Avatar user={user} size={32} status="online" />
         <div className="user-panel-text">
           <div className="user-panel-name">{user.displayName || user.username}</div>

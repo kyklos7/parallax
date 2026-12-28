@@ -129,6 +129,10 @@ export default function EmojiPicker({
   }, [initialTab]);
 
   useEffect(() => {
+    setHoverItem(null);
+  }, [tab, query]);
+
+  useEffect(() => {
     if (initialTab === 'gif') setQuery(initialQuery || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab, initialQuery]);
@@ -219,8 +223,10 @@ export default function EmojiPicker({
   const results = useMemo(() => {
     if (tab === 'custom' || tab === 'stickers' || tab === 'gif') return [];
     if (query.trim()) return searchEmojis(query, 160);
+    // Reaction mode reserves tab 0 for "Frequently Used"; categories start at 1.
+    if (reactionMode) return tab > 0 && categories[tab - 1] ? categories[tab - 1].items : [];
     return categories[tab] ? categories[tab].items : [];
-  }, [query, tab, categories]);
+  }, [query, tab, categories, reactionMode]);
 
   const customResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -316,7 +322,13 @@ export default function EmojiPicker({
     : ['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥', '🥳']
         .map((ch) => emojiItemForChar(ch))
         .filter(Boolean);
-  const reactionPreview = hoverItem || (reactionResults.length ? reactionResults[0] : (recents[0] || null));
+  const reactionPreview =
+    hoverItem ||
+    (searching
+      ? reactionResults[0] || null
+      : tab === 0
+        ? reactionFrequent[0] || null
+        : results[0] || null);
 
   return (
     <div
@@ -367,6 +379,23 @@ export default function EmojiPicker({
           ) : null}
         </div>
       </div>
+
+      {reactionMode ? (
+        <div className="emoji-tone-bar" role="group" aria-label="Skin tone">
+          {SKIN_TONES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`emoji-tone-bar-dot ${tone === t.id ? 'active' : ''}`}
+              style={{ background: t.color }}
+              title={t.label}
+              aria-label={t.label}
+              aria-pressed={tone === t.id}
+              onClick={() => chooseTone(t.id)}
+            />
+          ))}
+        </div>
+      ) : null}
 
       <div className="emoji-tabs" role="tablist" style={reactionMode ? { display: 'none' } : undefined}>
         {CATEGORY_ICONS.map((icon, idx) => (
@@ -422,34 +451,67 @@ export default function EmojiPicker({
                 key={EMOJI_CATEGORIES[idx]}
                 type="button"
                 role="tab"
-                aria-selected={!searching && tab === idx}
-                className={`emoji-rail-btn ${!searching && tab === idx ? 'active' : ''}`}
+                aria-selected={!searching && tab === idx + 1}
+                className={`emoji-rail-btn ${!searching && tab === idx + 1 ? 'active' : ''}`}
                 title={EMOJI_CATEGORIES[idx]}
                 onClick={() => {
                   setQuery('');
-                  setTab(idx);
+                  setTab(idx + 1);
                 }}
               >
                 <span aria-hidden="true">{icon}</span>
               </button>
             ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!searching && tab === 'custom'}
+              className={`emoji-rail-btn ${!searching && tab === 'custom' ? 'active' : ''}`}
+              title="Custom emoji"
+              aria-label="Custom emoji"
+              onClick={() => {
+                setQuery('');
+                setTab('custom');
+              }}
+            >
+              <span aria-hidden="true">＋</span>
+            </button>
           </div>
         ) : null}
         <div className="emoji-scroll">
         {reactionMode ? (
           searching ? (
-            reactionResults.length ? (
+            reactionResults.length || customResults.length ? (
               <>
-                <div className="emoji-section-title">Search results</div>
-                {grid(reactionResults)}
+                {customResults.length ? (
+                  <>
+                    <div className="emoji-section-title">Custom emoji</div>
+                    {customGrid(customResults)}
+                  </>
+                ) : null}
+                {reactionResults.length ? (
+                  <>
+                    <div className="emoji-section-title">Search results</div>
+                    {grid(reactionResults)}
+                  </>
+                ) : null}
               </>
             ) : (
               <div className="emoji-empty">No emoji matched “{query}”.</div>
             )
+          ) : tab === 'custom' ? (
+            customResults.length ? (
+              <>
+                <div className="emoji-section-title">Custom emoji</div>
+                {customGrid(customResults)}
+              </>
+            ) : (
+              <div className="emoji-empty">No custom emoji in this server yet.</div>
+            )
           ) : (
             <>
               <div className="emoji-section-title">
-                {tab === 0 ? 'Frequently Used' : EMOJI_CATEGORIES[tab]}
+                {tab === 0 ? 'Frequently Used' : EMOJI_CATEGORIES[tab - 1]}
               </div>
               {grid(tab === 0 ? reactionFrequent : results)}
             </>
@@ -643,6 +705,20 @@ export default function EmojiPicker({
               <span className="emoji-foot-name">Pick a reaction</span>
             )}
           </span>
+        ) : null}
+        {reactionMode ? (
+          <button
+            type="button"
+            className="emoji-foot-add"
+            aria-label="Add custom emoji"
+            title="Custom emoji"
+            onClick={() => {
+              setQuery('');
+              setTab('custom');
+            }}
+          >
+            ＋
+          </button>
         ) : null}
         {tab === 'gif' ? (
           <a

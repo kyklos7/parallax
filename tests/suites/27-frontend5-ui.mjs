@@ -404,6 +404,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
     try {
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await p.page.click('[data-testid="add-friend-toggle"]');
       await p.page.fill('#add-friend-input', recipient.username);
       await p.page.fill('#add-friend-note', note);
       await p.page.click('button:has-text("Send Friend Request")');

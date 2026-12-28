@@ -381,6 +381,8 @@ function ChannelSidebar({
   onEditChannel,
   onUserMenu,
   onUserStatusMenu,
+  onVoiceUserContextMenu,
+  hideVoiceNames = false,
   onOpenAdd,
   onReorderChannels,
   canManageChannels,
@@ -638,9 +640,21 @@ function ChannelSidebar({
                   };
                 const speaking = !!(voiceSnap && voiceSnap.speaking && voiceSnap.speaking[st.userId]);
                 return (
-                  <div className="voice-occupant" key={st.userId} title={u.displayName || u.username}>
+                  <div
+                    className="voice-occupant"
+                    key={st.userId}
+                    title={hideVoiceNames ? 'Name hidden' : u.displayName || u.username}
+                    onContextMenu={(e) => {
+                      if (!onVoiceUserContextMenu) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onVoiceUserContextMenu(st, e);
+                    }}
+                  >
                     <Avatar user={u} size={24} className={speaking ? 'speaking' : ''} />
-                    <span className="voice-occupant-name">{u.displayName || u.username}</span>
+                    <span className="voice-occupant-name">
+                      {hideVoiceNames ? (String(st.userId) === String(user.id) ? 'You' : 'Hidden') : u.displayName || u.username}
+                    </span>
                     {st.prioritySpeaker ? (
                       <span className="voice-occupant-flag voice-occupant-priority" title="Priority Speaker">
                         <CrownIcon size={13} />
@@ -994,6 +1008,7 @@ function ChannelSidebar({
         voiceSnap={voiceSnap}
         onUserMenu={onUserMenu}
         onUserStatusMenu={onUserStatusMenu}
+        onUserContextMenu={onVoiceUserContextMenu ? (e) => onVoiceUserContextMenu({ userId: user.id, self: true }, e) : undefined}
       />
       <div
         className="sidebar-resizer"
@@ -2026,6 +2041,8 @@ function Chat({
   onRetryMessage,
   onRemoveLocal,
   wsStatus,
+  mentionRequest,
+  onMentionHandled,
 }) {
   const [draft, setDraft] = useState('');
   const mirrorRef = useRef(null);
@@ -2059,6 +2076,7 @@ function Chat({
   const [lightbox, setLightbox] = useState(null);
   const [menu, setMenu] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [reactionsModal, setReactionsModal] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
@@ -2553,6 +2571,13 @@ function Chat({
     });
   }
 
+  useEffect(() => {
+    if (!mentionRequest) return;
+    insertMention(`<@${mentionRequest.userId}> `);
+    onMentionHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mentionRequest]);
+
   function chooseMention(item) {
     if (!item || !mentionQuery) return;
     if (item.disabled) {
@@ -2884,6 +2909,8 @@ function Chat({
     e.preventDefault();
     e.stopPropagation();
     const rect = e.currentTarget.getBoundingClientRect();
+    const own = !!(m.author && m.author.id === user.id);
+    const hasReactions = !!(m.reactions && m.reactions.length);
     const items = [
       {
         kind: 'quickreact',
@@ -2897,14 +2924,14 @@ function Chat({
           setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 510, rect.bottom + 6) });
         },
       },
-      ...(m.author && m.author.id === user.id
-        ? [{ label: 'Edit Message', icon: <EditIcon size={16} />, onClick: () => startEdit(m) }]
-        : []),
+      ...(own ? [{ label: 'Edit Message', icon: <EditIcon size={16} />, onClick: () => startEdit(m) }] : []),
       { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
+      ...(onForward ? [{ label: 'Forward', icon: <LinkIcon size={16} />, onClick: () => onForward(m) }] : []),
       ...(!isDm && onCreateThread
         ? [{ label: 'Create Thread', icon: <GiftIcon size={16} />, onClick: () => onCreateThread(m) }]
         : []),
-      ...(onForward ? [{ label: 'Forward', icon: <LinkIcon size={16} />, onClick: () => onForward(m) }] : []),
+      { divider: true },
+      { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
       {
         label: m.pinned ? 'Unpin Message' : 'Pin Message',
         icon: <PinIcon size={16} />,
@@ -2920,10 +2947,28 @@ function Chat({
         icon: <BellIcon size={16} />,
         onClick: () => onRemind && onRemind(m),
       },
+      ...(hasReactions
+        ? [
+            {
+              label: 'View Reactions',
+              icon: <SmileIcon size={16} />,
+              onClick: () => setReactionsModal({ message: m }),
+            },
+            {
+              label: 'Remove Reactions',
+              icon: <TrashIcon size={16} />,
+              disabled: !(m.reactions || []).some((r) => r.me),
+              onClick: () => {
+                const mine = (m.reactions || []).filter((r) => r.me);
+                mine.forEach((r) => onToggleReaction && onToggleReaction(m, r.emoji));
+              },
+            },
+          ]
+        : []),
       ...(channel.type === 5 && canCrosspost && m.type !== 1 && !m.forwardedFrom
         ? [{ label: 'Publish', icon: <GiftIcon size={16} />, onClick: () => onCrosspost && onCrosspost(m) }]
         : []),
-      ...(m.author && m.author.id === user.id && onSetAttachmentSpoilers
+      ...(own && onSetAttachmentSpoilers
         ? (() => {
             const imgs = (m.attachments || []).filter(
               (a) =>
@@ -2941,14 +2986,27 @@ function Chat({
             ];
           })()
         : []),
-      ...(m.author && m.author.id === user.id && (m.attachments || []).length && onEditAttachmentMeta
+      ...(own && (m.attachments || []).length && onEditAttachmentMeta
         ? [{ label: 'Edit Attachment Details…', icon: <EditIcon size={16} />, onClick: () => onEditAttachmentMeta(m) }]
         : []),
-      ...(onReportMessage ? [{ label: 'Report Message', icon: <CloseIcon size={16} />, danger: true, onClick: () => onReportMessage(m) }] : []),
       { divider: true },
-      { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
       {
-        label: 'Copy Message Link',
+        label: 'Mark Unread',
+        icon: <CheckIcon size={16} />,
+        onClick: () => {
+          if (!m.channelId) return;
+          setUnreadLocal((prev) => ({ ...prev, [m.channelId]: Math.max(1, prev[m.channelId] || 0) }));
+          setNewDividerId(m.id);
+          setReadStates((prev) => {
+            if (!prev[m.channelId]) return prev;
+            const next = { ...prev };
+            next[m.channelId] = { ...next[m.channelId], lastMessageId: null };
+            return next;
+          });
+        },
+      },
+      {
+        label: 'Copy Link',
         icon: <LinkIcon size={16} />,
         onClick: () =>
           copyText(
@@ -2957,7 +3015,24 @@ function Chat({
               : `${window.location.origin}/channels/${guild.id}/${channel.id}/${m.id}`
           ),
       },
-      { label: 'Copy Message ID', icon: <CopyIcon size={16} />, onClick: () => copyText(m.id) },
+      {
+        label: 'Speak Message',
+        icon: <VolumeIcon size={16} />,
+        onClick: () => {
+          try {
+            if (typeof window === 'undefined' || !window.speechSynthesis) {
+              onToast && onToast('Speech is not available in this browser');
+              return;
+            }
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(String(m.content || '').replace(/<[^>]+>/g, ' '));
+            utter.rate = 1;
+            window.speechSynthesis.speak(utter);
+          } catch {
+            /* speech synthesis unavailable */
+          }
+        },
+      },
     ];
     if (guild && guild.id && installedApps.length) {
       const appChildren = [];
@@ -2991,50 +3066,18 @@ function Chat({
         items.push({ divider: true }, { label: 'Apps', icon: <SparkleIcon size={16} />, children: appChildren });
       }
     }
-    items.push(
-      { divider: true },
-      {
-        label: 'Speak Message',
-        icon: <VolumeIcon size={16} />,
-        onClick: () => {
-          try {
-            if (typeof window === 'undefined' || !window.speechSynthesis) {
-              onToast && onToast('Speech is not available in this browser');
-              return;
-            }
-            window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(String(m.content || '').replace(/<[^>]+>/g, ' '));
-            utter.rate = 1;
-            window.speechSynthesis.speak(utter);
-          } catch {
-            /* speech synthesis unavailable */
-          }
-        },
-      },
-      {
-        label: 'Mark Unread',
-        icon: <CheckIcon size={16} />,
-        onClick: () => {
-          if (!m.channelId) return;
-          setUnreadLocal((prev) => ({ ...prev, [m.channelId]: Math.max(1, prev[m.channelId] || 0) }));
-          setNewDividerId(m.id);
-          setReadStates((prev) => {
-            if (!prev[m.channelId]) return prev;
-            const next = { ...prev };
-            next[m.channelId] = { ...next[m.channelId], lastMessageId: null };
-            return next;
-          });
-        },
-      }
-    );
-    if (m.author && m.author.id === user.id) {
-      items.push({
-        label: 'Delete Message',
-        icon: <TrashIcon size={16} />,
-        danger: true,
-        onClick: () => setDeleteConfirm(m),
-      });
+    if (own) {
+      items.push(
+        { divider: true },
+        {
+          label: 'Delete Message',
+          icon: <TrashIcon size={16} />,
+          danger: true,
+          onClick: () => setDeleteConfirm(m),
+        }
+      );
     }
+    items.push({ divider: true }, { label: 'Copy ID', icon: <CopyIcon size={16} />, onClick: () => copyText(m.id) });
     setMenu({ x: rect.left, y: rect.bottom + 4, items });
   }
 
@@ -3859,6 +3902,35 @@ function Chat({
         <Lightbox src={lightbox.src} alt={lightbox.alt} spoiler={!!lightbox.spoiler} onClose={() => setLightbox(null)} />
       ) : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} header={menu.header} onClose={() => setMenu(null)} /> : null}
+      {reactionsModal ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setReactionsModal(null)}>
+          <div className="modal reactions-modal" role="dialog" aria-modal="true" aria-label="Reactions">
+            <h2 className="modal-title">Reactions</h2>
+            <div className="reactions-modal-list">
+              {(reactionsModal.message.reactions || []).map((r) => {
+                const names = (r.users || [])
+                  .map((id) => {
+                    const u = ctx.usersById[id];
+                    return u ? u.displayName || u.username : null;
+                  })
+                  .filter(Boolean);
+                return (
+                  <div className="reactions-modal-row" key={r.emoji}>
+                    <span className="reactions-modal-emoji">{r.emoji}</span>
+                    <span className="reactions-modal-users">{names.length ? names.join(', ') : `${r.count}`}</span>
+                    <span className="reactions-modal-count">{r.count}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="modal-actions">
+              <button className="btn btn-ghost" onClick={() => setReactionsModal(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {deleteConfirm ? (
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setDeleteConfirm(null)}>
           <div className="modal confirm-modal" role="alertdialog" aria-modal="true">
@@ -4797,6 +4869,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [channelParent, setChannelParent] = useState(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hideVoiceNames, setHideVoiceNames] = useState(() => {
+    try {
+      return localStorage.getItem('hide_voice_names') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [hideMutedChannels, setHideMutedChannels] = useState(() => {
     try {
       return localStorage.getItem('hide_muted_channels') === '1';
@@ -4808,6 +4887,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const openSettings = useCallback((sec = 'account') => {
     setSettingsSection(sec);
     setSettingsOpen(true);
+  }, []);
+  const toggleHideVoiceNames = useCallback(() => {
+    setHideVoiceNames((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('hide_voice_names', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
   }, []);
   const toggleHideMuted = useCallback(() => {
     setHideMutedChannels((v) => {
@@ -4875,6 +4965,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [dmModal, setDmModal] = useState(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [notifModal, setNotifModal] = useState(null);
+  const [mentionRequest, setMentionRequest] = useState(null);
   const [notifNonce, setNotifNonce] = useState(0);
   const isMobile = useIsMobile();
   const keyboardOpen = useVisualViewport(isMobile);
@@ -6430,6 +6521,166 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   function openChannelContextMenu(c, e) {
     e.preventDefault();
     e.stopPropagation();
+    if (c.type === 2) {
+      // Discord's voice-channel menu (distinct from text channels).
+      const items = [
+        {
+          label: 'Mark As Read',
+          icon: <CheckIcon size={16} />,
+          onClick: () => markChannelRead(c.id),
+        },
+        {
+          label: 'Invite to Voice',
+          icon: <LinkIcon size={16} />,
+          onClick: () => openInvite(c.id),
+        },
+        {
+          label: pinnedChannels.includes(String(c.id)) ? 'Unpin Channel from Top' : 'Pin Channel to Top',
+          icon: <PinIcon size={16} />,
+          onClick: () => togglePinnedChannel(c.id),
+        },
+        {
+          label: 'Copy Link',
+          icon: <LinkIcon size={16} />,
+          onClick: () => copyToClipboard(`${window.location.origin}/channels/${guildId}/${c.id}`),
+        },
+        {
+          label: 'Set Channel Status',
+          icon: <EditIcon size={16} />,
+          onClick: async () => {
+            const next = window.prompt('Set a status for this voice channel', c.status || '');
+            if (next === null) return;
+            try {
+              const updated = await updateChannel(c.id, { status: next.trim() || null });
+              applyChannelUpdate(updated || { id: c.id, status: next.trim() || null });
+              showToast(next.trim() ? 'Channel status set' : 'Channel status cleared', 'success');
+            } catch (err) {
+              showToast(err.message || 'Could not set that channel status');
+            }
+          },
+        },
+        {
+          label: 'Hide Names',
+          icon: hideVoiceNames ? <EyeOffIcon size={16} /> : <EyeIcon size={16} />,
+          hint: hideVoiceNames ? '✓' : undefined,
+          onClick: () => toggleHideVoiceNames(),
+        },
+        {
+          label: 'Mute Channel',
+          icon: <BellIcon size={16} />,
+          onClick: async () => {
+            try {
+              await patchNotificationSettings({ scope: 'channel', id: c.id, level: 'none' });
+              showToast(`Muted #${c.name}`, 'success');
+              setNotifNonce((n) => n + 1);
+            } catch (err) {
+              showToast(err.message || 'Could not mute that channel');
+            }
+          },
+        },
+      ];
+      if (canManageChannels) {
+        const cats = (channels || []).filter((x) => x.type === 4);
+        const moveChildren = cats.map((cat) => ({
+          label: cat.name,
+          onClick: async () => {
+            try {
+              const updated = await updateChannel(c.id, { parentId: cat.id });
+              applyChannelUpdate(updated || { id: c.id, parentId: cat.id });
+              showToast(`Moved #${c.name} to ${cat.name}`, 'success');
+            } catch (err) {
+              showToast(err.message || 'Could not move that channel');
+            }
+          },
+        }));
+        if (c.parentId) {
+          moveChildren.push({
+            label: 'No Category',
+            onClick: async () => {
+              try {
+                const updated = await updateChannel(c.id, { parentId: null });
+                applyChannelUpdate(updated || { id: c.id, parentId: null });
+                showToast(`Removed #${c.name} from its category`, 'success');
+              } catch (err) {
+                showToast(err.message || 'Could not move that channel');
+              }
+            },
+          });
+        }
+        if (moveChildren.length) {
+          items.push({ label: 'Move to…', icon: <ChevronIcon size={14} />, children: moveChildren });
+        }
+        items.push({ divider: true });
+        items.push(
+          {
+            label: 'Edit Channel',
+            icon: <GearIcon size={16} />,
+            onClick: () => {
+              setChannelSettings({ channel: c, guildId });
+              setGuildSettingsOpen(false);
+            },
+          },
+          {
+            label: 'Duplicate Channel',
+            icon: <CopyIcon size={16} />,
+            onClick: async () => {
+              try {
+                const clone = await createGuildChannel(guildId, {
+                  name: `${c.name}-copy`.slice(0, 100),
+                  type: c.type,
+                  parentId: c.parentId || null,
+                  topic: c.topic || undefined,
+                });
+                const full = await reloadGuildDetail().catch(() => null);
+                if (full) setGuildDetail(full);
+                showToast(`Duplicated #${c.name}`, 'success');
+                if (clone && clone.id) navigate(`/channels/${guildId}/${clone.id}`);
+              } catch (err) {
+                showToast(err.message || 'Could not duplicate that channel');
+              }
+            },
+          },
+          {
+            label: 'Create Voice Channel',
+            icon: <VolumeIcon size={16} />,
+            onClick: () => {
+              setChannelType(2);
+              setChannelParent(c.parentId || null);
+              setModal('channel');
+            },
+          },
+          {
+            label: 'Delete Channel',
+            icon: <TrashIcon size={16} />,
+            danger: true,
+            onClick: async () => {
+              if (!window.confirm(`Delete #${c.name}? This cannot be undone.`)) return;
+              try {
+                await removeChannel(c.id);
+                if (String(channelId) === String(c.id)) {
+                  const rest = (channels || []).find((x) => x.id !== c.id && x.type !== 4);
+                  if (rest) navigate(`/channels/${guildId}/${rest.id}`);
+                }
+                await reloadGuildDetail().catch(() => {});
+                showToast(`Deleted #${c.name}`, 'success');
+              } catch (err) {
+                showToast(err.message || 'Could not delete that channel');
+              }
+            },
+          }
+        );
+      }
+      items.push(
+        { divider: true },
+        {
+          label: 'Copy Channel ID',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(c.id),
+        }
+      );
+      setContextMenu({ x: e.clientX, y: e.clientY, items });
+      return;
+    }
     const items = [];
     if (c.type === 4 && canManageChannels) {
       items.push(
@@ -7320,10 +7571,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     navigate(`/channels/${guildId}/${c.id}`);
   }
 
-  async function openInvite() {
+  async function openInvite(targetChannelId) {
     if (!guildId) return;
     try {
-      const inv = await createInvite(guildId, channelId || undefined);
+      const inv = await createInvite(guildId, targetChannelId || channelId || undefined);
       setInvite(inv);
       setModal('invite');
     } catch (err) {
@@ -7512,6 +7763,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   function openVoiceMemberMenu(member, e) {
     const snap = voiceRef.current?.getSnapshot?.() || voiceSnap;
     const uid = String(member.userId);
+    if (uid === String(user.id)) {
+      openVoiceUserMenu(member, e);
+      return;
+    }
     const target = (guildDetail?.members || []).find((x) => x.user && String(x.user.id) === uid);
     const u = target?.user || (uid === String(user.id) ? user : null) || usersById?.[uid] || { id: uid, username: `User ${uid.slice(-4)}` };
     const isStage = activeChannel?.type === 13;
@@ -7558,6 +7813,151 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       onPromote: (id) => handleStagePromote(isStage ? activeChannel.id : member.channelId, id),
       onDemote: (id) => handleStageDemote(isStage ? activeChannel.id : member.channelId, id),
     });
+    const extraTop = [
+      {
+        label: 'Profile',
+        icon: <MembersIcon size={16} />,
+        onClick: () =>
+          setProfilePopout({
+            member: target || { user: u, roles: [] },
+            x: Math.max(20, e.clientX - 140),
+            y: Math.max(20, e.clientY - 80),
+          }),
+      },
+      {
+        label: 'Mention',
+        icon: <ReplyIcon size={16} />,
+        onClick: () => {
+          setMentionRequest({ userId: uid, name: u.displayName || u.username });
+          if (activeChannel && (activeChannel.type === 2 || activeChannel.type === 13)) setVoiceTextOpen(true);
+        },
+      },
+      { divider: true },
+    ];
+    const extraBottom = [
+      { divider: true },
+      {
+        label: 'Edit Per-server Profile',
+        icon: <EditIcon size={16} />,
+        onClick: () => openSettings('profiles'),
+      },
+      {
+        label: 'Copy User ID',
+        icon: <CopyIcon size={16} />,
+        onClick: () => copyToClipboard(uid),
+      },
+    ];
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      header: u.displayName || u.username,
+      items: [...extraTop, ...items, ...extraBottom],
+    });
+  }
+
+  // Right-click on the voice user panel / self row: Discord's voice-user menu.
+  function openVoiceUserMenu(st, e) {
+    const uid = String(st && st.userId != null ? st.userId : user.id);
+    const self = uid === String(user.id);
+    const target = (guildDetail?.members || []).find((x) => x.user && String(x.user.id) === uid);
+    const u = target?.user || (self ? user : null) || usersById?.[uid] || { id: uid, username: `User ${uid.slice(-4)}` };
+    const snap = voiceRef.current?.getSnapshot?.() || voiceSnap;
+    const state = (snap.states && snap.states[uid]) || st || {};
+    const items = [
+      {
+        label: 'Profile',
+        icon: <MembersIcon size={16} />,
+        onClick: () =>
+          setProfilePopout({
+            member: target || { user: u, roles: [] },
+            x: Math.max(20, e.clientX - 140),
+            y: Math.max(20, e.clientY - 80),
+          }),
+      },
+    ];
+    if (!self) {
+      items.push({
+        label: 'Mention',
+        icon: <ReplyIcon size={16} />,
+        onClick: () => {
+          setMentionRequest({ userId: uid, name: u.displayName || u.username });
+          if (activeChannel && (activeChannel.type === 2 || activeChannel.type === 13)) setVoiceTextOpen(true);
+        },
+      });
+    }
+    items.push(
+      { divider: true },
+      {
+        label: self ? (snap.selfMute ? 'Unmute' : 'Mute') : (snap.localMuted && snap.localMuted[uid] ? 'Unmute' : 'Mute'),
+        icon: <MicIcon size={16} />,
+        onClick: () => {
+          if (self) {
+            voiceRef.current?.toggleMute?.();
+          } else {
+            const cur = !!(snap.localMuted && snap.localMuted[uid]);
+            voiceRef.current?.setLocalMute?.(uid, !cur);
+          }
+        },
+      },
+      {
+        label: self ? (snap.selfDeaf ? 'Undeafen' : 'Deafen') : (snap.localDeaf && snap.localDeaf[uid] ? 'Undeafen' : 'Deafen'),
+        icon: <HeadphonesIcon size={16} />,
+        onClick: () => {
+          if (self) {
+            voiceRef.current?.toggleDeaf?.();
+          } else {
+            const cur = !!(snap.localDeaf && snap.localDeaf[uid]);
+            voiceRef.current?.setLocalDeaf?.(uid, !cur);
+          }
+        },
+      },
+      {
+        label: 'Edit Per-server Profile',
+        icon: <EditIcon size={16} />,
+        onClick: () => openSettings('profiles'),
+      }
+    );
+    if (!self && activeGuild) {
+      const canServerMute = hasPerm(myPerms, 22);
+      const canServerDeafen = hasPerm(myPerms, 23);
+      if (canServerMute || canServerDeafen) {
+        items.push({ divider: true });
+        if (canServerMute) {
+          items.push({
+            label: state.serverMute ? 'Remove Server Mute' : 'Server Mute',
+            icon: <MicIcon size={16} />,
+            onClick: async () => {
+              try {
+                await patchVoiceState(guildId, uid, { mute: !state.serverMute });
+              } catch (err) {
+                showToast(err.message || 'Could not update server mute');
+              }
+            },
+          });
+        }
+        if (canServerDeafen) {
+          items.push({
+            label: state.serverDeaf ? 'Remove Server Deafen' : 'Server Deafen',
+            icon: <HeadphonesIcon size={16} />,
+            onClick: async () => {
+              try {
+                await patchVoiceState(guildId, uid, { deaf: !state.serverDeaf });
+              } catch (err) {
+                showToast(err.message || 'Could not update server deafen');
+              }
+            },
+          });
+        }
+      }
+    }
+    items.push(
+      { divider: true },
+      {
+        label: 'Copy User ID',
+        icon: <CopyIcon size={16} />,
+        onClick: () => copyToClipboard(uid),
+      }
+    );
     setContextMenu({ x: e.clientX, y: e.clientY, header: u.displayName || u.username, items });
   }
 
@@ -8304,6 +8704,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 }}
                 onNewGroup={() => setDmModal({ type: 'createGroup' })}
                 onDmContextMenu={openDmContextMenu}
+                onUserContextMenu={openVoiceUserMenu}
                 voice={voice}
                 voiceSnap={voiceSnap}
                 onUserMenu={() => openSettings('account')}
@@ -8348,6 +8749,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onOpenEvents={() => setEventsOpen(true)}
                 onUserMenu={() => openSettings('account')}
                 onUserStatusMenu={openUserStatusMenu}
+                onVoiceUserContextMenu={openVoiceUserMenu}
+                hideVoiceNames={hideVoiceNames}
                 onOpenAdd={() => setModal('add')}
                 readStates={readStates}
                 unreadLocal={unreadLocal}
@@ -8518,6 +8921,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
               onSetAttachmentSpoilers={setAttachmentSpoilers}
               wsStatus={wsStatus}
+              mentionRequest={mentionRequest}
+              onMentionHandled={() => setMentionRequest(null)}
             />
           </main>
         ) : dmId ? (
@@ -8604,6 +9009,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             onMemberMenu={openVoiceMemberMenu}
                             headerExtra={voiceHeaderExtra}
                             canPrioritySpeaker={hasPerm(myPerms, 8)}
+                            hideNames={hideVoiceNames}
                           />
                         ) : joinedHere ? (
                           <VoiceCallView
@@ -8617,6 +9023,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             onMemberMenu={openVoiceMemberMenu}
                             headerExtra={voiceHeaderExtra}
                             canPrioritySpeaker={hasPerm(myPerms, 8)}
+                            hideNames={hideVoiceNames}
                           />
                         ) : (
                           <div className="voice-lobby">
@@ -8645,6 +9052,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                               user={user}
                               onSend={(text) => handleSend(text, null, {})}
                               onToast={showToast}
+                              mentionRequest={mentionRequest}
+                              onMentionHandled={() => setMentionRequest(null)}
                               onClose={() => setVoiceTextOpen(false)}
                             />
                           ) : null}
@@ -8739,6 +9148,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
               onSetAttachmentSpoilers={setAttachmentSpoilers}
               wsStatus={wsStatus}
+              mentionRequest={mentionRequest}
+              onMentionHandled={() => setMentionRequest(null)}
                 />
               ) : (
                 <div className="chat-empty">

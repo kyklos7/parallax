@@ -244,12 +244,12 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       await p.page.locator('.friends-tab', { hasText: 'Online' }).click();
-      const now = p.page.locator('[data-testid="active-now"]');
+      const now = p.page.locator('[data-testid="friends-online-header"]');
       try {
         await now.waitFor({ timeout: 12000 });
-        const card = p.page.locator('[data-testid="active-now-card"]', { hasText: friend.displayName });
+        const card = p.page.locator('.friend-row', { hasText: friend.displayName });
         await card.waitFor({ timeout: 10000 });
-        includes(await card.innerText(), 'QA Active Game', 'active card activity');
+        includes(await card.innerText(), 'QA Active Game', 'friend row activity');
       } catch (err) {
         const apiFriends = await api(world, '/api/friends', { token: owner.token });
         const dbg = await p.page.evaluate(() => ({

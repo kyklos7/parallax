@@ -161,7 +161,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
   }, [guild.id]);
 
   const [boostState, reloadBoosts] = useAsync(() => fetchBoosts(guild.id), [guild.id]);
-  const insightsState = useAsync(
+  const [insightsState, reloadInsights] = useAsync(
     () => (canInsights ? fetchInsights(guild.id) : Promise.resolve(null)),
     [guild.id, canInsights]
   );
@@ -348,6 +348,14 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
                     <li key={i}>{typeof p === 'string' ? p : p?.label || p?.name || JSON.stringify(p)}</li>
                   ))}
                 </ul>
+              ) : boost.perks && typeof boost.perks === 'object' ? (
+                <ul className="gs-perks">
+                  {Object.entries(boost.perks).map(([k, v]) => (
+                    <li key={k}>
+                      {k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())}: {String(v)}
+                    </li>
+                  ))}
+                </ul>
               ) : null}
               <div className="gs-row-actions">
                 <button type="button" className="btn btn-primary btn-small" onClick={() => addBoost(guild.id).then(reloadBoosts).then(() => toast('Boost added', 'success')).catch((e) => toast(e.message))}>
@@ -378,7 +386,10 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
               <div><strong>{insights.messagesTotal ?? '—'}</strong><span>Messages</span></div>
               <div><strong>{insights.messagesLast7Days ?? '—'}</strong><span>Last 7 days</span></div>
               <div><strong>{insights.joinsLast7Days ?? '—'}</strong><span>New joins</span></div>
-              <div><strong>{insights.activeChannels ?? '—'}</strong><span>Active channels</span></div>
+              <div>
+                <strong>{Array.isArray(insights.activeChannels) ? insights.activeChannels.length : insights.activeChannels ?? '—'}</strong>
+                <span>Active channels</span>
+              </div>
             </div>
           ) : (
             <p className="settings-muted">No insights available.</p>

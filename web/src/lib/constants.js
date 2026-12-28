@@ -177,6 +177,7 @@ export function hexToInt(hex) {
 }
 
 export function auditActionLabel(action) {
+  if (AUDIT_LABELS[action]) return AUDIT_LABELS[action];
   return String(action || '')
     .split('_')
     .map((w) => w.charAt(0) + w.slice(1).toLowerCase())

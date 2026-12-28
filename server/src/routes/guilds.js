@@ -223,6 +223,29 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     args.push(cid);
     changes.automodAlertChannelId = { before: guild.automod_alert_channel_id || null, after: cid };
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'showMembersChannelList')) {
+    sets.push('show_members_channel_list = ?');
+    args.push(body.showMembersChannelList ? 1 : 0);
+    changes.showMembersChannelList = { before: !!guild.show_members_channel_list, after: !!body.showMembersChannelList };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'restrictPruneAdmins')) {
+    sets.push('restrict_prune_admins = ?');
+    args.push(body.restrictPruneAdmins ? 1 : 0);
+    changes.restrictPruneAdmins = { before: !!guild.restrict_prune_admins, after: !!body.restrictPruneAdmins };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'activityAlerts')) {
+    sets.push('activity_alerts = ?');
+    args.push(body.activityAlerts ? 1 : 0);
+    changes.activityAlerts = { before: guild.activity_alerts !== 0, after: !!body.activityAlerts };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'games')) {
+    if (!Array.isArray(body.games)) throw httpError(400, 'games must be an array');
+    const games = [...new Set(body.games.map((g) => String(g || '').trim()).filter(Boolean))].slice(0, 8);
+    if (games.some((g) => g.length > 32)) throw httpError(400, 'game name too long (max 32)');
+    sets.push('games = ?');
+    args.push(JSON.stringify(games));
+    changes.games = { before: guild.games, after: games };
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'vanityCode')) {
     let code = body.vanityCode === null || body.vanityCode === '' ? null : String(body.vanityCode).trim().toLowerCase();
     if (code !== null && !/^[a-z0-9-]{2,32}$/.test(code)) throw httpError(400, 'vanityCode must be 2-32 chars: lowercase letters, numbers, dashes');

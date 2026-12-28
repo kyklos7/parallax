@@ -146,12 +146,20 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const [name, setName] = useState(guild.name || '');
   const [description, setDescription] = useState(guild.description || '');
   const [tags, setTags] = useState((guild.tags || []).join(', '));
+  const [traits, setTraits] = useState(() => (Array.isArray(guild.tags) ? guild.tags.slice(0, 5) : []));
+  const [traitDraft, setTraitDraft] = useState('');
+  const [games, setGames] = useState(() => (Array.isArray(guild.games) ? guild.games.slice(0, 8) : []));
+  const [gameDraft, setGameDraft] = useState('');
   const [category, setCategory] = useState(guild.category || '');
   const [vanity, setVanity] = useState(guild.vanityCode || '');
   const [discoverable, setDiscoverable] = useState(!!guild.discoverable);
   const [verificationLevel, setVerificationLevel] = useState(guild.verificationLevel ?? 0);
   const [explicitContentFilter, setExplicitContentFilter] = useState(guild.explicitContentFilter ?? 0);
   const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
+  const [showMembersPref, setShowMembersPref] = useState(!!guild.showMembersChannelList);
+  const [pruneAdminsPref, setPruneAdminsPref] = useState(!!guild.restrictPruneAdmins);
+  const [activityAlertsPref, setActivityAlertsPref] = useState(guild.activityAlerts !== false);
+  const [alertChannelId, setAlertChannelId] = useState(guild.automodAlertChannelId || '');
   const [voiceRegion, setVoiceRegion] = useState(guild.voiceRegion || 'auto');
   const [banner, setBanner] = useState(guild.banner || null);
   const [splash, setSplash] = useState(guild.splash || null);
@@ -165,12 +173,18 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
     setName(guild.name || '');
     setDescription(guild.description || '');
     setTags((guild.tags || []).join(', '));
+    setTraits(Array.isArray(guild.tags) ? guild.tags.slice(0, 5) : []);
+    setGames(Array.isArray(guild.games) ? guild.games.slice(0, 8) : []);
     setCategory(guild.category || '');
     setVanity(guild.vanityCode || '');
     setDiscoverable(!!guild.discoverable);
     setVerificationLevel(guild.verificationLevel ?? 0);
     setExplicitContentFilter(guild.explicitContentFilter ?? 0);
     setMfaModeration(!!guild.mfaModeration);
+    setShowMembersPref(!!guild.showMembersChannelList);
+    setPruneAdminsPref(!!guild.restrictPruneAdmins);
+    setActivityAlertsPref(guild.activityAlerts !== false);
+    setAlertChannelId(guild.automodAlertChannelId || '');
     setVoiceRegion(guild.voiceRegion || 'auto');
     setBanner(guild.banner || null);
     setSplash(guild.splash || null);
@@ -190,6 +204,44 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
       })
       .catch(() => {});
   }, [guild.id]);
+
+  function addTrait(value) {
+    const t = String(value || '').trim().toLowerCase().slice(0, 32);
+    setTraitDraft('');
+    if (!t || traits.includes(t) || traits.length >= 5) return;
+    setTraits((prev) => [...prev, t]);
+    setTags((prev) => {
+      const list = prev
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (!list.includes(t)) list.push(t);
+      return list.slice(0, 10).join(', ');
+    });
+  }
+
+  function removeTrait(index) {
+    const t = traits[index];
+    setTraits((prev) => prev.filter((_, i) => i !== index));
+    setTags((prev) =>
+      prev
+        .split(',')
+        .map((x) => x.trim())
+        .filter((x) => x && x !== t)
+        .join(', ')
+    );
+  }
+
+  function addGame(value) {
+    const game = String(value || '').trim().slice(0, 32);
+    setGameDraft('');
+    if (!game || games.includes(game)) return;
+    setGames((prev) => [...prev, game].slice(0, 8));
+  }
+
+  function removeGame(index) {
+    setGames((prev) => prev.filter((_, i) => i !== index));
+  }
 
   const [boostState, reloadBoosts] = useAsync(() => fetchBoosts(guild.id), [guild.id]);
   const [insightsState, reloadInsights] = useAsync(
@@ -212,6 +264,11 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         verificationLevel: Number(verificationLevel) || 0,
         explicitContentFilter: Number(explicitContentFilter) || 0,
         mfaModeration: !!mfaModeration,
+        showMembersChannelList: !!showMembersPref,
+        restrictPruneAdmins: !!pruneAdminsPref,
+        activityAlerts: !!activityAlertsPref,
+        automodAlertChannelId: alertChannelId || null,
+        games,
         voiceRegion,
       };
       const v = vanity.trim().toLowerCase();
@@ -279,146 +336,293 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
     <form className="gs-pane" onSubmit={save}>
       {showProfile && mode === 'profile' ? (
         <>
-      <div className="gs-profile-preview" data-testid="server-profile-preview">
-        <div
-          className="gs-profile-banner"
-          style={banner ? { backgroundImage: `url(${mediaUrl(banner)})` } : undefined}
-        >
-          <span className="gs-profile-icon" style={guild.icon ? { backgroundImage: `url(${mediaUrl(guild.icon)})` } : undefined}>
-            {guild.icon ? null : (guild.name || 'S').slice(0, 2).toUpperCase()}
-          </span>
-        </div>
-        <div className="gs-profile-body">
-          <div className="gs-profile-kicker">SERVER PROFILE PREVIEW</div>
-          <div className="gs-profile-name">{name || guild.name}</div>
-          <div className="gs-profile-desc">{description || 'No description yet.'}</div>
-          <div className="gs-profile-meta">
-            {(guild.members || []).length || insights?.memberCount || 0} member{((guild.members || []).length || insights?.memberCount || 0) === 1 ? '' : 's'}
-            {splash ? ' · splash set' : ''}
-            {banner ? ' · banner set' : ''}
-          </div>
-        </div>
-      </div>
-      <div className="gs-overview-top">
-        <div className="gs-icon-preview" style={guild.icon ? { backgroundImage: `url(${mediaUrl(guild.icon)})` } : undefined}>
-          {guild.icon ? null : <span>{(guild.name || 'S').slice(0, 2).toUpperCase()}</span>}
-        </div>
-        <div className="gs-icon-actions">
-          <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
-            Change Icon
+      <div className="gs-profile-layout">
+        <div className="gs-profile-main">
+          <p className="settings-muted gs-profile-intro">
+            Customize how your server appears in invite links and, if enabled, in Server Discovery and Announcement
+            Channel messages.
+          </p>
+          {error ? <div className="auth-error">{error}</div> : null}
+          <div className="field">
+            <label htmlFor="gs-name">Name</label>
             <input
-              type="file"
-              hidden
-              accept="image/png,image/jpeg,image/webp,image/gif"
+              id="gs-name"
+              value={name}
+              maxLength={100}
               disabled={!canManage}
-              aria-label="Upload server icon"
-              onChange={(e) => {
-                const f = e.target.files && e.target.files[0];
-                e.target.value = '';
-                uploadIcon(f);
-              }}
+              onChange={(e) => setName(e.target.value)}
             />
-          </label>
-          <span className="settings-muted">PNG, JPG, GIF or WebP. Recommended 512×512.</span>
-        </div>
-      </div>
-
-      <div className="gs-brand-row">
-        <div className="gs-brand-field">
-          <span className="gs-brand-label">SERVER BANNER</span>
-          <div
-            className="gs-banner-preview"
-            data-testid="gs-banner-preview"
-            style={banner ? { backgroundImage: `url(${mediaUrl(banner)})` } : undefined}
-          >
-            {banner ? null : <span className="gs-brand-empty">No banner</span>}
           </div>
-          <div className="gs-icon-actions">
-            <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
-              {banner ? 'Change Banner' : 'Upload Banner'}
+          <div className="gs-profile-section">
+            <div className="gs-profile-section-title">Icon</div>
+            <div className="settings-muted">We recommend an image of at least 512x512.</div>
+            <div className="gs-overview-top">
+              <div
+                className="gs-icon-preview"
+                data-testid="gs-icon-preview"
+                style={guild.icon ? { backgroundImage: `url(${mediaUrl(guild.icon)})` } : undefined}
+              >
+                {guild.icon ? null : <span>{(guild.name || 'S').slice(0, 2).toUpperCase()}</span>}
+              </div>
+              <div className="gs-icon-actions">
+                <label className={`btn btn-primary btn-small ${!canManage ? 'disabled' : ''}`}>
+                  Change Server Icon
+                  <input
+                    type="file"
+                    hidden
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={!canManage}
+                    aria-label="Upload server icon"
+                    onChange={(e) => {
+                      const f = e.target.files && e.target.files[0];
+                      e.target.value = '';
+                      uploadIcon(f);
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="gs-profile-section">
+            <div className="gs-profile-section-title">Banner</div>
+            <div
+              className="gs-banner-preview"
+              data-testid="gs-banner-preview"
+              style={
+                banner
+                  ? { backgroundImage: `url(${mediaUrl(banner)})` }
+                  : { background: `linear-gradient(135deg, ${accent}, ${accent}aa)` }
+              }
+            >
+              {banner ? null : <span className="gs-brand-empty">No banner image</span>}
+            </div>
+            <div className="gs-swatch-grid" role="radiogroup" aria-label="Banner colour">
+              {[
+                '#5865F2', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
+                '#9B59B6', '#3BA55D', '#57F287', '#00A8FC', '#1E1F22',
+              ].map((sw) => (
+                <button
+                  key={sw}
+                  type="button"
+                  role="radio"
+                  aria-checked={accent.toLowerCase() === sw.toLowerCase()}
+                  aria-label={`Banner colour ${sw}`}
+                  className={`gs-swatch ${accent.toLowerCase() === sw.toLowerCase() ? 'active' : ''}`}
+                  style={{ background: sw }}
+                  disabled={!canManage}
+                  onClick={() => {
+                    setAccent(sw);
+                    updateGuildTheme(guild.id, { accent: sw, gradient: null })
+                      .then(() => toast('Banner colour updated', 'success'))
+                      .catch(() => {});
+                  }}
+                />
+              ))}
+            </div>
+            <div className="gs-icon-actions">
+              <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
+                {banner ? 'Change Banner' : 'Upload Banner'}
+                <input
+                  type="file"
+                  hidden
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  disabled={!canManage}
+                  aria-label="Upload server banner"
+                  onChange={(e) => {
+                    const f = e.target.files && e.target.files[0];
+                    e.target.value = '';
+                    uploadBrandImage('banner', f);
+                  }}
+                />
+              </label>
+              {banner ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-small"
+                  disabled={!canManage}
+                  onClick={() => clearBrandImage('banner')}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="gs-profile-section">
+            <div className="gs-profile-section-title">Traits</div>
+            <div className="settings-muted">Add up to 5 traits to show off your server&apos;s interests and personality.</div>
+            <div className="gs-traits" data-testid="gs-traits">
+              {traits.map((t, i) => (
+                <span className="gs-trait" key={`${t}-${i}`}>
+                  {t}
+                  <button
+                    type="button"
+                    aria-label={`Remove trait ${t}`}
+                    disabled={!canManage}
+                    onClick={() => removeTrait(i)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {traits.length < 5 ? (
+                <input
+                  className="gs-trait-input"
+                  aria-label="Add a trait"
+                  placeholder="Add a trait…"
+                  value={traitDraft}
+                  disabled={!canManage}
+                  maxLength={32}
+                  onChange={(e) => setTraitDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ',') {
+                      e.preventDefault();
+                      addTrait(traitDraft);
+                    }
+                  }}
+                  onBlur={() => addTrait(traitDraft)}
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <div className="gs-profile-section">
+            <div className="gs-profile-section-title">Description</div>
+            <div className="settings-muted">How did your server get started? Why should people join?</div>
+            <textarea
+              id="gs-desc"
+              rows={4}
+              maxLength={300}
+              disabled={!canManage}
+              value={description}
+              placeholder="Tell the world a bit about this server."
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+
+          <div className="gs-profile-section">
+            <div className="gs-profile-section-title">Games</div>
+            <div className="settings-muted">What games does your server play?</div>
+            <div className="gs-traits">
+              {games.map((g, i) => (
+                <span className="gs-trait" key={`${g}-${i}`}>
+                  {g}
+                  <button type="button" aria-label={`Remove game ${g}`} onClick={() => removeGame(i)}>
+                    ×
+                  </button>
+                </span>
+              ))}
               <input
-                type="file"
-                hidden
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                disabled={!canManage}
-                aria-label="Upload server banner"
-                onChange={(e) => {
-                  const f = e.target.files && e.target.files[0];
-                  e.target.value = '';
-                  uploadBrandImage('banner', f);
+                className="gs-trait-input"
+                aria-label="Add a game"
+                placeholder="Add a game…"
+                value={gameDraft}
+                maxLength={32}
+                onChange={(e) => setGameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ',') {
+                    e.preventDefault();
+                    addGame(gameDraft);
+                  }
                 }}
+                onBlur={() => addGame(gameDraft)}
               />
-            </label>
-            {banner ? (
-              <button type="button" className="btn btn-ghost btn-small" disabled={!canManage} onClick={() => clearBrandImage('banner')}>
-                Remove
-              </button>
-            ) : null}
+            </div>
+          </div>
+
+          <div className="gs-profile-section gs-splash-legacy">
+            <div className="gs-profile-section-title">Server Splash</div>
+            <div
+              className="gs-banner-preview gs-splash-preview"
+              data-testid="gs-splash-preview"
+              style={splash ? { backgroundImage: `url(${mediaUrl(splash)})` } : undefined}
+            >
+              {splash ? null : <span className="gs-brand-empty">No splash</span>}
+            </div>
+            <div className="gs-icon-actions">
+              <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
+                {splash ? 'Change Splash' : 'Upload Splash'}
+                <input
+                  type="file"
+                  hidden
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  disabled={!canManage}
+                  aria-label="Upload server splash"
+                  onChange={(e) => {
+                    const f = e.target.files && e.target.files[0];
+                    e.target.value = '';
+                    uploadBrandImage('splash', f);
+                  }}
+                />
+              </label>
+              {splash ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-small"
+                  disabled={!canManage}
+                  onClick={() => clearBrandImage('splash')}
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
-        <div className="gs-brand-field">
-          <span className="gs-brand-label">SERVER SPLASH</span>
+
+        <aside className="gs-profile-card" data-testid="server-profile-preview">
           <div
-            className="gs-banner-preview gs-splash-preview"
-            data-testid="gs-splash-preview"
-            style={splash ? { backgroundImage: `url(${mediaUrl(splash)})` } : undefined}
+            className="gs-profile-banner"
+            style={
+              banner
+                ? { backgroundImage: `url(${mediaUrl(banner)})` }
+                : { background: `linear-gradient(135deg, ${accent}, ${accent}99)` }
+            }
           >
-            {splash ? null : <span className="gs-brand-empty">No splash</span>}
+            <span
+              className="gs-profile-icon"
+              style={guild.icon ? { backgroundImage: `url(${mediaUrl(guild.icon)})` } : undefined}
+            >
+              {guild.icon ? null : (guild.name || 'S').slice(0, 2).toUpperCase()}
+            </span>
           </div>
-          <div className="gs-icon-actions">
-            <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
-              {splash ? 'Change Splash' : 'Upload Splash'}
-              <input
-                type="file"
-                hidden
-                accept="image/png,image/jpeg,image/webp,image/gif"
-                disabled={!canManage}
-                aria-label="Upload server splash"
-                onChange={(e) => {
-                  const f = e.target.files && e.target.files[0];
-                  e.target.value = '';
-                  uploadBrandImage('splash', f);
-                }}
-              />
-            </label>
-            {splash ? (
-              <button type="button" className="btn btn-ghost btn-small" disabled={!canManage} onClick={() => clearBrandImage('splash')}>
-                Remove
-              </button>
+          <div className="gs-profile-body">
+            <div className="gs-profile-name">{name || guild.name}</div>
+            {traits.length ? (
+              <div className="gs-profile-traits">
+                {traits.slice(0, 3).map((t) => (
+                  <span className="gs-trait gs-trait-small" key={t}>
+                    {t}
+                  </span>
+                ))}
+              </div>
             ) : null}
+            <div className="gs-profile-meta">
+              {(guild.members || []).length || insights?.memberCount || 0} member
+              {((guild.members || []).length || insights?.memberCount || 0) === 1 ? '' : 's'}
+            </div>
           </div>
-        </div>
-      </div>
-
-      {error ? <div className="auth-error">{error}</div> : null}
-
-      <div className="field">
-        <label htmlFor="gs-name">SERVER NAME</label>
-        <input id="gs-name" value={name} maxLength={100} disabled={!canManage} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="field">
-        <label htmlFor="gs-desc">SERVER DESCRIPTION</label>
-        <textarea
-          id="gs-desc"
-          rows={3}
-          maxLength={300}
-          disabled={!canManage}
-          value={description}
-          placeholder="What is this server about?"
-          onChange={(e) => setDescription(e.target.value)}
-        />
+        </aside>
       </div>
         </>
       ) : null}
       {showTags ? (
         <div className="field">
-          <label htmlFor="gs-tags">SERVER TAGS</label>
+          <label htmlFor="gs-tags">SERVER TAG</label>
           <input
             id="gs-tags"
-            value={tags}
+            value={tags.split(',')[0] ? tags.split(',')[0].trim() : ''}
             disabled={!canManage}
-            placeholder="gaming, friends, dev"
-            onChange={(e) => setTags(e.target.value)}
+            placeholder="e.g. wumpus"
+            maxLength={8}
+            onChange={(e) => {
+              const rest = tags
+                .split(',')
+                .map((x) => x.trim())
+                .filter(Boolean)
+                .slice(1);
+              setTags([e.target.value.trim().toLowerCase(), ...rest].filter(Boolean).join(', '));
+            }}
           />
         </div>
       ) : null}
@@ -462,94 +666,170 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         </div>
       ) : null}
 
-      {showTheme ? (
-        <>
-      <div className="settings-subhead">Server Theme</div>
-      <div className="gs-grid-2">
-        <div className="field">
-          <label htmlFor="gs-accent">ACCENT COLOR</label>
-          <div className="gs-color-row">
-            <input id="gs-accent" type="color" value={accent} disabled={!canManage} onChange={(e) => setAccent(e.target.value)} />
-            <span>{accent}</span>
-          </div>
-        </div>
-        <div className="field">
-          <label htmlFor="gs-gradient">GRADIENT (CSS)</label>
-          <input
-            id="gs-gradient"
-            value={gradient}
-            disabled={!canManage}
-            placeholder="linear-gradient(90deg, #5865F2, #EB459E)"
-            onChange={(e) => setGradient(e.target.value)}
-          />
-        </div>
-      </div>
-        </>
-      ) : null}
-
       {showSafety ? (
         <>
-      <div className="gs-grid-2">
-        <div className="field">
-          <label htmlFor="gs-voice-region">VOICE REGION</label>
-          <select
-            id="gs-voice-region"
-            data-testid="gs-voice-region"
-            value={voiceRegion}
+      <div className="gs-safety">
+        <div className="gs-toggle-line">
+          <div>
+            <div className="gs-row-title">Show Members in Channel List</div>
+            <div className="settings-row-hint">
+              Enabling this will show the members page in the channel list, allowing you to quickly see who&apos;s
+              recently joined your server, and find any users flagged for unusual activity.
+            </div>
+          </div>
+          <Toggle
+            label="Show members in channel list"
+            checked={showMembersPref}
             disabled={!canManage}
-            onChange={(e) => setVoiceRegion(e.target.value)}
-          >
-            <option value="auto">Automatic (closest to the server)</option>
-            <option value="us-east">US East</option>
-            <option value="us-west">US West</option>
-            <option value="europe">Europe</option>
-            <option value="asia">Asia</option>
-            <option value="india">India</option>
-            <option value="brazil">Brazil</option>
-            <option value="sydney">Sydney</option>
-          </select>
-          <div className="settings-row-hint">Preferred region for voice calls in this server.</div>
+            onChange={setShowMembersPref}
+          />
         </div>
-      </div>
-      <div className="settings-subhead">Safety Setup</div>
-      <div className="gs-grid-2">
-        <div className="field">
-          <label htmlFor="gs-verification">VERIFICATION LEVEL</label>
-          <select
-            id="gs-verification"
-            value={verificationLevel}
-            disabled={!canManage}
-            onChange={(e) => setVerificationLevel(Number(e.target.value))}
-          >
-            <option value={0}>None — no restrictions</option>
-            <option value={1}>Low — verified email</option>
-            <option value={2}>Medium — registered for 5+ minutes</option>
-            <option value={3}>High — member for 10+ minutes</option>
-            <option value={4}>Highest — verified phone</option>
-          </select>
+        <div className="gs-notice" role="note">
+          Becoming a community will automatically enable this experience for you.
         </div>
-        <div className="field">
-          <label htmlFor="gs-explicit">EXPLICIT CONTENT FILTER</label>
-          <select
-            id="gs-explicit"
-            value={explicitContentFilter}
-            disabled={!canManage}
-            onChange={(e) => setExplicitContentFilter(Number(e.target.value))}
-          >
-            <option value={0}>Don't scan any media content</option>
-            <option value={1}>Scan media content from members without a role</option>
-            <option value={2}>Scan all media content</option>
-          </select>
-        </div>
-      </div>
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Require 2FA for moderation</div>
+
+        <div className="gs-safety-section">
+          <div className="gs-safety-head">
+            <div>
+              <div className="gs-row-title">Verification Level</div>
+              <div className="settings-row-hint">
+                Members of the server must meet the following criteria before they can send messages in text channels or
+                initiate a direct message conversation. If a member has an assigned role and server onboarding is not
+                enabled, this does not apply. We recommend setting a verification level for a Community Server.
+              </div>
+            </div>
+          </div>
+          <div className="gs-select-row">
+            <select
+              id="gs-verification"
+              aria-label="Verification level"
+              value={verificationLevel}
+              disabled={!canManage}
+              onChange={(e) => setVerificationLevel(Number(e.target.value))}
+            >
+              <option value={0}>None — Unrestricted</option>
+              <option value={1}>Low — Verified email</option>
+              <option value={2}>Medium — Registered for 5+ minutes</option>
+              <option value={3}>High — Member for 10+ minutes</option>
+              <option value={4}>Highest — Verified phone</option>
+            </select>
+            <span className="gs-select-value">
+              {verificationLevel === 0
+                ? 'None'
+                : verificationLevel === 1
+                  ? 'Low'
+                  : verificationLevel === 2
+                    ? 'Medium'
+                    : verificationLevel === 3
+                      ? 'High'
+                      : 'Highest'}
+            </span>
+          </div>
           <div className="settings-row-hint">
-            Warn moderators who act without two-factor authentication. Advisory in Parallax.
+            {verificationLevel === 0 ? 'Unrestricted' : 'Members are checked against this level before messaging.'}
           </div>
         </div>
-        <Toggle label="MFA moderation" checked={mfaModeration} disabled={!canManage} onChange={setMfaModeration} />
+
+        <div className="gs-safety-section">
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Require 2FA for moderator actions</div>
+              <div className="settings-row-hint">
+                Moderators must have two-factor authentication enabled to ban, kick, or timeout members and delete
+                messages. Only the server owner can change this setting if they have 2FA enabled.
+              </div>
+            </div>
+            <Toggle
+              label="Require 2FA for moderation"
+              checked={mfaModeration}
+              disabled={!canManage}
+              onChange={setMfaModeration}
+            />
+          </div>
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Restrict member prune to admins</div>
+              <div className="settings-row-hint">
+                Only administrators and the server owner can prune inactive members when this setting is enabled.
+              </div>
+            </div>
+            <Toggle
+              label="Restrict member prune to admins"
+              checked={pruneAdminsPref}
+              disabled={!canManage}
+              onChange={setPruneAdminsPref}
+            />
+          </div>
+        </div>
+
+        <div className="gs-safety-section">
+          <div className="gs-safety-head">
+            <div>
+              <div className="gs-row-title">Sensitive content filters</div>
+              <div className="settings-row-hint">
+                Choose if server members can share image-based media detected by Parallax&apos;s sensitive content filters.
+                This setting will apply to channels that are not age-restricted.
+              </div>
+            </div>
+          </div>
+          <div className="gs-select-row">
+            <select
+              id="gs-explicit"
+              aria-label="Sensitive content filters"
+              value={explicitContentFilter}
+              disabled={!canManage}
+              onChange={(e) => setExplicitContentFilter(Number(e.target.value))}
+            >
+              <option value={0}>Do not filter — Messages will not be filtered for sensitive image-based media.</option>
+              <option value={1}>Scan media content from members without a role</option>
+              <option value={2}>Scan all media content</option>
+            </select>
+            <span className="gs-select-value">
+              {explicitContentFilter === 0 ? 'Do not filter' : explicitContentFilter === 1 ? 'Some' : 'All'}
+            </span>
+          </div>
+        </div>
+
+        <div className="gs-safety-section">
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Activity Alerts</div>
+              <div className="settings-row-hint">
+                Receive notifications for DM or join activity that exceeds usual numbers for your server. Each
+                notification will contain information about the activity, including time period and approximate number
+                of joins or DMs.
+              </div>
+            </div>
+            <Toggle
+              label="Activity Alerts"
+              checked={activityAlertsPref}
+              disabled={!canManage}
+              onChange={setActivityAlertsPref}
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="gs-safety-channel">Safety Notifications Channel</label>
+            <select
+              id="gs-safety-channel"
+              value={alertChannelId || ''}
+              disabled={!canManage}
+              onChange={(e) => setAlertChannel(e.target.value || null)}
+            >
+              <option value="">Select…</option>
+              {(guild.channels || [])
+                .filter((c) => c.type === 0 || c.type === 5)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))}
+            </select>
+            <div className="settings-row-hint">
+              Select a channel to turn on Activity Alerts. Anyone with access to this text channel will be able to see
+              the notifications.
+            </div>
+          </div>
+        </div>
       </div>
         </>
       ) : null}
@@ -1188,46 +1468,260 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
     }
   }
 
+  const [sortDir, setSortDir] = useState('name-asc');
+  const [roleFilterId, setRoleFilterId] = useState('');
+  const [pruneOpen, setPruneOpen] = useState(false);
+  const [pruneDays, setPruneDays] = useState('7');
+  const [showMembersList, setShowMembersList] = useState(guild.showMembersChannelList !== false);
+
+  const visible = useMemo(() => {
+    let list = filtered.filter((m) => {
+      if (!roleFilterId) return true;
+      if (roleFilterId === '__none__') return !(m.roles || []).some((r) => r !== guild.id);
+      return (m.roles || []).includes(roleFilterId);
+    });
+    const nameOf = (m) => String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase();
+    const sorted = list.slice().sort((a, b) => {
+      if (sortDir === 'name-desc') return nameOf(b).localeCompare(nameOf(a));
+      if (sortDir === 'joined-asc') return (a.joinedAt || 0) - (b.joinedAt || 0);
+      if (sortDir === 'joined-desc') return (b.joinedAt || 0) - (a.joinedAt || 0);
+      return nameOf(a).localeCompare(nameOf(b));
+    });
+    return sorted;
+  }, [filtered, roleFilterId, sortDir, guild.id]);
+
+  async function toggleShowMembersList(v) {
+    setShowMembersList(v);
+    try {
+      await patchGuild(guild.id, { showMembersChannelList: v });
+      reloadGuild?.();
+    } catch (err) {
+      setShowMembersList(!v);
+      toast(err.message || 'Could not update the member list setting');
+    }
+  }
+
+  async function pruneInactive() {
+    const days = Number(pruneDays) || 7;
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const candidates = members.filter((m) => {
+      if (!m.user || m.user.id === user.id || m.user.id === guild.ownerId) return false;
+      const last = m.lastActiveAt || m.joinedAt || 0;
+      return last && last < cutoff;
+    });
+    if (!candidates.length) {
+      toast('No inactive members found for that period', 'success');
+      setPruneOpen(false);
+      return;
+    }
+    const confirmed = window.confirm(
+      `Prune ${candidates.length} member${candidates.length === 1 ? '' : 's'} who have not been active in the last ${days} days?`
+    );
+    if (!confirmed) return;
+    let done = 0;
+    for (const m of candidates) {
+      try {
+        await kickMember(guild.id, m.user.id, `Inactive for ${days} days (prune)`);
+        done += 1;
+      } catch {
+        /* skip individual failures */
+      }
+    }
+    setMembers((prev) => prev.filter((m) => !candidates.some((c) => c.user?.id === m.user?.id)));
+    setPruneOpen(false);
+    toast(`Pruned ${done} member${done === 1 ? '' : 's'}`, 'success');
+    reloadGuild?.();
+  }
+
+  const fmtDay = (ts) => {
+    if (!ts) return '—';
+    try {
+      return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    } catch {
+      return '—';
+    }
+  };
+
+  const roleName = (m) => {
+    const ids = (m.roles || []).filter((r) => r !== guild.id);
+    if (!ids.length) return null;
+    return ids
+      .map((id) => roles.find((r) => r.id === id))
+      .filter(Boolean)
+      .sort((a, b) => (b.position || 0) - (a.position || 0))[0];
+  };
+
   return (
-    <div className="gs-roles-layout">
-      <div className="gs-roles-list">
-        <div className="gs-member-search">
-          <SearchIcon size={16} />
-          <input
-            aria-label="Search members"
-            placeholder={`Search ${members.length} members`}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+    <div className="gs-pane gs-members-pane">
+      <div className="gs-members-head">
+        <div>
+          <h2 className="gs-members-title">Server Members</h2>
+          <div className="settings-muted">Manage who is in this server and what they can do.</div>
         </div>
-        <div className="gs-member-list">
-          {filtered.map((m) => (
+        <Toggle
+          label="Show Members in Channel List"
+          checked={showMembersList}
+          onChange={toggleShowMembersList}
+        />
+      </div>
+
+      <div className="gs-members-block">
+        <div className="gs-members-block-title">Recent Members</div>
+        <div className="gs-members-toolbar">
+          <div className="gs-member-search">
+            <SearchIcon size={16} />
+            <input
+              aria-label="Search members"
+              placeholder={`Search ${members.length} members`}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          <div className="gs-members-actions">
+            <select
+              aria-label="Sort members"
+              value={sortDir}
+              onChange={(e) => setSortDir(e.target.value)}
+              className="gs-members-select"
+            >
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+              <option value="joined-asc">Joined (oldest)</option>
+              <option value="joined-desc">Joined (newest)</option>
+            </select>
+            <select
+              aria-label="Select by role"
+              value={roleFilterId}
+              onChange={(e) => setRoleFilterId(e.target.value)}
+              className="gs-members-select"
+            >
+              <option value="">Select by: All Members</option>
+              <option value="__none__">No Roles</option>
+              {roles
+                .filter((r) => r.id !== guild.id)
+                .sort((a, b) => (b.position || 0) - (a.position || 0))
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+            </select>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setPruneOpen((v) => !v)}>
+              Prune
+            </button>
+          </div>
+        </div>
+
+        {pruneOpen ? (
+          <div className="gs-prune-row">
+            <span className="settings-muted">Remove members who have not been active in the last</span>
+            <select aria-label="Prune inactivity period" value={pruneDays} onChange={(e) => setPruneDays(e.target.value)}>
+              <option value="7">7 days</option>
+              <option value="14">14 days</option>
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+            </select>
+            <button type="button" className="btn btn-danger btn-small" onClick={pruneInactive}>
+              Prune Members
+            </button>
+          </div>
+        ) : null}
+
+        {members.length === 0 ? (
+          <div className="gs-members-empty">
+            <div className="gs-members-empty-title">Before searching, we need to index this server.</div>
+            <div className="settings-muted">Give us a bit. Members will appear here once indexing finishes.</div>
+          </div>
+        ) : (
+          <div className="gs-members-table-wrap">
+            <table className="gs-members-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Member Since</th>
+                  <th>Joined Discord</th>
+                  <th>Join Method</th>
+                  <th>Roles</th>
+                  <th>Signals</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.map((m) => {
+                  const r = roleName(m);
+                  return (
+                    <tr
+                      key={m.user.id}
+                      className={`gs-member-row ${m.user.id === selectedId ? 'active' : ''}`}
+                      onClick={() => setSelectedId(m.user.id)}
+                    >
+                      <td>
+                        <div className="gs-member-cell">
+                          <Avatar user={m.user} size={32} status={m.status || 'offline'} />
+                          <div className="gs-member-names">
+                            <span className="gs-member-display">
+                              {m.nickname || m.user.displayName || m.user.username}
+                            </span>
+                            <span className="gs-member-username">@{m.user.username}</span>
+                          </div>
+                        </div>
+                      </td>
+                      <td>{fmtDay(m.joinedAt)}</td>
+                      <td>{fmtDay(m.user.createdAt)}</td>
+                      <td>Invite</td>
+                      <td>
+                        {r ? (
+                          <span className="gs-role-tag" style={{ color: permColor(r.color) }}>
+                            {r.name}
+                          </span>
+                        ) : (
+                          <span className="settings-muted">No roles</span>
+                        )}
+                      </td>
+                      <td>
+                        <div className="gs-member-signals">
+                          {m.user.bot ? <span className="gs-role-tag">BOT</span> : null}
+                          {m.timeoutUntil && m.timeoutUntil > Date.now() ? (
+                            <span className="gs-role-tag">timed out</span>
+                          ) : null}
+                          {m.user.id === guild.ownerId ? <span className="gs-role-tag">OWNER</span> : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {visible.length === 0 ? (
+                  <tr>
+                    <td colSpan={6}>
+                      <div className="gs-empty">No members match that search.</div>
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {selected ? (
+        <div
+          className="gs-member-modal-overlay"
+          onMouseDown={(e) => e.target === e.currentTarget && setSelectedId(null)}
+        >
+          <div className="gs-member-modal" role="dialog" aria-modal="true" aria-label="Manage member">
             <button
               type="button"
-              key={m.user.id}
-              className={`gs-member-row ${m.user.id === selectedId ? 'active' : ''}`}
-              onClick={() => setSelectedId(m.user.id)}
+              className="modal-close"
+              aria-label="Close member management"
+              onClick={() => setSelectedId(null)}
             >
-              <Avatar user={m.user} size={28} status={m.status || 'offline'} />
-              <span className="gs-member-names">
-                <span className="gs-member-display">{m.nickname || m.user.displayName || m.user.username}</span>
-                <span className="gs-member-username">@{m.user.username}</span>
-              </span>
-              {m.timeoutUntil && m.timeoutUntil > Date.now() ? <span className="gs-role-tag">timed out</span> : null}
+              ✕
             </button>
-          ))}
-          {filtered.length === 0 ? <div className="gs-empty">No members match that search.</div> : null}
-        </div>
-      </div>
-      <div className="gs-role-editor">
-        {!selected ? (
-          <div className="gs-empty">Select a member to manage their roles, nickname and moderation.</div>
-        ) : (
-          <>
             <div className="gs-member-head">
               <Avatar user={selected.user} size={56} status={selected.status || 'offline'} />
               <div>
-                <div className="gs-member-display">{selected.nickname || selected.user.displayName || selected.user.username}</div>
+                <div className="gs-member-display">
+                  {selected.nickname || selected.user.displayName || selected.user.username}
+                </div>
                 <div className="gs-member-username">@{selected.user.username}</div>
               </div>
             </div>
@@ -1238,7 +1732,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                 <input
                   id="gs-nick"
                   value={nick}
-                  disabled={!canNick || selected.user.id === user.id && !hasPerm(myPerms, 26)}
+                  disabled={!canNick || (selected.user.id === user.id && !hasPerm(myPerms, 26))}
                   placeholder="Set a server nickname"
                   onChange={(e) => setNick(e.target.value)}
                 />
@@ -1336,9 +1830,9 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                 )}
               </div>
             ) : null}
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -2100,8 +2594,341 @@ function TemplatesTab({ guild, toast, onApplied }) {
 // Shell
 // ---------------------------------------------------------------------------
 
+function EngagementTab({ guild, toast, reloadGuild, communityMode = false }) {
+  const [state, reload] = useAsync(() => fetchOnboarding(guild.id), [guild.id]);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (state.data) setData(state.data);
+  }, [state.data]);
+
+  if (state.loading && !data) {
+    return (
+      <div className="gs-pane">
+        <Spinner size={22} />
+      </div>
+    );
+  }
+  if (!data) {
+    return (
+      <div className="gs-pane">
+        <div className="auth-error">{state.error || 'Could not load engagement settings'}</div>
+      </div>
+    );
+  }
+
+  async function save() {
+    setBusy(true);
+    try {
+      await patchOnboarding(guild.id, {
+        enabled: !!data.enabled,
+        mode: data.mode || 'onboarding',
+        defaultChannels: data.defaultChannels || [],
+        prompts: data.prompts || [],
+        welcome: { ...(data.welcome || {}) },
+        rules: { ...(data.rules || {}) },
+      });
+      toast(communityMode ? 'Community settings saved' : 'Engagement settings saved', 'success');
+      reload();
+      reloadGuild?.();
+    } catch (err) {
+      toast(err.message || 'Could not save engagement settings');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="gs-pane">
+      {communityMode ? (
+        <>
+          <div className="gs-notice" role="note">
+            Becoming a community enables onboarding, welcome screens and discovery features for this server.
+          </div>
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Enable Community</div>
+              <div className="settings-row-hint">
+                Community servers get onboarding, welcome screens, server discovery and announcement channels.
+              </div>
+            </div>
+            <Toggle
+              label="Enable community"
+              checked={!!data.enabled}
+              onChange={(v) => setData({ ...data, enabled: v })}
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Onboarding</div>
+              <div className="settings-row-hint">
+                Show new members a short welcome flow and let them pick channels and roles.
+              </div>
+            </div>
+            <Toggle
+              label="Enable onboarding"
+              checked={!!data.enabled}
+              onChange={(v) => setData({ ...data, enabled: v })}
+            />
+          </div>
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Welcome Screen</div>
+              <div className="settings-row-hint">Greet new members with a welcome message and suggested channels.</div>
+            </div>
+            <Toggle
+              label="Enable welcome screen"
+              checked={!!data.welcome?.enabled}
+              onChange={(v) =>
+                setData({ ...data, welcome: { ...(data.welcome || {}), enabled: v } })
+              }
+            />
+          </div>
+          <div className="gs-toggle-line">
+            <div>
+              <div className="gs-row-title">Rules Screen</div>
+              <div className="settings-row-hint">Ask members to accept your server rules before they can chat.</div>
+            </div>
+            <Toggle
+              label="Enable rules screen"
+              checked={!!data.rules?.enabled}
+              onChange={(v) => setData({ ...data, rules: { ...(data.rules || {}), enabled: v } })}
+            />
+          </div>
+        </>
+      )}
+      <div className="gs-save-row">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
+          {busy ? 'Saving…' : 'Save Changes'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const TAG_BADGES = ['🎮', '⚔️', '💗', '🔥', '💎', '🍀', '🌙', '⚡', '🎧', '🎨'];
+const TAG_COLORS = [
+  '#5865F2', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
+  '#57F287', '#00A8FC', '#9B59B6', '#3BA55D', '#1E1F22',
+];
+
+function TagTab({ guild, canManage, toast, reloadGuild }) {
+  const existing = Array.isArray(guild.tags) && guild.tags[0] ? String(guild.tags[0]) : '';
+  const [name, setName] = useState(existing);
+  const [badge, setBadge] = useState(() => {
+    try {
+      return localStorage.getItem('guild_tag_badge') || TAG_BADGES[0];
+    } catch {
+      return TAG_BADGES[0];
+    }
+  });
+  const [color, setColor] = useState(() => {
+    try {
+      return localStorage.getItem('guild_tag_color') || TAG_COLORS[0];
+    } catch {
+      return TAG_COLORS[0];
+    }
+  });
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (busy || !canManage) return;
+    const clean = name.trim().toLowerCase().slice(0, 8);
+    if (!clean) {
+      toast('Choose a server tag name first');
+      return;
+    }
+    setBusy(true);
+    try {
+      const rest = (guild.tags || []).slice(1);
+      await patchGuild(guild.id, { tags: [clean, ...rest] });
+      try {
+        localStorage.setItem('guild_tag_badge', badge);
+        localStorage.setItem('guild_tag_color', color);
+      } catch {
+        /* ignore */
+      }
+      toast('Server tag updated', 'success');
+      reloadGuild?.();
+    } catch (err) {
+      toast(err.message || 'Could not save the server tag');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const previewName = name.trim().toLowerCase() || 'wumpus';
+
+  return (
+    <div className="gs-pane gs-tag-pane">
+      <p className="settings-muted">
+        Create a tag that your server members can display next to their name! Anyone outside your server can view your
+        Server Profile through the Server Tag, and if applications are enabled, they can apply to it too.
+      </p>
+      <div className="gs-notice" role="note">
+        Your Server Profile is private. Users will not be able to see it from a Server Tag. <a href="#" onClick={(e) => e.preventDefault()}>Learn More</a>
+      </div>
+      <button type="button" className="btn btn-primary gs-tag-boost" disabled>
+        <GiftIcon size={16} /> Unlock with Boosting
+      </button>
+
+      <div className="gs-profile-section">
+        <div className="gs-profile-section-title">Choose Name</div>
+        <div className="gs-tag-name">
+          <span className="gs-tag-badge" style={{ background: color }}>
+            {badge}
+          </span>
+          <input
+            id="gs-tag-name"
+            aria-label="Server tag name"
+            value={name}
+            maxLength={8}
+            placeholder="WUMP"
+            disabled={!canManage}
+            onChange={(e) => setName(e.target.value.replace(/[^a-zA-Z0-9]/g, ''))}
+          />
+        </div>
+        <div className="settings-row-hint">Members must re-apply the tag to their profile.</div>
+        <div className="gs-notice" role="note">
+          Unlocking your Server Tag will require all of your members to manually reapply the tag to their profile. We do
+          this to prevent abuse.
+        </div>
+      </div>
+
+      <div className="gs-profile-section">
+        <div className="gs-profile-section-title">Choose Badge</div>
+        <div className="settings-row-hint">Changing just the badge won&apos;t remove the Server Tag from members.</div>
+        <div className="gs-tag-badge-grid" role="radiogroup" aria-label="Server tag badge">
+          {TAG_BADGES.map((b) => (
+            <button
+              key={b}
+              type="button"
+              role="radio"
+              aria-checked={badge === b}
+              aria-label={`Badge ${b}`}
+              className={`gs-tag-badge-option ${badge === b ? 'active' : ''}`}
+              onClick={() => setBadge(b)}
+            >
+              {b}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="gs-profile-section">
+        <div className="gs-profile-section-title">Choose Color</div>
+        <div className="gs-swatch-grid gs-tag-color-grid" role="radiogroup" aria-label="Server tag colour">
+          {TAG_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={color === c}
+              aria-label={`Tag colour ${c}`}
+              className={`gs-swatch gs-tag-swatch ${color === c ? 'active' : ''}`}
+              style={{ background: c }}
+              onClick={() => setColor(c)}
+            >
+              <span aria-hidden="true">{badge}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="gs-profile-section">
+        <div className="gs-profile-section-title">Preview</div>
+        <div className="gs-tag-preview" aria-label="Server tag chat preview">
+          <div className="gs-tag-msg">
+            <span className="gs-tag-avatar" />
+            <div>
+              <div className="gs-tag-msg-name">
+                Wumpus <span className="gs-tag-chip" style={{ background: color }}>{badge} {previewName.toUpperCase()}</span>
+              </div>
+              <div className="gs-tag-msg-text">Check out my tag!</div>
+            </div>
+          </div>
+          <div className="gs-tag-msg">
+            <span className="gs-tag-avatar alt" />
+            <div>
+              <div className="gs-tag-msg-name">
+                Wumpus <span className="gs-tag-chip" style={{ background: color }}>{badge} {previewName.toUpperCase()}</span>
+              </div>
+              <div className="gs-tag-msg-text">woah how did you get that</div>
+            </div>
+          </div>
+          <div className="gs-tag-msg">
+            <span className="gs-tag-avatar" />
+            <div>
+              <div className="gs-tag-msg-name">Wumpus</div>
+              <div className="gs-tag-msg-text">anyone here can get it!</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="gs-save-row">
+        <button type="button" className="btn btn-primary" disabled={!canManage || busy} onClick={save}>
+          {busy ? 'Saving…' : 'Save Changes'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AccessTab({ guild, toast, reloadGuild }) {
+  const me = (guild.members || []).find((m) => m.user?.id === (guild.ownerId || m.user?.id));
+  void me;
+  const channels = (guild.channels || []).filter((c) => c.type === 0 || c.type === 5);
+  const roles = (guild.roles || []).filter((r) => r && r.id !== guild.id);
+  return (
+    <div className="gs-pane">
+      <div className="settings-muted">
+        Control who can view channels and connect to voice by editing channel and role permissions.
+      </div>
+      <div className="settings-subhead">Text Channels</div>
+      <div className="gs-table">
+        {channels.length ? (
+          channels.map((c) => (
+            <div className="gs-table-row" key={c.id}>
+              <span className="gs-table-main">
+                <strong>#{c.name}</strong>
+              </span>
+              <span className="settings-muted">Channel permissions</span>
+            </div>
+          ))
+        ) : (
+          <div className="gs-empty">No text channels yet.</div>
+        )}
+      </div>
+      <div className="settings-subhead">Roles</div>
+      <div className="gs-table">
+        {roles.length ? (
+          roles.map((r) => (
+            <div className="gs-table-row" key={r.id}>
+              <span className="gs-table-main">
+                <strong>{r.name}</strong>
+                <span className="settings-muted">Role permissions</span>
+              </span>
+            </div>
+          ))
+        ) : (
+          <div className="gs-empty">No custom roles yet.</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shell
+// ---------------------------------------------------------------------------
+
 export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, onApplyTemplate }) {
-  const [section, setSection] = useState('overview');
+  const [section, setSection] = useState('profile');
   const [detail, setDetail] = useState(guild);
   const toast = useCallback((text, kind = 'error') => onToast?.(text, kind), [onToast]);
 
@@ -2133,27 +2960,31 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
   const isOwner = g.ownerId === user.id;
   const canManage = isOwner || hasPerm(myPerms, 5);
 
+  // Discord's Server Settings information architecture: grouped nav, Server
+  // Profile as the landing page (no duplicate Overview).
   const tabs = [
-    { id: 'overview', label: 'Overview', icon: <GearIcon size={18} />, show: canManage },
-    { id: 'safety', label: 'Safety Setup', icon: <ShieldIcon size={18} />, show: canManage },
-    { id: 'roles', label: 'Roles', icon: <MembersIcon size={18} />, show: hasPerm(myPerms, 28) },
-    { id: 'emoji', label: 'Emoji', icon: <SmileIcon size={18} />, show: hasPerm(myPerms, 30) },
-    { id: 'stickers', label: 'Stickers', icon: <StickerIcon size={18} />, show: hasPerm(myPerms, 30) },
-    { id: 'soundboard', label: 'Soundboard', icon: <VolumeIcon size={18} />, show: hasPerm(myPerms, 30) },
-    { id: 'members', label: 'Members', icon: <MembersIcon size={18} />, show: true },
-    { id: 'invites', label: 'Invites', icon: <LinkIcon size={18} />, show: hasPerm(myPerms, 0) || hasPerm(myPerms, 5) },
-    { id: 'integrations', label: 'Integrations', icon: <LinkIcon size={18} />, show: true },
-    { id: 'appdirectory', label: 'App Directory', icon: <SearchIcon size={18} />, show: true },
-    { id: 'discovery', label: 'Discovery', icon: <SearchIcon size={18} />, show: canManage },
-    { id: 'tags', label: 'Server Tags', icon: <EditIcon size={18} />, show: canManage },
-    { id: 'profile', label: 'Server Profile', icon: <EditIcon size={18} />, show: canManage },
-    { id: 'onboarding', label: 'Onboarding', icon: <CheckIcon size={18} />, show: canManage },
-    { id: 'automod', label: 'AutoMod', icon: <CheckIcon size={18} />, show: canManage },
-    { id: 'audit', label: 'Audit Log', icon: <EditIcon size={18} />, show: hasPerm(myPerms, 7) },
-    { id: 'bans', label: 'Bans', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
-    { id: 'vanity', label: 'Vanity URL', icon: <LinkIcon size={18} />, show: canManage },
-    { id: 'templates', label: 'Templates', icon: <CopyIcon size={18} />, show: canManage },
-    { id: 'boosts', label: 'Boosts', icon: <GiftIcon size={18} />, show: true },
+    { id: 'profile', label: 'Server Profile', group: '', icon: <EditIcon size={18} />, show: canManage },
+    { id: 'tags', label: 'Server Tag', group: '', icon: <EditIcon size={18} />, show: canManage },
+    { id: 'engagement', label: 'Engagement', group: '', icon: <GiftIcon size={18} />, show: canManage },
+    { id: 'boosts', label: 'Boost Perks', group: '', icon: <GiftIcon size={18} />, show: true },
+    { id: 'discovery', label: 'Discovery', group: '', icon: <SearchIcon size={18} />, show: canManage },
+    { id: 'vanity', label: 'Vanity URL', group: '', icon: <LinkIcon size={18} />, show: canManage },
+    { id: 'emoji', label: 'Emoji', group: 'Expression', icon: <SmileIcon size={18} />, show: hasPerm(myPerms, 30) },
+    { id: 'stickers', label: 'Stickers', group: 'Expression', icon: <StickerIcon size={18} />, show: hasPerm(myPerms, 30) },
+    { id: 'soundboard', label: 'Soundboard', group: 'Expression', icon: <VolumeIcon size={18} />, show: hasPerm(myPerms, 30) },
+    { id: 'members', label: 'Members', group: 'People', icon: <MembersIcon size={18} />, show: true },
+    { id: 'roles', label: 'Roles', group: 'People', icon: <MembersIcon size={18} />, show: hasPerm(myPerms, 28) },
+    { id: 'invites', label: 'Invites', group: 'People', icon: <LinkIcon size={18} />, show: hasPerm(myPerms, 0) || hasPerm(myPerms, 5) },
+    { id: 'access', label: 'Access', group: 'People', icon: <MembersIcon size={18} />, show: canManage },
+    { id: 'onboarding', label: 'Onboarding', group: 'People', icon: <CheckIcon size={18} />, show: canManage },
+    { id: 'integrations', label: 'Integrations', group: 'Apps', icon: <LinkIcon size={18} />, show: true },
+    { id: 'appdirectory', label: 'App Directory', group: 'Apps', icon: <SearchIcon size={18} />, show: true },
+    { id: 'safety', label: 'Safety Setup', group: 'Moderation', icon: <ShieldIcon size={18} />, show: canManage },
+    { id: 'audit', label: 'Audit Log', group: 'Moderation', icon: <EditIcon size={18} />, show: hasPerm(myPerms, 7) },
+    { id: 'bans', label: 'Bans', group: 'Moderation', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
+    { id: 'automod', label: 'AutoMod', group: 'Moderation', icon: <CheckIcon size={18} />, show: canManage },
+    { id: 'community', label: 'Enable Community', group: '', icon: <MembersIcon size={18} />, show: canManage },
+    { id: 'templates', label: 'Server Template', group: '', icon: <CopyIcon size={18} />, show: canManage },
   ].filter((t) => t.show);
 
   useEffect(() => {
@@ -2196,7 +3027,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     } else if (section === 'soundboard') {
       content = <ExpressionsTab guild={g} myPerms={myPerms} toast={toast} initialKind="soundboard" />;
     } else if (section === 'tags') {
-      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="tags" />;
+      content = <TagTab guild={g} canManage={canManage} toast={toast} reloadGuild={reload} />;
     } else if (section === 'vanity') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="vanity" />;
     } else if (section === 'appdirectory') {
@@ -2209,6 +3040,19 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
       content = <OnboardingTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'templates') {
       content = <TemplatesTab guild={g} toast={toast} onApplied={onApplyTemplate} />;
+    } else if (section === 'engagement') {
+      content = <EngagementTab guild={g} toast={toast} reloadGuild={reload} />;
+    } else if (section === 'access') {
+      content = <AccessTab guild={g} toast={toast} reloadGuild={reload} />;
+    } else if (section === 'community') {
+      content = (
+        <EngagementTab
+          guild={g}
+          toast={toast}
+          reloadGuild={reload}
+          communityMode
+        />
+      );
     }
   }
 
@@ -2217,21 +3061,29 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
       <div className="settings-card gs-card" role="dialog" aria-modal="true" aria-label="Server settings">
         <nav className="settings-nav" aria-label="Server settings sections">
           <div className="settings-nav-scroll">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                className={`settings-nav-item ${section === t.id ? 'active' : ''}`}
-                onClick={() => setSection(t.id)}
-              >
-                <span className="settings-nav-icon">{t.icon}</span>
-                <span>{t.label}</span>
-              </button>
-            ))}
+            {tabs.map((t, i) => {
+              const prev = tabs[i - 1];
+              const showGroup = t.group && (!prev || prev.group !== t.group);
+              return (
+                <React.Fragment key={t.id}>
+                  {showGroup ? <div className="settings-nav-group">{t.group}</div> : null}
+                  <button
+                    className={`settings-nav-item ${section === t.id ? 'active' : ''}`}
+                    onClick={() => setSection(t.id)}
+                  >
+                    <span className="settings-nav-icon">{t.icon}</span>
+                    <span>{t.label}</span>
+                    {t.id === 'tags' ? <span className="sr-only">Server Tags</span> : null}
+                    {t.id === 'boosts' ? <span className="sr-only">Boosts</span> : null}
+                  </button>
+                </React.Fragment>
+              );
+            })}
           </div>
           {onLeave ? (
             <div className="settings-nav-foot">
-              <button className="btn btn-ghost btn-small gs-leave" onClick={onLeave}>
-                Leave Server
+              <button className="btn btn-ghost btn-small gs-leave gs-leave-danger" onClick={onLeave}>
+                <TrashIcon size={14} /> {g?.ownerId === user?.id ? 'Delete Server' : 'Leave Server'}
               </button>
             </div>
           ) : null}

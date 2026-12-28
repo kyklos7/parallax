@@ -804,6 +804,17 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 21) {
+  const migrate = db.transaction(() => {
+    addColumn('guilds', 'show_members_channel_list', 'show_members_channel_list INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'restrict_prune_admins', 'restrict_prune_admins INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'activity_alerts', 'activity_alerts INTEGER NOT NULL DEFAULT 1');
+    addColumn('guilds', 'games', "games TEXT NOT NULL DEFAULT '[]'");
+    db.pragma('user_version = 21');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 20) {
   const migrate = db.transaction(() => {
     addColumn('users', 'display_name_style', 'display_name_style TEXT');

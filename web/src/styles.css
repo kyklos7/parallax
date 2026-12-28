@@ -9844,6 +9844,69 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .gs-profile-layout .gs-banner-preview { height: 110px; border-radius: 8px; }
 .gs-swatch-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .gs-swatch-grid .gs-swatch { width: 30px; height: 30px; cursor: pointer; padding: 0; }
+
+/* Discord server-profile banner picker: 2 rows of 5 rounded rectangles */
+.gs-banner-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 14px;
+  max-width: 480px;
+}
+.gs-banner-swatch {
+  height: 52px;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.gs-banner-swatch.gradient-dark {
+  background: linear-gradient(160deg, #232428 0%, #111214 100%) !important;
+}
+.gs-banner-swatch.gradient-muted {
+  background: linear-gradient(160deg, #3a3c43 0%, #232428 100%) !important;
+}
+.gs-banner-swatch.active {
+  border-color: var(--blurple);
+}
+.gs-banner-grid + .gs-banner-preview {
+  max-width: 200px;
+  height: 64px;
+  opacity: 0.85;
+}
+.gs-profile-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.gs-profile-online-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3ba55d;
+}
+.gs-profile-est {
+  font-size: 11px;
+  color: var(--muted-2);
+  margin-top: 2px;
+}
+.gs-tag-show-all {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.gs-tag-show-all:hover {
+  color: var(--text-strong);
+  background: var(--hover);
+}
 .gs-traits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .gs-trait {
   display: inline-flex;

@@ -344,6 +344,10 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 
   const boost = boostState.data;
   const insights = insightsState.data;
+  const memberCount = (guild.members || []).length || insights?.memberCount || 0;
+  const onlineCount = (guild.members || []).filter(
+    (m) => m && m.user && m.user.presence && m.user.presence !== 'offline'
+  ).length;
 
   return (
     <>
@@ -400,29 +404,20 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 
           <div className="gs-profile-section">
             <div className="gs-profile-section-title">Banner</div>
-            <div
-              className="gs-banner-preview"
-              data-testid="gs-banner-preview"
-              style={
-                banner
-                  ? { backgroundImage: `url(${mediaUrl(banner)})` }
-                  : { background: `linear-gradient(135deg, ${accent}, ${accent}aa)` }
-              }
-            >
-              {banner ? null : <span className="gs-brand-empty">No banner image</span>}
-            </div>
-            <div className="gs-swatch-grid" role="radiogroup" aria-label="Banner colour">
+            <div className="gs-banner-grid" role="radiogroup" aria-label="Banner colour">
               {[
-                '#5865F2', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
-                '#9B59B6', '#3BA55D', '#57F287', '#00A8FC', '#1E1F22',
-              ].map((sw) => (
+                '#1E1F22', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
+                '#9B59B6', '#00A8FC', '#57F287', '#3BA55D', '#5865F2',
+              ].map((sw, i) => (
                 <button
                   key={sw}
                   type="button"
                   role="radio"
                   aria-checked={String(accent).toLowerCase() === sw.toLowerCase()}
                   aria-label={`Banner colour ${sw}`}
-                  className={`gs-swatch ${String(accent).toLowerCase() === sw.toLowerCase() ? 'active' : ''}`}
+                  className={`gs-banner-swatch ${String(accent).toLowerCase() === sw.toLowerCase() ? 'active' : ''} ${
+                    i === 0 ? 'gradient-dark' : ''
+                  } ${i === 9 ? 'gradient-muted' : ''}`}
                   style={{ background: sw }}
                   disabled={!canManage}
                   onClick={() => {
@@ -433,6 +428,17 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                   }}
                 />
               ))}
+            </div>
+            <div
+              className="gs-banner-preview"
+              data-testid="gs-banner-preview"
+              style={
+                banner
+                  ? { backgroundImage: `url(${mediaUrl(banner)})` }
+                  : { background: `linear-gradient(135deg, ${accent}, ${accent}aa)` }
+              }
+            >
+              {banner ? null : <span className="gs-brand-empty">No banner image</span>}
             </div>
             <div className="gs-icon-actions">
               <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
@@ -726,9 +732,20 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
               </div>
             ) : null}
             <div className="gs-profile-meta">
-              {(guild.members || []).length || insights?.memberCount || 0} member
-              {((guild.members || []).length || insights?.memberCount || 0) === 1 ? '' : 's'}
+              <span className="gs-profile-online">
+                <span className="gs-profile-online-dot" aria-hidden="true" />
+                {onlineCount} Online
+              </span>
+              <span className="gs-profile-members">
+                {memberCount} Member{memberCount === 1 ? '' : 's'}
+              </span>
             </div>
+            {guild.createdAt ? (
+              <div className="gs-profile-est">
+                Est.{' '}
+                {new Date(guild.createdAt).toLocaleString(undefined, { month: 'short', year: 'numeric' })}
+              </div>
+            ) : null}
           </div>
         </aside>
       </div>
@@ -3212,13 +3229,13 @@ function TagTab({ guild, canManage, toast, reloadGuild }) {
             id="gs-tag-name"
             aria-label="Server tag name"
             value={name}
-            maxLength={8}
+            maxLength={4}
             placeholder="WUMP"
             disabled={!canManage}
             onChange={(e) => setName(e.target.value.replace(/[^a-zA-Z0-9]/g, ''))}
           />
         </div>
-        <div className="settings-row-hint">Members must re-apply the tag to their profile.</div>
+        <div className="settings-row-hint">You may use max 4 characters, alphabet and numbers.</div>
         <div className="gs-notice" role="note">
           Unlocking your Server Tag will require all of your members to manually reapply the tag to their profile. We do
           this to prevent abuse.
@@ -3243,6 +3260,9 @@ function TagTab({ guild, canManage, toast, reloadGuild }) {
             </button>
           ))}
         </div>
+        <button type="button" className="gs-tag-show-all" onClick={() => {}}>
+          Show all badges ⌄
+        </button>
       </div>
 
       <div className="gs-profile-section">

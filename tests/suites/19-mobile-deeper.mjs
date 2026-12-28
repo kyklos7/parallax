@@ -1,6 +1,6 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
 import { api, newPage, waitForMessage } from '../lib/helpers.mjs';
-import { addMember, createChannel, createGuild, registerUser } from '../lib/p2.mjs';
+import { addMember, createChannel, createGuild, registerUser, sleep } from '../lib/p2.mjs';
 
 export default async function mobileDeeperSuite({ world, browser, t }) {
   const owner = await registerUser(world, 'mob2o', 'Mobile2 Owner');
@@ -131,9 +131,14 @@ export default async function mobileDeeperSuite({ world, browser, t }) {
       await ta.fill(sendText);
       await ta.press('Enter');
       await waitForMessage(big.page, sendText, 10000);
-      const list = await api(world, `/api/channels/${secondCh.id}/messages?limit=10`, {
-        token: owner.token,
-      });
+      let list = null;
+      for (let i = 0; i < 40; i++) {
+        list = await api(world, `/api/channels/${secondCh.id}/messages?limit=10`, {
+          token: owner.token,
+        });
+        if (Array.isArray(list.data) && list.data.some((m) => m.content === sendText)) break;
+        await sleep(250);
+      }
       assert(list.data.some((m) => m.content === sendText), 'sent message missing via API');
       const rect = await big.page.evaluate(() => {
         const taEl = document.querySelector('.composer textarea');

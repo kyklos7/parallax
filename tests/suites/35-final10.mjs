@@ -1,0 +1,396 @@
+import { assert, eq, includes } from '../lib/harness.mjs';
+import { api, newPage } from '../lib/helpers.mjs';
+import { createGuild, jwtPayload, registerUser, sleep, tinyPng, wsClient } from '../lib/p2.mjs';
+
+const TINY_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+
+async function openGuildChannel(browser, world, token, guild, opts = {}) {
+  const p = await newPage(browser, { token, ...opts });
+  await p.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+  await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+  return p;
+}
+
+async function sendComposer(page, text) {
+  const ta = page.locator('textarea[aria-label^="Message #"]').first();
+  await ta.click();
+  await ta.fill(text);
+  await ta.press('Enter');
+}
+
+async function openSettings(page) {
+  await page.click('button[aria-label="User settings"]');
+  await page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+}
+
+export default async function final10Suite({ world, browser, t }) {
+  await t.check('[F10b] spoiler attachment toggle → spoiler=true + blurred cover and reveal', async () => {
+    const owner = await registerUser(world, 'f10b_s', 'F10b Spoiler');
+    const guild = await createGuild(world, owner, 'F10b Spoiler');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const imageName = `qa-spoiler-${world.tag}.png`;
+      const [chooser] = await Promise.all([
+        p.page.waitForEvent('filechooser', { timeout: 10000 }),
+        p.page.click('button[aria-label="Attach files"]'),
+      ]);
+      await chooser.setFiles([{ name: imageName, mimeType: 'image/png', buffer: tinyPng() }]);
+      await p.page.waitForSelector(`.attach-item[data-name="${imageName}"][data-status="done"]`, {
+        timeout: 15000,
+      });
+      const item = p.page.locator(`.attach-item[data-name="${imageName}"]`);
+      const toggle = item.locator('[data-testid="attach-spoiler-toggle"]');
+      eq(await toggle.getAttribute('aria-pressed'), 'false', 'spoiler toggle initial state');
+      await toggle.click();
+      await p.page.waitForSelector(`.attach-item[data-name="${imageName}"].is-spoiler .attach-spoiler-cover`, {
+        timeout: 5000,
+      });
+      eq(await toggle.getAttribute('aria-pressed'), 'true', 'spoiler toggle pressed');
+
+      const text = `qa-spoiler-msg-${world.tag}`;
+      await sendComposer(p.page, text);
+      const row = p.page.locator('.msg', { hasText: text });
+      await row.waitFor({ timeout: 12000 });
+      await row.locator('[data-testid="attachment-image"]').waitFor({ timeout: 12000 });
+      await p.page.waitForFunction(
+        (needle) => {
+          const r = [...document.querySelectorAll('.msg')].find((el) =>
+            (el.textContent || '').includes(needle)
+          );
+          const b = r && r.querySelector('[data-testid="attachment-image"]');
+          return (
+            b &&
+            b.getAttribute('data-spoiler') === '1' &&
+            b.classList.contains('spoiler') &&
+            !!b.querySelector('.attachment-spoiler-cover')
+          );
+        },
+        text,
+        { timeout: 12000 }
+      );
+      includes(
+        await row.locator('[data-testid="attachment-image"] .attachment-spoiler-cover').innerText(),
+        'SPOILER',
+        'rendered spoiler cover'
+      );
+
+      let stored = null;
+      let history = null;
+      for (let i = 0; i < 40; i++) {
+        history = await api(world, `/api/channels/${guild.generalId}/messages?limit=30`, {
+          token: owner.token,
+        });
+        stored = (history.data || []).find((m) => m.content === text);
+        if (stored && stored.attachments?.[0]?.spoiler === true) break;
+        await sleep(250);
+      }
+      assert(stored, 'spoiler message missing in API history');
+      eq(stored.attachments?.length, 1, 'stored attachment count');
+      eq(stored.attachments[0].spoiler, true, 'stored attachment spoiler flag');
+
+      await row.locator('[data-testid="attachment-image"]').click();
+      await p.page.waitForFunction(
+        (needle) => {
+          const r = [...document.querySelectorAll('.msg')].find((el) =>
+            (el.textContent || '').includes(needle)
+          );
+          const b = r && r.querySelector('[data-testid="attachment-image"]');
+          return b && !b.classList.contains('spoiler') && !b.querySelector('.attachment-spoiler-cover');
+        },
+        text,
+        { timeout: 5000 }
+      );
+      return `uploaded ${imageName}, toggled spoiler, sent; API spoiler=true; cover rendered and click revealed image`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] single GIF URL renders proxy embed with raw URL + link-preview hidden', async () => {
+    const owner = await registerUser(world, 'f10b_g', 'F10b GIF');
+    const guild = await createGuild(world, owner, 'F10b GIF');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const mediaRequests = [];
+      await p.page.route(/\/api\/gifs\/media\?/, async (route) => {
+        mediaRequests.push(route.request().url());
+        await route.fulfill({ status: 200, contentType: 'image/gif', body: TINY_GIF });
+      });
+      const gifUrl = `https://klipy.com/gifs/qa-${world.tag}`;
+      await sendComposer(p.page, gifUrl);
+      const embedBtn = p.page.locator('.msg-image-btn.embed').first();
+      await embedBtn.waitFor({ timeout: 12000 });
+      await p.page.waitForFunction(
+        () => {
+          const img = document.querySelector('.msg-image-btn.embed img');
+          return img && img.complete && img.naturalWidth > 0;
+        },
+        null,
+        { timeout: 10000 }
+      );
+      const row = p.page.locator('.msg').last();
+      const text = (await row.innerText()).replace(/\s+/g, ' ').trim();
+      assert(!/klipy\.com/i.test(text), `raw GIF URL text still visible: ${text}`);
+      assert(!/https?:\/\//i.test(text), `raw http URL text still visible: ${text}`);
+      const contentText = (await row.locator('.msg-content').innerText()).trim();
+      assert(
+        !/klipy\.com|https?:\/\//i.test(contentText),
+        `raw URL still inside msg-content: ${contentText}`
+      );
+      eq(await row.locator('.msg-content .md').count(), 0, 'raw markdown should be hidden for single embed');
+      await sleep(500);
+      eq(await row.locator('[data-testid="link-preview"]').count(), 0, 'link-preview card rendered for GIF');
+      assert(mediaRequests.length > 0, 'no /api/gifs/media request observed');
+      assert(
+        mediaRequests[0].includes('/api/gifs/media?url=') &&
+          mediaRequests[0].includes(encodeURIComponent(gifUrl)),
+        `unexpected proxy request: ${mediaRequests[0]}`
+      );
+      const src = await embedBtn.locator('img').getAttribute('src');
+      assert(src && src.includes('/api/gifs/media?url='), `embed img not proxied: ${src}`);
+      const bad = await api(
+        world,
+        `/api/gifs/media?url=${encodeURIComponent('https://evil.example/qa.gif')}`
+      );
+      eq(bad.status, 400, 'non-klipy GIF proxy URL should be rejected');
+      return `GIF URL rendered via ${mediaRequests[0].split('?')[0]} (img proxied, raw URL hidden, no link preview); non-klipy proxy URL 400`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] display-name style + profile cosmetics/board applied in messages and popout', async () => {
+    const owner = await registerUser(world, 'f10b_c', 'F10b Cosmetics');
+    const guild = await createGuild(world, owner, 'F10b Cosmetics');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
+      await p.page.waitForSelector('[data-testid="cosmetics-editor"]', { timeout: 10000 });
+      await p.page.click('[data-testid="dns-option-prism"]');
+      let me = null;
+      for (let i = 0; i < 30; i++) {
+        me = await api(world, '/api/users/@me', { token: owner.token });
+        if (me.data && me.data.displayNameStyle === 'prism') break;
+        await sleep(250);
+      }
+      eq(me.data.displayNameStyle, 'prism', 'displayNameStyle not saved from settings');
+      await p.page.click('button[aria-label="Close settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { state: 'detached', timeout: 5000 });
+
+      const patch = await api(world, '/api/users/@me', {
+        method: 'PATCH',
+        token: owner.token,
+        body: {
+          nameplate: 'aurora',
+          profileEffect: 'glow',
+          profileWidgets: [{ type: 'text', text: 'QA profile board note' }],
+        },
+      });
+      eq(patch.status, 200, 'profile cosmetics patch');
+      await p.page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+
+      const text = `qa-cosmetics-${world.tag}`;
+      await sendComposer(p.page, text);
+      const row = p.page.locator('.msg', { hasText: text });
+      await row.waitFor({ timeout: 12000 });
+      const authorClass = await row.locator('.msg-author').first().getAttribute('class');
+      assert(/dns-prism/.test(authorClass || ''), `message author missing dns-prism: ${authorClass}`);
+      assert(/np-aurora/.test(authorClass || ''), `message author missing np-aurora: ${authorClass}`);
+
+      await p.page.locator('.member-row', { hasText: owner.displayName }).first().click();
+      const pop = p.page.locator('.profile-popout');
+      await pop.waitFor({ timeout: 8000 });
+      const nameClass = await pop.locator('.profile-display-name').getAttribute('class');
+      assert(/dns-prism/.test(nameClass || ''), `popout display name missing dns-prism: ${nameClass}`);
+      assert(/np-aurora/.test(nameClass || ''), `popout display name missing np-aurora: ${nameClass}`);
+      eq(await pop.getAttribute('data-effect'), 'glow', 'popout profile effect');
+      eq(await pop.locator('.profile-effect-layer').count(), 1, 'profile effect layer count');
+      const board = pop.locator('[data-testid="profile-board"]');
+      await board.waitFor({ timeout: 5000 });
+      includes(await board.innerText(), 'QA profile board note', 'profile board text');
+      return `settings saved prism; message + popout show dns-prism/np-aurora, data-effect=glow with layer, Profile Board text rendered`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] offline gateway queue: message queued → flushes on reconnect', async () => {
+    const owner = await registerUser(world, 'f10b_q', 'F10b Queue');
+    const guild = await createGuild(world, owner, 'F10b Queue');
+    const p = await newPage(browser, { token: owner.token });
+    await p.ctx.addInitScript(() => {
+      const Real = window.WebSocket;
+      class TrackedWS extends Real {
+        constructor(...args) {
+          if (window.__qaBlockSockets) throw new Error('qa gateway offline');
+          super(...args);
+          (window.__qaSockets = window.__qaSockets || []).push(this);
+        }
+      }
+      window.WebSocket = TrackedWS;
+      window.__qaCloseSockets = () => {
+        for (const ws of window.__qaSockets || []) {
+          try {
+            ws.close();
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+    });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
+      await p.page.waitForSelector('.ws-banner', { state: 'detached', timeout: 15000 }).catch(() => {});
+      await p.page.evaluate(() => {
+        window.__qaBlockSockets = true;
+        window.__qaCloseSockets();
+      });
+      await p.page.waitForSelector('.ws-banner', { timeout: 8000 });
+      includes(await p.page.locator('.ws-banner').innerText(), 'Gateway disconnected', 'offline banner');
+
+      const text = `qa-offline-queue-${world.tag}`;
+      await sendComposer(p.page, text);
+      const queued = p.page.locator(
+        `.msg:has-text("${text}") [data-testid="msg-send-state"][data-queued="1"]`
+      );
+      await queued.waitFor({ timeout: 8000 });
+      includes(await queued.innerText(), 'Queued — sends when you reconnect', 'queued state text');
+
+      await p.page.evaluate(() => {
+        window.__qaBlockSockets = false;
+      });
+      await p.page.waitForSelector('.ws-banner', { state: 'detached', timeout: 25000 });
+      await p.page.waitForFunction(
+        (needle) =>
+          ![...document.querySelectorAll('[data-testid="msg-send-state"]')].some((el) =>
+            (el.closest('.msg')?.textContent || '').includes(needle)
+          ),
+        text,
+        { timeout: 15000 }
+      );
+      let stored = null;
+      let history = null;
+      for (let i = 0; i < 40; i++) {
+        history = await api(world, `/api/channels/${guild.generalId}/messages?limit=30`, {
+          token: owner.token,
+        });
+        const matches = (history.data || []).filter((m) => m.content === text);
+        stored = matches[0] || null;
+        if (stored) break;
+        await sleep(250);
+      }
+      assert(stored, 'queued message was not flushed to API after reconnect');
+      const matches = (history.data || []).filter((m) => m.content === text);
+      eq(matches.length, 1, 'flushed message duplicated');
+      await p.page.locator('.msg', { hasText: text }).waitFor({ timeout: 8000 });
+      return `offline gateway queued "${text}" with queued state, reconnect flushed once to API and UI`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] event end notification: inbox EVENT_END + WS end frame', async () => {
+    const owner = await registerUser(world, 'f10b_e', 'F10b Event');
+    const guild = await createGuild(world, owner, 'F10b Event');
+    const ws = await wsClient(world, owner.token);
+    try {
+      const now = Date.now();
+      const create = await api(world, `/api/guilds/${guild.id}/events`, {
+        method: 'POST',
+        token: owner.token,
+        body: {
+          name: `qa-event-end-${world.tag}`,
+          channelId: guild.generalId,
+          scheduledStartTime: now - 30000,
+          scheduledEndTime: now + 3000,
+        },
+      });
+      eq(create.status, 201, 'create event');
+      const ev = create.data;
+      const rsvp = await api(world, `/api/guilds/${guild.id}/events/${ev.id}/interested`, {
+        method: 'PUT',
+        token: owner.token,
+        body: { status: 'going' },
+      });
+      eq(rsvp.status, 200, 'rsvp going');
+      const frame = await ws.waitFor(
+        (f) =>
+          f.type === 'GUILD_SCHEDULED_EVENT_NOTIFY' &&
+          f.data &&
+          f.data.kind === 'end' &&
+          f.data.event &&
+          f.data.event.id === ev.id,
+        { timeout: 22000, label: 'EVENT_END WS' }
+      );
+      let notif = null;
+      let inbox = null;
+      for (let i = 0; i < 40; i++) {
+        inbox = await api(world, '/api/users/@me/inbox', { token: owner.token });
+        notif = (inbox.data?.notifications || []).find(
+          (n) => n.type === 'EVENT_END' && n.data && n.data.eventId === ev.id
+        );
+        if (notif) break;
+        await sleep(500);
+      }
+      assert(notif, 'EVENT_END inbox notification missing');
+      includes(notif.title, 'Event ended', 'EVENT_END title');
+      eq(notif.data.kind, 'end', 'inbox notification data.kind');
+      eq(notif.data.event.id, ev.id, 'inbox notification event id');
+      eq(frame.data.notification.type, 'EVENT_END', 'WS notification type');
+      includes(frame.data.notification.title, 'Event ended', 'WS notification title');
+      eq(frame.data.event.id, ev.id, 'WS event id');
+      return `event ended → inbox ${notif.type} "${notif.title}" and WS GUILD_SCHEDULED_EVENT_NOTIFY kind=end`;
+    } finally {
+      await ws.close();
+    }
+  });
+
+  await t.check('[F10b] POST /api/auth/refresh returns fresh token with same sid; old token stays valid; bot 403', async () => {
+    const user = await registerUser(world, 'f10b_r', 'F10b Refresh');
+    const oldClaims = jwtPayload(user.token);
+    assert(oldClaims && oldClaims.sid, 'initial token missing sid');
+    // JWTs are deterministic within one second (same iat/exp); wait for the
+    // next second so the refreshed 30-day expiry is observably fresh.
+    await sleep(1200);
+    const res = await api(world, '/api/auth/refresh', { method: 'POST', token: user.token });
+    eq(res.status, 200, 'refresh status');
+    assert(res.data && res.data.token, 'refresh token missing');
+    assert(res.data.token !== user.token, 'refresh returned identical token');
+    const newClaims = jwtPayload(res.data.token);
+    assert(newClaims, 'refresh token not a JWT');
+    eq(newClaims.sid, oldClaims.sid, 'session sid changed on refresh');
+    eq(newClaims.sub, oldClaims.sub, 'user sub changed on refresh');
+    assert(newClaims.exp > oldClaims.exp, 'refresh did not extend token expiry');
+    eq(res.data.user && res.data.user.id, user.id, 'refresh user payload');
+    const meNew = await api(world, '/api/users/@me', { token: res.data.token });
+    eq(meNew.status, 200, 'new token auth');
+    const meOld = await api(world, '/api/users/@me', { token: user.token });
+    eq(meOld.status, 200, 'old token should remain valid until expiry');
+    const bad = await api(world, '/api/auth/refresh', { method: 'POST', token: 'qa-bad-token' });
+    eq(bad.status, 401, 'bad token refresh status');
+    const appRes = await api(world, '/api/apps', {
+      method: 'POST',
+      token: user.token,
+      body: { name: `qa-refresh-bot-${world.tag}` },
+    });
+    eq(appRes.status, 201, 'create bot app');
+    const botRefresh = await api(world, '/api/auth/refresh', {
+      method: 'POST',
+      auth: `Bot ${appRes.data.token}`,
+    });
+    eq(botRefresh.status, 403, 'bot refresh should be forbidden');
+    return `refresh issued fresh JWT same sid ${newClaims.sid}; new+old tokens work; bad token 401; bot 403`;
+  });
+}

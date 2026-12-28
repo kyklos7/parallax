@@ -21,9 +21,9 @@ node tests/run.mjs
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~3 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
 frontend-4/phase-7/audit-2 + frontend-5 + phase-8/frontend-7 + phase-11/
-frontend-8 + final-ui/audit-3 suite (final run 9 full run: 277 passed, 1
-skipped, 278 checks in 191.2s; can take longer when the shared auth-reset
-bucket waits out its 60s window).
+frontend-8 + final-ui/audit-3 + final10 suite (final run 10 full run: 283
+passed, 1 skipped, 284 checks in 200.5s; can take longer when the shared
+auth-reset bucket waits out its 60s window).
 
 Launch-quality checks also have standalone scripts:
 
@@ -271,6 +271,14 @@ Node lookup table (`tests/lib/net.mjs`).
     private/loopback URLs return null fields + non-http 400; anonymous public
     invite/discovery banner fields; type-7 cross-user edit 403; discovery join
     10/min → 429 + Retry-After. Tags: A3.
+35. **35-final10** — frontend-13/phase-12 final checks: spoiler attachment
+    upload toggle → API `spoiler=true` + blurred cover/reveal; single GIF URL
+    renders proxied embed with raw URL + link-preview hidden and non-KLIPY
+    proxy URL rejected; display-name style saved from settings and applied in
+    message/popout with nameplate, profile effect layer and Profile Board;
+    offline gateway queue → reconnect flush; event-end inbox `EVENT_END` + WS
+    `GUILD_SCHEDULED_EVENT_NOTIFY kind=end`; `POST /api/auth/refresh` fresh
+    token same `sid`, old token valid, bad token 401, bot 403. Tags: F10b.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 

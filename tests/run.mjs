@@ -48,6 +48,7 @@ import phase11Suite from './suites/31-phase11.mjs';
 import frontend8Suite from './suites/32-frontend8.mjs';
 import finalUiSuite from './suites/33-final-ui.mjs';
 import audit3Suite from './suites/34-audit3.mjs';
+import final10Suite from './suites/35-final10.mjs';
 
 const SUITES = [
   ['01-auth', authSuite],
@@ -84,6 +85,7 @@ const SUITES = [
   ['32-frontend8', frontend8Suite],
   ['33-final-ui', finalUiSuite],
   ['34-audit3', audit3Suite],
+  ['35-final10', final10Suite],
 ];
 
 const only = (process.env.QA_ONLY || '')

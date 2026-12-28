@@ -126,9 +126,19 @@ export default async function frontend8Suite({ world, browser, t }) {
         pendingText,
         { timeout: 12000 }
       );
-      let history = await api(world, `/api/channels/${guild.generalId}/messages?limit=20`, {
-        token: owner.token,
-      });
+      async function waitStored(text, timeout = 12000) {
+        const deadline = Date.now() + timeout;
+        let last = null;
+        while (Date.now() < deadline) {
+          last = await api(world, `/api/channels/${guild.generalId}/messages?limit=20`, {
+            token: owner.token,
+          });
+          if (Array.isArray(last.data) && last.data.some((m) => m.content === text)) return last;
+          await sleep(250);
+        }
+        return last;
+      }
+      let history = await waitStored(pendingText);
       assert(history.data.some((m) => m.content === pendingText), 'pending message never acknowledged');
       await p.page.unroute(routePattern);
 
@@ -153,7 +163,7 @@ export default async function frontend8Suite({ world, browser, t }) {
         retryText,
         { timeout: 12000 }
       );
-      history = await api(world, `/api/channels/${guild.generalId}/messages?limit=20`, { token: owner.token });
+      history = await waitStored(retryText);
       assert(history.data.some((m) => m.content === retryText), 'retried message missing via API');
 
       // Failed send → Delete local.

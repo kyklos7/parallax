@@ -732,9 +732,16 @@ Uploads (`POST /api/uploads`) are capped at **20 MB** (413 above); content sniff
 - **F5 media URL validation**: guild `icon` (create + PATCH), `banner`, and `splash` only accept `null` or uploaded-image paths `/uploads/<file>.(png|jpg|jpeg|gif|webp)`; external, `data:`, `javascript:` and other URLs → `400` (role `icon` keeps uploaded-image-or-emoji rule).
 - **F6 link-preview media**: extracted `og:image`/`twitter:image`/favicon URLs must be http(s), pass hostname/IP literal checks, and resolve only to public IPs (same SSRF blocklist, DNS-validated); `data:` URLs are stripped; unsafe media fields become `null`.
 
-## GIF provider config
+## GIF provider (server-side KLIPY proxy + media cache)
 
-`GET /api/gifs/config` (auth required) → `{provider:"klipy", appKey:string|null}` — returns the KLIPY client-side app key from env `KLIPY_APP_KEY`. By KLIPY's design the key is client-side: the frontend calls `api.klipy.com` directly; there is **no** server-side proxy, search, or caching endpoint. `appKey` is `null` when the env is unset.
+KLIPY is proxied by the backend so clients only need `parallax-api.kyklos.dev`; the `KLIPY_APP_KEY` is never returned by the proxy endpoints.
+
+- `GET /api/gifs/config` (auth) → `{provider:"klipy", appKey:string|null}` (kept as-is for compatibility; key is the client-side app key).
+- `GET /api/gifs/search?q=<query>&page=<n>` (auth, 60/min per user) — proxies KLIPY `/gifs/search` with `per_page=24`; `q` required ≤100 chars, `page` 1–100 (default 1).
+- `GET /api/gifs/trending?page=<n>` (auth, 60/min per user) — proxies KLIPY `/gifs/trending` with `per_page=24`.
+  Both return normalized `{items:[{id,slug,title,url,previewUrl,width,height}],hasNext,page}` preserving provider order, where `url = file.hd.gif.url || file.md.gif.url` and `previewUrl = file.sm.webp.url || file.sm.gif.url`; provider errors → `502`; unset key → `503`.
+- `GET /api/gifs/media?url=<encoded https URL>` — **PUBLIC** (for `<img>`): SSRF-safe media proxy + disk cache. Only `https:` URLs whose hostname is exactly `klipy.com` or ends with `.klipy.com`; userinfo and non-443 ports rejected; hostname DNS-resolved and all addresses must be public (same IP blocklist); redirects re-validated (≤3); upstream timeout 8s; max 25MB; only `image/gif`, `image/webp`, `image/jpeg`, `image/png` accepted. Responses carry the correct `Content-Type`, `Cache-Control: public, max-age=86400`, `X-Content-Type-Options: nosniff`. Cached by `sha256(url)` in `/home/ubuntu/parallax/gifcache` (24h TTL, pruned to ~2000 files); bad URL → `400`, upstream/type failure → `404`; IP rate limit 240/min.
+- `POST /api/gifs/share` (auth, 30/min per user) `{slug,q?}` — proxies KLIPY `POST /gifs/share/{slug}` with `{customer_id: userId, q}` and relays the JSON response; invalid slug → `400`, provider failure → `502`.
 
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).

@@ -1178,6 +1178,8 @@ function MessageAttachments({
                 type="button"
                 key={i}
                 className="msg-image-btn embed"
+                aria-label="Open image"
+                title="Open image"
                 onClick={() => onOpenImage(emb.displayUrl || emb.url, 'embed')}
               >
                 <EmbedImage

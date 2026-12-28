@@ -17,8 +17,10 @@ function DownloadGlyph() {
   );
 }
 
-export default function Lightbox({ src, alt = '', onClose }) {
+export default function Lightbox({ src, alt = '', onClose, spoiler = false }) {
   const [zoom, setZoom] = useState(1);
+  const [revealed, setRevealed] = useState(!spoiler);
+  const hidden = spoiler && !revealed;
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef(null);
 
@@ -29,7 +31,8 @@ export default function Lightbox({ src, alt = '', onClose }) {
 
   useEffect(() => {
     reset();
-  }, [src, reset]);
+    setRevealed(!spoiler);
+  }, [src, reset, spoiler]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -106,16 +109,30 @@ export default function Lightbox({ src, alt = '', onClose }) {
           <DownloadGlyph />
         </a>
       </div>
-      <img
-        src={src}
-        alt={alt}
-        className={`lightbox-img ${zoom > 1 ? 'zoomed' : ''}`}
-        draggable="false"
-        style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`, cursor: zoom > 1 ? 'grab' : 'default' }}
-        onClick={(e) => e.stopPropagation()}
-        onWheel={onWheel}
-        onMouseDown={onMouseDown}
-      />
+      {hidden ? (
+        <button
+          type="button"
+          className="lightbox-spoiler"
+          data-testid="lightbox-spoiler"
+          aria-label="Spoiler image — click to reveal"
+          onClick={() => setRevealed(true)}
+        >
+          <img src={src} alt="Spoiler image" className="lightbox-img lightbox-img-blur" draggable="false" />
+          <span className="lightbox-spoiler-cover">SPOILER</span>
+          <span className="lightbox-spoiler-hint">Click to reveal</span>
+        </button>
+      ) : (
+        <img
+          src={src}
+          alt={alt}
+          className={`lightbox-img ${zoom > 1 ? 'zoomed' : ''}`}
+          draggable="false"
+          style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`, cursor: zoom > 1 ? 'grab' : 'default' }}
+          onClick={(e) => e.stopPropagation()}
+          onWheel={onWheel}
+          onMouseDown={onMouseDown}
+        />
+      )}
       <a className="lightbox-open" href={src} target="_blank" rel="noreferrer noopener">
         Open original
       </a>

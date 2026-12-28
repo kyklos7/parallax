@@ -309,6 +309,10 @@ export class VoiceClient {
     // input mode / push to talk / per-user local prefs
     this._inputMode = options.inputMode === 'ptt' ? 'ptt' : 'activity';
     this._sensitivity = typeof options.sensitivity === 'number' ? options.sensitivity : 50;
+    // Outgoing audio cap in bits/s (0 = let WebRTC pick). Applied to every
+    // audio RTCRtpSender via setParameters({encodings:[{maxBitrate}]}).
+    const br = Number(options.audioBitrate);
+    this._audioBitrate = [64000, 96000, 128000, 256000].includes(br) ? br : 0;
     this._pttKey = options.pttKey || 'Space';
     this._pttHeld = false;
     this._pttReleaseDelayMs = typeof options.pttReleaseDelayMs === 'number' ? options.pttReleaseDelayMs : 120;
@@ -1084,6 +1088,25 @@ export class VoiceClient {
     this._refreshSafetySnapshot();
   }
 
+  _applyAudioBitrate(peer) {
+    if (!peer || peer.closed || !this._audioBitrate) return;
+    const sender = peer.senders && peer.senders.audio;
+    if (!sender || typeof sender.setParameters !== 'function') return;
+    try {
+      const p = sender.setParameters({ encodings: [{ maxBitrate: this._audioBitrate }] });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {
+      /* browser may not support changing bitrate mid-connection */
+    }
+  }
+
+  setAudioBitrate(kbps) {
+    const n = Number(kbps) || 0;
+    this._audioBitrate = [64, 96, 128, 256].includes(n) ? n * 1000 : 0;
+    for (const peer of this._peers.values()) this._applyAudioBitrate(peer);
+    this._emit();
+  }
+
   _ensurePeer(userId) {
     const existing = this._peers.get(userId);
     if (existing && !existing.closed) return existing;
@@ -1137,6 +1160,7 @@ export class VoiceClient {
         /* ignore */
       }
     }
+    this._applyAudioBitrate(peer);
 
     pc.onicecandidate = (e) => {
       if (!e.candidate || peer.closed) return;
@@ -1395,6 +1419,7 @@ export class VoiceClient {
         } else if (track) {
           try {
             peer.senders[role] = peer.pc.addTrack(track, local.stream || new MediaStream([track]));
+            if (role === 'audio') this._applyAudioBitrate(peer);
             added = true;
           } catch {
             /* ignore */
@@ -2416,6 +2441,7 @@ export class VoiceClient {
       videoInputId: this._videoInputId,
       canSelectOutput: typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype,
       processing: { ...this._processing },
+      audioBitrate: this._audioBitrate || 0,
       localVideoStream: this._camStream || null,
       localScreenStream: this._screenStream || null,
       localHasAudio: !!this._micTrack,

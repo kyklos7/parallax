@@ -11,6 +11,7 @@ import {
 } from '../api.js';
 import { fetchGuildMemberIds } from '../lib/membersCache.js';
 import { Markdown } from '../lib/markdown.jsx';
+import { nameCosmeticClass, normalizeWidgets } from '../lib/cosmetics.js';
 
 const CONNECTION_LABELS = {
   github: 'GitHub',
@@ -187,10 +188,14 @@ export default function ProfilePopout({
     (r) => Array.isArray(member.roles) && member.roles.includes(r.id) && r.name !== '@everyone'
   );
   const sp = serverProfile || {};
+  const cosmetics = { ...user, ...(fullUser || {}) };
+  const widgets = normalizeWidgets(cosmetics.profileWidgets);
+  const widgetTypes = new Set(widgets.map((w) => w.type));
   const avatarUser = {
     ...user,
     avatar: sp.avatar || user.avatar,
     displayName: name,
+    avatarDecoration: cosmetics.avatarDecoration || null,
   };
   const banner = sp.banner || user.banner ? mediaUrl(sp.banner || user.banner) : null;
   const accent = user.accentColor || colorFor(user.id);
@@ -201,7 +206,15 @@ export default function ProfilePopout({
   const isSelf = userId && myUserId === userId;
 
   return (
-    <div className="profile-popout" ref={ref} style={{ left: pos.left, top: top }} role="dialog" aria-label={`${name} profile`}>
+    <div
+      className={`profile-popout ${cosmetics.profileEffect ? `has-effect effect-${cosmetics.profileEffect}` : ''}`}
+      data-effect={cosmetics.profileEffect || undefined}
+      ref={ref}
+      style={{ left: pos.left, top: top }}
+      role="dialog"
+      aria-label={`${name} profile`}
+    >
+      {cosmetics.profileEffect ? <span className="profile-effect-layer" aria-hidden="true" /> : null}
       <div
         className="profile-banner"
         style={banner ? { backgroundImage: `url(${banner})` } : { background: `linear-gradient(135deg, ${accent}, #5865f2)` }}
@@ -223,7 +236,7 @@ export default function ProfilePopout({
           )}
         </div>
         <div className="profile-names">
-          <div className="profile-display-name">{name}</div>
+          <div className={`profile-display-name ${nameCosmeticClass(cosmetics)}`}>{name}</div>
           <div className="profile-username">
             @{user.username}
             {isFriend ? <span className="profile-friend-tag">Friend</span> : null}
@@ -241,7 +254,82 @@ export default function ProfilePopout({
             {custom.text ? <span>{custom.text}</span> : null}
           </div>
         ) : null}
-        {act ? (
+        {widgets.length ? (
+          <div className="profile-section profile-board" data-testid="profile-board">
+            <div className="profile-section-title">Profile Board</div>
+            <div className="profile-board-list">
+              {widgets.map((w, i) => {
+                if (w.type === 'text') {
+                  return (
+                    <div key={i} className="pb-widget pb-text" data-widget="text">
+                      {w.text ? (
+                        <Markdown content={w.text} ctx={{ usersById: {}, channelsById: {}, rolesById: {}, customEmoji: {}, emojiById: {} }} />
+                      ) : (
+                        <span className="profile-meta">Empty note</span>
+                      )}
+                    </div>
+                  );
+                }
+                if (w.type === 'activity') {
+                  return (
+                    <div key={i} className="pb-widget pb-activity" data-widget="activity">
+                      {act ? (
+                        <>
+                          <span className="profile-activity-dot" /> {act.verb} <strong>{act.name}</strong>
+                        </>
+                      ) : (
+                        <span className="profile-meta">No activity right now</span>
+                      )}
+                    </div>
+                  );
+                }
+                if (w.type === 'badges') {
+                  return (
+                    <div key={i} className="pb-widget pb-badges" data-widget="badges">
+                      {badges.length ? (
+                        badges.map((b) => (
+                          <span key={b.id} className="profile-badge" title={b.description || b.name}>
+                            <span className="profile-badge-icon">{b.icon || '🏅'}</span>
+                            <span className="profile-badge-name">{b.name}</span>
+                          </span>
+                        ))
+                      ) : (
+                        <span className="profile-meta">No badges yet</span>
+                      )}
+                    </div>
+                  );
+                }
+                if (w.type === 'connections') {
+                  return (
+                    <div key={i} className="pb-widget pb-connections" data-widget="connections">
+                      {connections.length ? (
+                        connections.map((c) => (
+                          <a
+                            key={c.id || `${c.type}-${c.name}`}
+                            className="profile-connection"
+                            href={c.url || '#'}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            onClick={(e) => {
+                              if (!c.url) e.preventDefault();
+                            }}
+                          >
+                            <span className="profile-connection-type">{CONNECTION_LABELS[c.type] || c.type}</span>
+                            <span className="profile-connection-name">{c.username || c.name || c.url || '—'}</span>
+                          </a>
+                        ))
+                      ) : (
+                        <span className="profile-meta">No connections linked</span>
+                      )}
+                    </div>
+                  );
+                }
+                return null;
+              })}
+            </div>
+          </div>
+        ) : null}
+        {act && !widgetTypes.has('activity') ? (
           <div className="profile-activity">
             <span className="profile-activity-dot" />
             <span className="profile-activity-text">
@@ -250,7 +338,7 @@ export default function ProfilePopout({
             </span>
           </div>
         ) : null}
-        {badges.length ? (
+        {badges.length && !widgetTypes.has('badges') ? (
           <div className="profile-section profile-badges">
             <div className="profile-section-title">Badges</div>
             <div className="profile-badge-row">
@@ -279,7 +367,7 @@ export default function ProfilePopout({
             <p className="profile-bio profile-bio-hidden">This person keeps their bio private.</p>
           </div>
         ) : null}
-        {connections.length ? (
+        {connections.length && !widgetTypes.has('connections') ? (
           <div className="profile-section">
             <div className="profile-section-title">Connections</div>
             <div className="profile-connections">

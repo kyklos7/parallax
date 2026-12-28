@@ -23,8 +23,22 @@ export function firstPreviewUrl(content) {
   return null;
 }
 
+// True when the URL appears inside a ||spoiler|| span of the message text.
+export function isSpoileredUrl(content, url) {
+  if (!url) return false;
+  const text = String(content || '');
+  const re = /\|\|([\s\S]*?)\|\|/g;
+  let m;
+  while ((m = re.exec(text))) {
+    if (m[1].includes(url)) return true;
+  }
+  return false;
+}
+
 export default function LinkPreviewCard({ content, messageId }) {
   const url = firstPreviewUrl(content);
+  const spoilered = isSpoileredUrl(content, url);
+  const [revealed, setRevealed] = useState(false);
   const hiddenKey = messageId ? `embedHidden:${messageId}` : null;
   const [hidden, setHidden] = useState(() => (hiddenKey ? storageGet(hiddenKey) === '1' : false));
   const [data, setData] = useState(() => (url && cache.has(url) ? cache.get(url) : null));
@@ -97,13 +111,29 @@ export default function LinkPreviewCard({ content, messageId }) {
     }
   })();
 
+  const hideForSpoiler = spoilered && !revealed;
+
   return (
-    <div className="link-preview-wrap" data-testid="link-preview">
+    <div className={`link-preview-wrap ${spoilered ? 'is-spoiler' : ''} ${hideForSpoiler ? 'spoiler-hidden' : ''}`} data-testid="link-preview">
+      {spoilered ? (
+        <button
+          type="button"
+          className="link-preview-spoiler-cover"
+          data-testid="link-preview-spoiler"
+          aria-label={hideForSpoiler ? 'Spoiler link preview — click to reveal' : 'Cover link preview as spoiler'}
+          aria-pressed={hideForSpoiler}
+          onClick={() => setRevealed((v) => !v)}
+        >
+          {hideForSpoiler ? 'SPOILER — click to reveal' : 'Hide spoiler preview'}
+        </button>
+      ) : null}
       <a
         className={`link-preview-card rich ${img ? 'has-image' : ''}`}
         href={url}
         target="_blank"
         rel="noreferrer noopener"
+        tabIndex={hideForSpoiler ? -1 : undefined}
+        aria-hidden={hideForSpoiler ? 'true' : undefined}
       >
         <span className="link-preview-body">
           {data.siteName || host ? (

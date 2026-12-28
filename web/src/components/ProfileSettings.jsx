@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import Avatar, { colorFor } from '../Avatar.jsx';
 import {
+  AVATAR_DECORATIONS,
+  DISPLAY_NAME_STYLES,
+  NAMEPLATES,
+  PROFILE_EFFECTS,
+  PROFILE_WIDGET_TYPES,
+  MAX_PROFILE_WIDGETS,
+  normalizeWidgets,
+} from '../lib/cosmetics.js';
+import {
   addMyBadge,
   fetchBadgeCatalog,
   fetchGuildMemberProfile,
@@ -19,6 +28,261 @@ const ACTIVITY_TYPES = [
   { id: 3, label: 'Watching' },
   { id: 5, label: 'Competing in' },
 ];
+
+
+function CosmeticsEditor({ user, onRefreshUser, toast }) {
+  const [busy, setBusy] = useState('');
+  const [style, setStyle] = useState(user.displayNameStyle || null);
+  const [decoration, setDecoration] = useState(user.avatarDecoration || '');
+  const [nameplate, setNameplate] = useState(user.nameplate || '');
+  const [effect, setEffect] = useState(user.profileEffect || '');
+  const name = user.displayName || user.username || 'Your Name';
+
+  useEffect(() => {
+    setStyle(user.displayNameStyle || null);
+    setDecoration(user.avatarDecoration || '');
+    setNameplate(user.nameplate || '');
+    setEffect(user.profileEffect || '');
+  }, [user.displayNameStyle, user.avatarDecoration, user.nameplate, user.profileEffect]);
+
+  async function save(field, value) {
+    setBusy(field);
+    try {
+      await updateProfile({ [field]: value === '' || value === null ? null : value });
+      await onRefreshUser?.();
+      toast?.('Profile cosmetics updated', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not save that cosmetic');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <div className="cosmetics-editor" data-testid="cosmetics-editor">
+      <div className="settings-subhead">Display Name Style</div>
+      <div className="sec-block">
+        <p className="settings-muted">Changes how your name looks in messages, member lists and profiles.</p>
+        <div className="cos-style-grid">
+          {DISPLAY_NAME_STYLES.map((s) => {
+            const active = style === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className={`cos-option ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                data-testid={`dns-option-${s.id}`}
+                title={s.hint}
+                onClick={() => {
+                  setStyle(s.id);
+                  save('displayNameStyle', s.id);
+                }}
+              >
+                <span className={`cos-preview-name dns dns-${s.id}`}>{name}</span>
+                <span className="cos-option-label">{s.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="settings-subhead">Avatar Decoration</div>
+      <div className="sec-block">
+        <p className="settings-muted">Adds a ring or charm around your avatar everywhere it appears.</p>
+        <div className="cos-swatch-grid">
+          {AVATAR_DECORATIONS.map((d) => {
+            const active = decoration === d.id;
+            return (
+              <button
+                key={d.id || 'none'}
+                type="button"
+                className={`cos-swatch ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                aria-label={`Avatar decoration: ${d.label}`}
+                data-testid={`deco-option-${d.id || 'none'}`}
+                onClick={() => {
+                  setDecoration(d.id);
+                  save('avatarDecoration', d.id || null);
+                }}
+              >
+                <Avatar user={{ ...user, avatarDecoration: d.id || null }} size={40} />
+                <span className="cos-option-label">{d.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="settings-subhead">Nameplate</div>
+      <div className="sec-block">
+        <p className="settings-muted">A background plate that sits behind your name.</p>
+        <div className="cos-swatch-grid nameplate-grid">
+          {NAMEPLATES.map((n) => {
+            const active = nameplate === n.id;
+            return (
+              <button
+                key={n.id || 'none'}
+                type="button"
+                className={`cos-swatch cos-np-swatch ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                aria-label={`Nameplate: ${n.label}`}
+                data-testid={`np-option-${n.id || 'none'}`}
+                onClick={() => {
+                  setNameplate(n.id);
+                  save('nameplate', n.id || null);
+                }}
+              >
+                <span className={`cos-np-preview ${n.id ? `np np-${n.id}` : ''}`}>{name}</span>
+                <span className="cos-option-label">{n.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="settings-subhead">Profile Effect</div>
+      <div className="sec-block">
+        <p className="settings-muted">An animated effect that plays when someone opens your profile.</p>
+        <div className="cos-swatch-grid nameplate-grid">
+          {PROFILE_EFFECTS.map((f) => {
+            const active = effect === f.id;
+            return (
+              <button
+                key={f.id || 'none'}
+                type="button"
+                className={`cos-swatch cos-effect-swatch ${active ? 'active' : ''}`}
+                aria-pressed={active}
+                aria-label={`Profile effect: ${f.label}`}
+                data-testid={`effect-option-${f.id || 'none'}`}
+                onClick={() => {
+                  setEffect(f.id);
+                  save('profileEffect', f.id || null);
+                }}
+              >
+                <span className={`cos-effect-preview ${f.id ? `effect-${f.id}` : 'effect-none'}`} aria-hidden="true" />
+                <span className="cos-option-label">{f.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProfileBoardEditor({ user, onRefreshUser, toast }) {
+  const [widgets, setWidgets] = useState(() => normalizeWidgets(user.profileWidgets));
+  const [busy, setBusy] = useState(false);
+  const widgetsKey = JSON.stringify(user.profileWidgets || []);
+
+  useEffect(() => {
+    setWidgets(normalizeWidgets(user.profileWidgets));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [widgetsKey]);
+
+  function addWidget(type) {
+    if (widgets.length >= MAX_PROFILE_WIDGETS) {
+      toast?.(`You can add up to ${MAX_PROFILE_WIDGETS} widgets`, 'error');
+      return;
+    }
+    setWidgets((prev) => [...prev, type === 'text' ? { type: 'text', text: '' } : { type }]);
+  }
+
+  function moveWidget(index, delta) {
+    const next = index + delta;
+    if (next < 0 || next >= widgets.length) return;
+    setWidgets((prev) => {
+      const copy = [...prev];
+      [copy[index], copy[next]] = [copy[next], copy[index]];
+      return copy;
+    });
+  }
+
+  async function saveBoard() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await updateProfile({ profileWidgets: widgets });
+      await onRefreshUser?.();
+      toast?.('Profile board saved', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not save your profile board');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="profile-board-editor" data-testid="profile-board-editor">
+      <div className="settings-subhead">Profile Board</div>
+      <div className="sec-block">
+        <p className="settings-muted">
+          Pin up to {MAX_PROFILE_WIDGETS} widgets to your profile. {widgets.length}/{MAX_PROFILE_WIDGETS} used.
+        </p>
+        {widgets.length ? (
+          <div className="pb-edit-list">
+            {widgets.map((w, i) => {
+              const meta = PROFILE_WIDGET_TYPES.find((t) => t.type === w.type);
+              return (
+                <div className="pb-edit-row" key={`${w.type}-${i}`} data-testid={`pb-edit-row-${w.type}`}>
+                  <span className="pb-edit-kind">{meta ? meta.label : w.type}</span>
+                  {w.type === 'text' ? (
+                    <input
+                      type="text"
+                      className="pb-edit-input"
+                      aria-label="Widget text"
+                      data-testid="pb-text-input"
+                      maxLength={200}
+                      placeholder="Write a short note…"
+                      value={w.text || ''}
+                      onChange={(e) =>
+                        setWidgets((prev) => prev.map((x, idx) => (idx === i ? { ...x, text: e.target.value.slice(0, 200) } : x)))
+                      }
+                    />
+                  ) : (
+                    <span className="pb-edit-hint">{meta ? meta.hint : ''}</span>
+                  )}
+                  <span className="pb-edit-actions">
+                    <button type="button" className="btn btn-ghost btn-small" aria-label="Move widget up" disabled={i === 0} onClick={() => moveWidget(i, -1)}>
+                      ↑
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-small" aria-label="Move widget down" disabled={i === widgets.length - 1} onClick={() => moveWidget(i, 1)}>
+                      ↓
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-small" aria-label="Remove widget" onClick={() => setWidgets((prev) => prev.filter((_, idx) => idx !== i))}>
+                      Remove
+                    </button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="settings-muted">No widgets yet. Add one below.</p>
+        )}
+        <div className="pb-add-row">
+          {PROFILE_WIDGET_TYPES.map((t) => (
+            <button
+              key={t.type}
+              type="button"
+              className="btn btn-ghost btn-small"
+              data-testid={`pb-add-${t.type}`}
+              disabled={widgets.length >= MAX_PROFILE_WIDGETS}
+              title={t.hint}
+              onClick={() => addWidget(t.type)}
+            >
+              + {t.label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="btn btn-primary btn-small" data-testid="pb-save" disabled={busy} onClick={saveBoard}>
+          {busy ? 'Saving…' : 'Save Profile Board'}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function ProfilesSection({ user, guilds = [], toast, onRefreshUser }) {
   // --- badges ---------------------------------------------------------
@@ -148,6 +412,8 @@ export function ProfilesSection({ user, guilds = [], toast, onRefreshUser }) {
 
   return (
     <div className="settings-section">
+      <CosmeticsEditor user={user} onRefreshUser={onRefreshUser} toast={toast} />
+      <ProfileBoardEditor user={user} onRefreshUser={onRefreshUser} toast={toast} />
       <div className="settings-subhead">Activity Status</div>
       <form className="sec-block" onSubmit={saveActivity}>
         <p className="settings-muted">Show a rich presence line on your profile. Leave the name empty to clear it.</p>

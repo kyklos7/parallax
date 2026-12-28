@@ -671,6 +671,7 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
   const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
   const [friendRequestRule, setFriendRequestRule] = useState(user.friendRequestRule || 'everyone');
+  const [analyticsOptOut, setAnalyticsOptOut] = useState(!!user.analyticsOptOut);
   const [blocks, setBlocks] = useState([]);
   const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
   const [busy, setBusy] = useState(false);
@@ -721,6 +722,18 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     }
   }
 
+  async function saveAnalyticsOptOut(value) {
+    const previous = analyticsOptOut;
+    setAnalyticsOptOut(value);
+    try {
+      await updateProfile({ analyticsOptOut: value });
+      toast?.(value ? 'Analytics turned off' : 'Analytics turned on', 'success');
+    } catch (err) {
+      setAnalyticsOptOut(previous);
+      toast?.(err.message || 'Could not update that setting');
+    }
+  }
+
   async function unblock(id) {
     try {
       await unblockUser(id);
@@ -757,6 +770,28 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
 
   return (
     <div className="settings-section">
+      <div className="settings-subhead">Data &amp; Analytics</div>
+      <div className="gs-toggle-line">
+        <div>
+          <div className="gs-row-title">Share anonymous usage analytics</div>
+          <div className="settings-row-hint">
+            Helps us understand which features are used. Turning this off stops all analytics collection for your account.
+          </div>
+        </div>
+        <label className="gs-toggle">
+          <input
+            type="checkbox"
+            aria-label="Share anonymous usage analytics"
+            data-testid="analytics-opt-out"
+            checked={!analyticsOptOut}
+            onChange={(e) => saveAnalyticsOptOut(!e.target.checked)}
+          />
+          <span className="gs-switch">
+            <span />
+          </span>
+        </label>
+      </div>
+
       <div className="settings-subhead">Safe Direct Messaging</div>
       <div className="field">
         <label htmlFor="privacy-friend-requests">WHO CAN SEND ME FRIEND REQUESTS</label>

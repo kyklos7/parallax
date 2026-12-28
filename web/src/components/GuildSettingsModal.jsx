@@ -146,6 +146,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const [verificationLevel, setVerificationLevel] = useState(guild.verificationLevel ?? 0);
   const [explicitContentFilter, setExplicitContentFilter] = useState(guild.explicitContentFilter ?? 0);
   const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
+  const [voiceRegion, setVoiceRegion] = useState(guild.voiceRegion || 'auto');
   const [banner, setBanner] = useState(guild.banner || null);
   const [splash, setSplash] = useState(guild.splash || null);
   const [accent, setAccent] = useState('#5865F2');
@@ -164,6 +165,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
     setVerificationLevel(guild.verificationLevel ?? 0);
     setExplicitContentFilter(guild.explicitContentFilter ?? 0);
     setMfaModeration(!!guild.mfaModeration);
+    setVoiceRegion(guild.voiceRegion || 'auto');
     setBanner(guild.banner || null);
     setSplash(guild.splash || null);
   }, [guild.id]);
@@ -204,6 +206,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         verificationLevel: Number(verificationLevel) || 0,
         explicitContentFilter: Number(explicitContentFilter) || 0,
         mfaModeration: !!mfaModeration,
+        voiceRegion,
       };
       const v = vanity.trim().toLowerCase();
       if (v !== (guild.vanityCode || '')) payload.vanityCode = v || null;
@@ -478,6 +481,28 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 
       {showSafety ? (
         <>
+      <div className="gs-grid-2">
+        <div className="field">
+          <label htmlFor="gs-voice-region">VOICE REGION</label>
+          <select
+            id="gs-voice-region"
+            data-testid="gs-voice-region"
+            value={voiceRegion}
+            disabled={!canManage}
+            onChange={(e) => setVoiceRegion(e.target.value)}
+          >
+            <option value="auto">Automatic (closest to the server)</option>
+            <option value="us-east">US East</option>
+            <option value="us-west">US West</option>
+            <option value="europe">Europe</option>
+            <option value="asia">Asia</option>
+            <option value="india">India</option>
+            <option value="brazil">Brazil</option>
+            <option value="sydney">Sydney</option>
+          </select>
+          <div className="settings-row-hint">Preferred region for voice calls in this server.</div>
+        </div>
+      </div>
       <div className="settings-subhead">Safety Setup</div>
       <div className="gs-grid-2">
         <div className="field">

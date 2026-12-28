@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
 import {
+  api,
   approveQrLogin,
   confirmEmailVerification,
   confirmPasswordReset,
@@ -25,7 +26,7 @@ import {
 import { signInWithPasskey } from './lib/webauthn.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
 import { applyAppearancePrefs, loadAppearancePrefs } from './lib/prefs.js';
-import { storageSet } from './lib/storage.js';
+import { storageGet, storageSet } from './lib/storage.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
 import DiscoveryView from './components/DiscoveryView.jsx';
 import TemplatePage from './components/TemplatePage.jsx';
@@ -1130,6 +1131,54 @@ export default function App() {
       cancelled = true;
     };
   }, [token]);
+
+  // Silent token renewal: refresh shortly before the JWT expires so long-lived
+  // sessions (including tabs that were offline) are not logged out.
+  useEffect(() => {
+    if (!token || !user) return undefined;
+    let timer = null;
+    let cancelled = false;
+    let expMs = 0;
+    try {
+      const parts = String(token).split('.');
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      expMs = Number(payload.exp) * 1000;
+    } catch {
+      expMs = 0;
+    }
+    if (!expMs) return undefined;
+    const remaining = expMs - Date.now();
+    if (remaining <= 0) return undefined;
+    const lead = Math.min(remaining / 2, 24 * 60 * 60 * 1000);
+    const delay = Math.max(5000, remaining - lead);
+    // setTimeout overflows above 2^31-1 ms (~24.8 days) and would fire at once,
+    // so long TTLs are chunked until we're inside the refresh window.
+    const MAX_TIMEOUT = 2000000000;
+    const refresh = async () => {
+      const left = expMs - Date.now();
+      const leftLead = Math.min(left / 2, 24 * 60 * 60 * 1000);
+      const wait = Math.max(5000, left - leftLead);
+      if (left > leftLead + 60000 && wait > MAX_TIMEOUT) {
+        timer = setTimeout(refresh, MAX_TIMEOUT);
+        return;
+      }
+      try {
+        const res = await api('/api/auth/refresh', { method: 'POST', token });
+        if (!cancelled && res && res.token) {
+          const remember = !!storageGet('token');
+          setToken(res.token, { remember });
+          setTokenState(res.token);
+        }
+      } catch {
+        /* keep the session; a real 401 will be handled by the unauthorized listener */
+      }
+    };
+    timer = setTimeout(refresh, Math.min(delay, MAX_TIMEOUT));
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [token, user]);
 
   const onAuth = useCallback((newToken, newUser, opts) => {
     setToken(newToken, opts || {});

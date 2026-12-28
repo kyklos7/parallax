@@ -251,6 +251,18 @@ export const SparkleIcon = ({ size = 20, ...p }) => (
   </Svg>
 );
 
+export const EyeIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 5C6.5 5 2.6 9.2 1.5 12c1.1 2.8 5 7 10.5 7s9.4-4.2 10.5-7C21.4 9.2 17.5 5 12 5Zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm0-2a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" fill="currentColor" />
+  </Svg>
+);
+
+export const EyeOffIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3.3 2 2 3.3l3.2 3.2C3.5 8.1 2.1 10 1.5 12c1.1 2.8 5 7 10.5 7 1.9 0 3.6-.5 5-1.2l3.7 3.7 1.3-1.3L3.3 2ZM12 16a4 4 0 0 1-3.7-2.4l1.5 1.5A2 2 0 0 0 12 14c.3 0 .6 0 .9-.1l1.5 1.5c-.7.4-1.5.6-2.4.6Zm0-11c5.5 0 9.4 4.2 10.5 7-.5 1.3-1.7 2.9-3.4 4.2l-1.5-1.5c1.2-.9 2-2.1 2.3-2.7-.8-1.9-3.3-5-7.9-5-.7 0-1.4.1-2 .2L8.4 5.6C9.5 5.2 10.7 5 12 5Z" fill="currentColor" />
+  </Svg>
+);
+
 export const HelpIcon = ({ size = 20, ...p }) => (
   <Svg size={size} {...p}>
     <path d="M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18Zm0 2a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z" fill="currentColor" />

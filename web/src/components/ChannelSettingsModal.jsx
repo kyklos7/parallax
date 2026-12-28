@@ -329,6 +329,7 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
   const [topic, setTopic] = useState(channel.topic || '');
   const [slowmode, setSlowmode] = useState(String(channel.slowmode || 0));
   const [nsfw, setNsfw] = useState(!!channel.nsfw);
+  const [accent, setAccent] = useState(channel.accent || '');
   const [parentId, setParentId] = useState(channel.parentId || '');
   const [busy, setBusy] = useState(false);
   const canManage = hasPerm(myPerms, 4);
@@ -353,6 +354,7 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
         slowmode: Number(slowmode) || 0,
         nsfw,
         parentId: parentId || null,
+        accent: accent || null,
       });
       toast('Channel updated', 'success');
       await onSaved?.(updated);
@@ -413,6 +415,26 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
                 placeholder="Let everyone know how to use this channel"
                 onChange={(e) => setTopic(e.target.value)}
               />
+            </div>
+            <div className="field">
+              <label htmlFor="cs-accent">CHANNEL ACCENT</label>
+              <div className="cs-accent-row">
+                <input
+                  id="cs-accent"
+                  type="color"
+                  data-testid="cs-accent"
+                  value={accent || '#5865f2'}
+                  disabled={!canManage}
+                  onChange={(e) => setAccent(e.target.value)}
+                />
+                <span className="cs-accent-hex">{accent ? accent.toUpperCase() : 'No accent'}</span>
+                {accent ? (
+                  <button type="button" className="btn btn-ghost btn-small" disabled={!canManage} onClick={() => setAccent('')}>
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+              <div className="settings-row-hint">Tints the channel header and its active row in the sidebar.</div>
             </div>
             <div className="gs-grid-2">
               <div className="field">

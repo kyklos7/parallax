@@ -1,9 +1,9 @@
 import React from 'react';
-import { CloseIcon, FileIcon, RetryIcon } from '../icons.jsx';
+import { CloseIcon, EyeIcon, EyeOffIcon, FileIcon, RetryIcon } from '../icons.jsx';
 import { formatBytesShort } from '../lib/upload.js';
 
 // Preview strip shown above the composer while files upload / are queued.
-export default function ComposerAttachments({ items, onRemove, onRetry }) {
+export default function ComposerAttachments({ items, onRemove, onRetry, onToggleSpoiler }) {
   if (!items.length) return null;
   return (
     <div className="attach-strip" role="list" aria-label="Attachments">
@@ -17,17 +17,20 @@ export default function ComposerAttachments({ items, onRemove, onRetry }) {
             role="listitem"
             className={`attach-item ${isImage ? 'is-image' : ''} ${failed ? 'is-failed' : ''} ${
               it.status === 'done' ? 'is-done' : ''
-            }`}
+            } ${it.spoiler ? 'is-spoiler' : ''}`}
             data-status={it.status}
             data-name={it.name}
           >
-            {isImage ? (
-              <img className="attach-thumb" src={it.preview} alt="" draggable="false" />
-            ) : (
-              <div className="attach-thumb attach-file">
-                <FileIcon size={26} />
-              </div>
-            )}
+            <div className="attach-thumb-wrap">
+              {isImage ? (
+                <img className="attach-thumb" src={it.preview} alt="" draggable="false" />
+              ) : (
+                <div className="attach-thumb attach-file">
+                  <FileIcon size={26} />
+                </div>
+              )}
+              {it.spoiler ? <span className="attach-spoiler-cover" aria-hidden="true">SPOILER</span> : null}
+            </div>
             <div className="attach-info">
               <div className="attach-name" title={it.name}>
                 {it.name}
@@ -52,6 +55,17 @@ export default function ComposerAttachments({ items, onRemove, onRetry }) {
                 </button>
               ) : null}
             </div>
+            <button
+              type="button"
+              className={`attach-spoiler-toggle ${it.spoiler ? 'active' : ''}`}
+              aria-label={it.spoiler ? `Remove spoiler from ${it.name}` : `Mark ${it.name} as spoiler`}
+              aria-pressed={!!it.spoiler}
+              title={it.spoiler ? 'Spoiler on — click to turn off' : 'Mark as spoiler'}
+              data-testid="attach-spoiler-toggle"
+              onClick={() => onToggleSpoiler && onToggleSpoiler(it.key)}
+            >
+              {it.spoiler ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
+            </button>
             <button
               type="button"
               className="attach-remove"

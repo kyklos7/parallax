@@ -1625,6 +1625,22 @@ export function VoiceDeviceSettings({ client, className = '' }) {
             onChange={(e) => client?.setSensitivity?.(Number(e.target.value))}
           />
         </label>
+        <label className="voice-field">
+          <span>Audio bitrate</span>
+          <select
+            className="voice-select"
+            data-testid="voice-bitrate"
+            aria-label="Voice audio bitrate"
+            value={snapshot.audioBitrate ? String(Math.round(snapshot.audioBitrate / 1000)) : '0'}
+            onChange={(e) => client?.setAudioBitrate?.(Number(e.target.value))}
+          >
+            <option value="0">Automatic</option>
+            <option value="64">64 kbps</option>
+            <option value="96">96 kbps</option>
+            <option value="128">128 kbps</option>
+            <option value="256">256 kbps</option>
+          </select>
+        </label>
         <div className="voice-field">
           <span>Push-to-talk keybind</span>
           <button

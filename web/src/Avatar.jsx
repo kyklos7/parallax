@@ -48,6 +48,9 @@ export default function Avatar({ user, size = 40, status = null, className = '' 
           <span>{initials(name)}</span>
         )}
       </div>
+      {user && user.avatarDecoration ? (
+        <span className={`avatar-deco deco-${user.avatarDecoration}`} aria-hidden="true" data-testid="avatar-decoration" />
+      ) : null}
       {status ? <span className={`status-dot status-${status}`} style={{ width: Math.max(10, Math.round(size / 3.2)), height: Math.max(10, Math.round(size / 3.2)) }} /> : null}
     </div>
   );

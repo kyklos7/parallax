@@ -11,6 +11,8 @@ import {
   DoorIcon,
   ParallaxMark,
   EditIcon,
+  EyeIcon,
+  EyeOffIcon,
   GIFIcon,
   GearIcon,
   GiftIcon,
@@ -104,6 +106,7 @@ import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './co
 import ServerRail from './components/ServerRail.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import { uploadFileWithProgress } from './lib/upload.js';
+import { nameCosmeticClass } from './lib/cosmetics.js';
 import { playSound, playAudioUrl, unlockAudio } from './lib/sounds.js';
 import { showDesktopNotification } from './lib/notifications.js';
 import { setFaviconBadge } from './lib/favicon.js';
@@ -121,6 +124,7 @@ import {
 import {
   API_BASE,
   ackChannel,
+  fetchMe,
   addReaction,
   addBoost,
   addGroupDmMember,
@@ -314,7 +318,7 @@ function Toggle({ checked, onChange, label }) {
 // channel sidebar
 // ---------------------------------------------------------------------------
 
-function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title, dragProps, actions }) {
+function SidebarChannelButton({ channel, className, onSelect, onContextMenu, children, title, dragProps, actions, accent = null }) {
   const lp = useLongPress(
     ({ clientX, clientY }) =>
       onContextMenu &&
@@ -329,8 +333,10 @@ function SidebarChannelButton({ channel, className, onSelect, onContextMenu, chi
   return (
     <div className="channel-row-wrap">
       <button
-        className={className}
+        className={`${className} ${accent ? 'has-accent' : ''}`}
         title={title}
+        style={accent ? { '--ch-accent': accent } : undefined}
+        data-accent={accent || undefined}
         onContextMenu={(e) => onContextMenu && onContextMenu(channel, e)}
         {...lp}
         {...(dragProps || {})}
@@ -564,6 +570,7 @@ function ChannelSidebar({
             className={`channel-row channel-voice ${active ? 'active' : ''} ${
               connectedHere ? 'voice-connected-row' : ''
             }`}
+            accent={c.accent || null}
             onSelect={() => onVoiceChannelClick && onVoiceChannelClick(c)}
             onContextMenu={onChannelContextMenu}
             title={connectedHere ? 'Voice connected' : `Join ${c.name}`}
@@ -642,6 +649,7 @@ function ChannelSidebar({
         className={`channel-row ${active ? 'active' : ''} ${
           dmUnreadCount(c.id, readStates, unreadLocal) ? 'has-unread' : ''
         }`}
+        accent={c.accent || null}
         onSelect={() => onSelectChannel(c.id)}
         onContextMenu={onChannelContextMenu}
         dragProps={dragProps}
@@ -1077,6 +1085,24 @@ function MessageAttachments({
   onSingleEmbedFail,
 }) {
   const [revealed, setRevealed] = useState({});
+  const spoilerFlags = (message.attachments || []).map((a) => (a && a.spoiler ? '1' : '0')).join(',');
+  const prevSpoilerFlags = useRef(spoilerFlags);
+  useEffect(() => {
+    const prev = prevSpoilerFlags.current.split(',');
+    prevSpoilerFlags.current = spoilerFlags;
+    const next = spoilerFlags.split(',');
+    setRevealed((prevRevealed) => {
+      let changed = false;
+      const copy = { ...prevRevealed };
+      next.forEach((flag, i) => {
+        if (flag === '1' && prev[i] === '0' && copy[i]) {
+          delete copy[i];
+          changed = true;
+        }
+      });
+      return changed ? copy : prevRevealed;
+    });
+  }, [spoilerFlags]);
   const voice = message.voiceMessage || message.voice_message || null;
   const allAttachments = (message.attachments || []).map((a) =>
     typeof a === 'string' ? { url: a, filename: String(a).split('/').pop(), contentType: '' } : a
@@ -1144,13 +1170,14 @@ function MessageAttachments({
                   key={i}
                   className={`msg-image-btn ${spoiler ? 'spoiler' : ''}`}
                   data-testid="attachment-image"
+                  data-spoiler={a.spoiler ? '1' : '0'}
                   title={a.altText || (spoiler ? 'Spoiler image — click to reveal' : name)}
                   onClick={() => {
                     if (spoiler) {
                       setRevealed((prev) => ({ ...prev, [i]: true }));
                       return;
                     }
-                    onOpenImage(url, a.altText || name);
+                    onOpenImage(url, a.altText || name, !!a.spoiler);
                   }}
                 >
                   <img src={url} alt={a.altText || (spoiler ? 'Spoiler image' : name)} loading="lazy" draggable="false" />
@@ -1158,11 +1185,65 @@ function MessageAttachments({
                 </button>
               );
             }
+            const coverSpoiler = !!a.spoiler && !revealed[i];
+            const reveal = () => setRevealed((prev) => ({ ...prev, [i]: true }));
             if (ct.startsWith('video/')) {
+              if (coverSpoiler) {
+                return (
+                  <button
+                    type="button"
+                    key={i}
+                    className="spoiler-cover-btn msg-video-spoiler"
+                    data-testid="attachment-spoiler-cover"
+                    data-kind="video"
+                    title="Spoiler video — click to reveal"
+                    aria-label={`Spoiler video ${name} — click to reveal`}
+                    onClick={reveal}
+                  >
+                    <span className="attachment-spoiler-cover">SPOILER</span>
+                  </button>
+                );
+              }
               return <video key={i} className="msg-video" src={url} controls preload="metadata" />;
             }
             if (ct.startsWith('audio/')) {
+              if (coverSpoiler) {
+                return (
+                  <button
+                    type="button"
+                    key={i}
+                    className="spoiler-cover-btn msg-audio-spoiler"
+                    data-testid="attachment-spoiler-cover"
+                    data-kind="audio"
+                    title="Spoiler audio — click to reveal"
+                    aria-label={`Spoiler audio ${name} — click to reveal`}
+                    onClick={reveal}
+                  >
+                    <VolumeIcon size={18} />
+                    <span className="spoiler-cover-name">{name}</span>
+                    <span className="attachment-spoiler-cover">SPOILER</span>
+                  </button>
+                );
+              }
               return <audio key={i} className="msg-audio" src={url} controls preload="metadata" />;
+            }
+            if (coverSpoiler) {
+              return (
+                <button
+                  type="button"
+                  key={i}
+                  className="spoiler-cover-btn msg-file-spoiler"
+                  data-testid="attachment-spoiler-cover"
+                  data-kind="file"
+                  title="Spoiler file — click to reveal"
+                  aria-label={`Spoiler file ${name} — click to reveal`}
+                  onClick={reveal}
+                >
+                  <FileIcon size={22} />
+                  <span className="spoiler-cover-name">{name}</span>
+                  <span className="attachment-spoiler-cover">SPOILER</span>
+                </button>
+              );
             }
             return (
               <FileAttachmentCard key={i} url={url} name={name} size={a.size} contentType={ct} />
@@ -1524,7 +1605,7 @@ function MessageRow({
         <div className="msg-body">
           {newGroup && !compact ? (
             <div className="msg-head">
-              <span className="msg-author">{name}</span>
+              <span className={`msg-author ${nameCosmeticClass(author)}`}>{name}</span>
               {ctx && ctx.guildTag ? (
                 <button
                   type="button"
@@ -1603,7 +1684,7 @@ function MessageRow({
               <div className="msg-content">
                 {compact && newGroup ? (
                   <span className="compact-prefix">
-                    <span className="msg-author">{name}</span>
+                    <span className={`msg-author ${nameCosmeticClass(author)}`}>{name}</span>
                     {isOwner ? (
                       <span className="msg-owner-badge" title="Server owner">
                         <CrownIcon size={12} />
@@ -1639,9 +1720,25 @@ function MessageRow({
               {showSingleEmbed ? null : (
                 <LinkPreviewCard content={message.content} messageId={message.id} />
               )}
-              {message.pending || message.failed ? (
-                <div className={`msg-send-state ${message.failed ? 'failed' : 'pending'}`} data-testid="msg-send-state">
-                  {message.failed ? (
+              {message.pending || message.failed || message.queued ? (
+                <div
+                  className={`msg-send-state ${message.failed ? 'failed' : message.queued ? 'queued' : 'pending'}`}
+                  data-testid="msg-send-state"
+                  data-queued={message.queued ? '1' : '0'}
+                >
+                  {message.queued ? (
+                    <>
+                      <span className="msg-pending-text">Queued — sends when you reconnect</span>
+                      <button
+                        type="button"
+                        className="msg-delete-local-btn"
+                        data-testid="msg-delete-local"
+                        onClick={() => onRemoveLocal && onRemoveLocal(message.id)}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  ) : message.failed ? (
                     <>
                       <span className="msg-failed-text">Failed to send{message.error ? ` — ${message.error}` : ''}</span>
                       <button
@@ -1879,8 +1976,10 @@ function Chat({
   onAcceptRules,
   onReportMessage,
   onEditAttachmentMeta,
+  onSetAttachmentSpoilers,
   onRetryMessage,
   onRemoveLocal,
+  wsStatus,
 }) {
   const [draft, setDraft] = useState('');
   const mirrorRef = useRef(null);
@@ -1924,6 +2023,9 @@ function Chat({
   const dragDepth = useRef(0);
   const attachmentsRef = useRef([]);
   attachmentsRef.current = attachments;
+  const queueRef = useRef([]);
+  const flushingRef = useRef(false);
+  const flushQueueRef = useRef(null);
   const scrollRef = useRef(null);
   const taRef = useRef(null);
   const atBottomRef = useRef(true);
@@ -2214,6 +2316,7 @@ function Chat({
       id: null,
       error: null,
       controller: null,
+      spoiler: /^SPOILER_/i.test(file.name || ''),
     }));
     attachmentsRef.current = [...attachmentsRef.current, ...newItems];
     setAttachments((prev) => [...prev, ...newItems]);
@@ -2239,6 +2342,10 @@ function Chat({
   function retryAttachment(key) {
     const target = attachmentsRef.current.find((it) => it.key === key);
     if (target && target.file) uploadItem(key, target.file);
+  }
+
+  function toggleAttachmentSpoiler(key) {
+    setAttachments((prev) => prev.map((it) => (it.key === key ? { ...it, spoiler: !it.spoiler } : it)));
   }
 
   function clearAttachments() {
@@ -2469,6 +2576,8 @@ function Chat({
     }
     const opts = {};
     if (readyAttachments.length) opts.attachmentIds = readyAttachments.map((a) => a.id);
+    const spoilerIds = readyAttachments.filter((a) => a.spoiler).map((a) => a.id);
+    if (spoilerIds.length) opts.spoilers = spoilerIds;
     let runExternal = null;
     if (cmdList.length && cmdToken !== null) {
       chooseCommand(cmdList[0]);
@@ -2735,6 +2844,24 @@ function Chat({
       ...(channel.type === 5 && canCrosspost && m.type !== 1 && !m.forwardedFrom
         ? [{ label: 'Publish', icon: <GiftIcon size={16} />, onClick: () => onCrosspost && onCrosspost(m) }]
         : []),
+      ...(m.author && m.author.id === user.id && onSetAttachmentSpoilers
+        ? (() => {
+            const imgs = (m.attachments || []).filter(
+              (a) =>
+                /^image\//.test(a.contentType || a.content_type || '') ||
+                /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(a.url || '')
+            );
+            if (!imgs.length) return [];
+            const allSpoilered = imgs.every((a) => a.spoiler);
+            return [
+              {
+                label: allSpoilered ? 'Remove spoiler' : 'Add spoiler',
+                icon: <EyeOffIcon size={16} />,
+                onClick: () => onSetAttachmentSpoilers(m, !allSpoilered),
+              },
+            ];
+          })()
+        : []),
       ...(m.author && m.author.id === user.id && (m.attachments || []).length && onEditAttachmentMeta
         ? [{ label: 'Edit Attachment Details…', icon: <EditIcon size={16} />, onClick: () => onEditAttachmentMeta(m) }]
         : []),
@@ -2887,7 +3014,7 @@ function Chat({
         onEditSave={saveEdit}
         onEditCancel={() => setEditingId(null)}
         onDelete={onDelete}
-        onOpenImage={(src, alt) => setLightbox({ src, alt })}
+        onOpenImage={(src, alt, spoiler) => setLightbox({ src, alt, spoiler: !!spoiler })}
         onOpenMenu={openMessageMenu}
         onToggleReaction={reactWithPop}
         onJump={jumpTo}
@@ -2904,7 +3031,11 @@ function Chat({
 
   return (
     <>
-      <header className={`chat-header ${isDm ? 'dm-chat-header' : ''}`}>
+      <header
+        className={`chat-header ${isDm ? 'dm-chat-header' : ''} ${!isDm && channel.accent ? 'has-accent' : ''}`}
+        style={!isDm && channel.accent ? { '--ch-accent': channel.accent } : undefined}
+        data-accent={!isDm ? channel.accent || undefined : undefined}
+      >
         {isDm ? (
           <>
             <Avatar
@@ -3391,7 +3522,12 @@ function Chat({
             </button>
           </div>
         ) : null}
-        <ComposerAttachments items={attachments} onRemove={removeAttachment} onRetry={retryAttachment} />
+        <ComposerAttachments
+          items={attachments}
+          onRemove={removeAttachment}
+          onRetry={retryAttachment}
+          onToggleSpoiler={toggleAttachmentSpoiler}
+        />
         {draftMentions.length ? (
           <div className="composer-mention-preview" data-testid="mention-preview" aria-label="Mentions in message">
             <span className="cmp-label">Mentioning</span>
@@ -3643,7 +3779,9 @@ function Chat({
           </div>
         </div>
       ) : null}
-      {lightbox ? <Lightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} /> : null}
+      {lightbox ? (
+        <Lightbox src={lightbox.src} alt={lightbox.alt} spoiler={!!lightbox.spoiler} onClose={() => setLightbox(null)} />
+      ) : null}
       {menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} header={menu.header} onClose={() => setMenu(null)} /> : null}
       {deleteConfirm ? (
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setDeleteConfirm(null)}>
@@ -3742,7 +3880,7 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, priority
     >
       <Avatar user={{ ...member.user, displayName: name }} size={32} status={member.status} />
       <span className="member-row-text">
-        <span className="member-name" style={color ? { color } : undefined}>
+        <span className={`member-name ${nameCosmeticClass(member.user)}`} style={color ? { color } : undefined}>
           {iconRole ? <RoleIcon role={iconRole} size={14} /> : null}
           {name}
         </span>
@@ -4435,6 +4573,63 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [customStickers, setCustomStickers] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
+  // Keep the signed-in user's cosmetic fields in sync across already-rendered
+  // messages and member lists after they save something in Settings.
+  useEffect(() => {
+    const uid = user && user.id;
+    if (!uid) return;
+    const cosmetics = {
+      displayNameStyle: user.displayNameStyle || null,
+      avatarDecoration: user.avatarDecoration || null,
+      nameplate: user.nameplate || null,
+      profileEffect: user.profileEffect || null,
+      profileWidgets: user.profileWidgets || [],
+    };
+    setMessages((prev) => {
+      let changed = false;
+      const next = prev.map((m) => {
+        if (!m.author || m.author.id !== uid) return m;
+        changed = true;
+        return {
+          ...m,
+          author: {
+            ...m.author,
+            ...cosmetics,
+            displayName: user.displayName || m.author.displayName,
+            username: user.username || m.author.username,
+            avatar: user.avatar ?? m.author.avatar,
+          },
+        };
+      });
+      return changed ? next : prev;
+    });
+    setGuilds((prev) =>
+      prev.map((g) => {
+        const members = g.members || [];
+        if (!members.some((m) => m.user && m.user.id === uid)) return g;
+        return {
+          ...g,
+          members: members.map((m) =>
+            m.user && m.user.id === uid
+              ? {
+                  ...m,
+                  user: {
+                    ...m.user,
+                    ...cosmetics,
+                    displayName: user.displayName || m.user.displayName,
+                    avatar: user.avatar ?? m.user.avatar,
+                  },
+                }
+              : m
+          ),
+        };
+      })
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.id, user.displayName, user.username, user.avatar, user.displayNameStyle, user.avatarDecoration, user.nameplate, user.profileEffect, user.profileWidgets]);
+  const queueRef = useRef([]);
+  const flushingRef = useRef(false);
+  const flushQueueRef = useRef(null);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -4686,6 +4881,39 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 4000);
   }, []);
+
+  const setAttachmentSpoilers = useCallback(
+    async (m, spoiler) => {
+      const imgs = (m.attachments || []).filter(
+        (a) =>
+          /^image\//.test(a.contentType || a.content_type || '') ||
+          /\.(png|jpe?g|gif|webp|avif)(\?|$)/i.test(a.url || '')
+      );
+      if (!imgs.length) return;
+      for (const a of imgs) {
+        try {
+          const updated = await patchAttachmentMeta(m.id, a.id, { spoiler: !!spoiler });
+          setMessages((prev) =>
+            prev.map((mm) =>
+              mm.id === m.id
+                ? {
+                    ...mm,
+                    attachments: (mm.attachments || []).map((aa) =>
+                      aa.id === a.id ? { ...aa, ...(updated || {}), spoiler: !!spoiler } : aa
+                    ),
+                  }
+                : mm
+            )
+          );
+        } catch (err) {
+          showToast(err.message || 'Could not update that attachment');
+          return;
+        }
+      }
+      showToast(spoiler ? 'Spoiler added' : 'Spoiler removed', 'success');
+    },
+    [showToast]
+  );
 
   useEffect(
     () => () => {
@@ -6401,17 +6629,93 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }, []);
 
+  const applySpoilers = useCallback(async (messageId, ids) => {
+    if (!messageId || !ids || !ids.length) return;
+    for (const aid of ids) {
+      try {
+        const updated = await patchAttachmentMeta(messageId, aid, { spoiler: true });
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId
+              ? {
+                  ...m,
+                  attachments: (m.attachments || []).map((a) =>
+                    a.id === aid ? { ...a, ...(updated || {}), spoiler: true } : a
+                  ),
+                }
+              : m
+          )
+        );
+      } catch {
+        /* message is already sent; spoiler flag is best-effort */
+      }
+    }
+  }, []);
+
+  const flushQueue = useCallback(async () => {
+    if (flushingRef.current) return;
+    const sock = wsRef.current;
+    if (!sock || sock.readyState !== WebSocket.OPEN) return;
+    flushingRef.current = true;
+    try {
+      while (queueRef.current.length) {
+        const item = queueRef.current[0];
+        try {
+          const msg = item.simple
+            ? await sendMessage(item.cid, item.content, item.payload.nonce, item.payload.replyTo)
+            : await sendMessageFull(item.cid, item.payload);
+          queueRef.current.shift();
+          if (channelRef.current === item.cid) {
+            setMessages((prev) => {
+              const without = prev.filter((m) => m.id !== item.tempId);
+              if (without.some((m) => m.id === msg.id)) return without;
+              return [...without, msg];
+            });
+          }
+          if (item.spoilers && item.spoilers.length) applySpoilers(msg.id, item.spoilers);
+        } catch (err) {
+          if (!err || !err.status) break; // offline again: keep the queue for the next reconnect
+          queueRef.current.shift();
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === item.tempId
+                ? { ...m, queued: false, pending: false, failed: true, error: (err && err.message) || 'Could not send' }
+                : m
+            )
+          );
+        }
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [applySpoilers]);
+  flushQueueRef.current = flushQueue;
+
+  useEffect(() => {
+    if (wsStatus === 'connected') {
+      try {
+        flushQueueRef.current?.();
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [wsStatus]);
+
   const handleSend = useCallback(
     async (content, replyTo, opts = {}) => {
       const cid = channelRef.current;
       if (!cid) return;
       const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const attachmentIds = Array.isArray(opts.attachmentIds) ? opts.attachmentIds.filter(Boolean) : [];
+      const spoilers = Array.isArray(opts.spoilers) ? opts.spoilers.filter(Boolean) : [];
+      const simple = !(opts.tts || attachmentIds.length || opts.stickerId);
       const tempId = `temp-${nonce}`;
       const replyMsg = replyTo ? messagesRef.current.find((m) => m.id === replyTo) : null;
       const voiceMeta = opts.voiceDurationMs
         ? { durationMs: opts.voiceDurationMs, waveform: opts.waveform || null }
         : null;
+      const sock = wsRef.current;
+      const socketOpen = !!(sock && sock.readyState === WebSocket.OPEN);
       const temp = {
         id: tempId,
         nonce,
@@ -6424,7 +6728,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           avatar: user.avatar || null,
         },
         createdAt: Date.now(),
-        pending: true,
+        pending: socketOpen,
+        ...(socketOpen ? {} : { queued: true }),
         ...(opts.tts ? { tts: true } : {}),
         ...(replyTo
           ? {
@@ -6465,24 +6770,55 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ...(opts.stickerId ? { stickerId: opts.stickerId } : {}),
         ...(voiceMeta ? { voiceDurationMs: voiceMeta.durationMs, ...(voiceMeta.waveform ? { waveform: voiceMeta.waveform } : {}) } : {}),
       });
+      const queuePayload = { tempId, cid, payload: buildPayload(), simple, content, spoilers };
       // Optimistic append: the bubble appears immediately and is reconciled
       // with the API/WS message by nonce (or marked failed with retry/delete).
-      setMessages((prev) => [...prev, temp]);
+      setMessages((prev) => {
+        const item = {
+          ...temp,
+          ...(socketOpen ? {} : { _payload: { ...queuePayload } }),
+        };
+        return [...prev, item];
+      });
+      if (!socketOpen) {
+        // Gateway is down: hold the message and flush in order once it reconnects.
+        queueRef.current.push(queuePayload);
+        return;
+      }
       try {
-        const msg =
-          opts.tts || attachmentIds.length || opts.stickerId
-            ? await sendMessageFull(cid, buildPayload())
-            : await sendMessage(cid, content, nonce, replyTo);
+        const msg = simple
+          ? await sendMessage(cid, content, nonce, replyTo)
+          : await sendMessageFull(cid, buildPayload());
         setMessages((prev) => {
           const cleaned = prev.filter(
             (m) => m.id !== tempId && !(String(m.id).startsWith('temp-') && m.nonce === nonce)
           );
           return cleaned.some((m) => m.id === msg.id) ? cleaned : [...cleaned, msg];
         });
+        if (spoilers.length) applySpoilers(msg.id, spoilers);
       } catch (err) {
         if (err && (err.code === 'RULES_NOT_ACCEPTED' || err.status === 429)) {
           setMessages((prev) => prev.filter((m) => m.id !== tempId));
           throw err;
+        }
+        if (!err || !err.status) {
+          // Network failure: queue and auto-flush after reconnect.
+          queueRef.current.push(queuePayload);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempId
+                ? {
+                    ...m,
+                    pending: false,
+                    queued: true,
+                    failed: false,
+                    error: null,
+                    _payload: { ...queuePayload },
+                  }
+                : m
+            )
+          );
+          return;
         }
         setMessages((prev) =>
           prev.map((m) =>
@@ -6492,28 +6828,31 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   pending: false,
                   failed: true,
                   error: (err && err.message) || 'Could not send',
-                  _payload: { cid, payload: buildPayload(), tempId, simple: !(opts.tts || attachmentIds.length || opts.stickerId), content },
+                  _payload: { ...queuePayload },
                 }
               : m
           )
         );
       }
     },
-    [user]
+    [user, applySpoilers]
   );
 
   const handleRetryMessage = useCallback(async (message) => {
     if (!message || !message._payload) return;
-    const { cid, payload, tempId, simple } = message._payload;
-    setMessages((prev) => prev.map((m) => (m.id === tempId ? { ...m, pending: true, failed: false, error: null } : m)));
+    const { cid, payload, tempId, simple, content, spoilers } = message._payload;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === tempId ? { ...m, pending: true, queued: false, failed: false, error: null } : m))
+    );
     try {
       const msg = simple
-        ? await sendMessage(cid, payload.content, payload.nonce, payload.replyTo)
+        ? await sendMessage(cid, content ?? payload.content, payload.nonce, payload.replyTo)
         : await sendMessageFull(cid, payload);
       setMessages((prev) => {
         const cleaned = prev.filter((m) => m.id !== tempId && !(String(m.id).startsWith('temp-') && m.nonce === payload.nonce));
         return cleaned.some((m) => m.id === msg.id) ? cleaned : [...cleaned, msg];
       });
+      if (spoilers && spoilers.length) applySpoilers(msg.id, spoilers);
     } catch (err) {
       setMessages((prev) =>
         prev.map((m) =>
@@ -6523,9 +6862,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         )
       );
     }
-  }, []);
+  }, [applySpoilers]);
 
   const handleRemoveLocalMessage = useCallback((id) => {
+    queueRef.current = queueRef.current.filter((it) => it.tempId !== id);
     setMessages((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
@@ -7951,6 +8291,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 })
               }
               onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
+              onSetAttachmentSpoilers={setAttachmentSpoilers}
+              wsStatus={wsStatus}
             />
           </main>
         ) : dmId ? (
@@ -8159,6 +8501,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                     })
                   }
                   onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
+              onSetAttachmentSpoilers={setAttachmentSpoilers}
+              wsStatus={wsStatus}
                 />
               ) : (
                 <div className="chat-empty">

@@ -22,8 +22,8 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] A15 Activity status (current activity, "Listen to Spotify"-style rich presence fields)
 - [x] A16 Profile popout card: avatar, banner, status, custom status, about me, mutual friends, mutual servers, message/voice buttons
 - [x] A17 ★Animated avatars & animated banners
-- [ ] A18 ★Profile themes/accent gradients, avatar decorations, nameplates
-- [ ] A19 ★Display name styles (font/effect presets)
+- [x] A18 ★Profile themes/accent gradients, avatar decorations, nameplates
+- [x] A19 ★Display name styles (font/effect presets)
 - [x] A20 Per-server profiles: server avatar, server banner, server bio
 - [x] A21 Badges (cosmetic, earnable, all free) + badge picker
 - [x] A22 Connections: link external accounts (GitHub/Steam/Twitch/YouTube/X/etc. via OAuth or URL), show on profile
@@ -87,7 +87,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] D13 Forum channels: posts list/grid, tags, sort, guidelines, create post, hide-after-inactivity
 - [x] D14 Stage channels: audience/speaker roles, raise hand, request to speak, invite to speak, stage view
 - [x] D15 Media channels: attachment-first posting rules
-- [ ] D16 Channel "Customize"/channel themes? (server themes + per-channel accent where present)
+- [x] D16 Channel "Customize"/channel themes? (server themes + per-channel accent where present)
 - [x] D17 Favorites/bookmarks: star channels, favorites section in sidebar, reorder
 - [x] D18 Channel link sharing/copy ID
 
@@ -105,7 +105,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] E11 ★Custom emoji: upload (animated GIF), manage in server settings, use anywhere/all servers
 - [x] E12 ★Stickers: upload, sticker picker, send as sticker message, manage in server settings
 - [x] E13 GIF picker via KLIPY (trending, search, send; KLIPY app key client-side, attribution footer; testing key capped 100 req/h until Production access on partner.klipy.com)
-- [ ] E14 Slash commands: "/" autocomplete, built-ins (/gif /tts /spoiler /me /shrug /nick /tableflip /unflip /join? /leave?), command list
+- [x] E14 Slash commands: "/" autocomplete, built-ins (/gif /tts /spoiler /me /shrug /nick /tableflip /unflip /join? /leave?), command list
 - [x] E15 Application command support (bot-registered commands) with args, pickers, response UI
 - [x] E16 Pins: pin/unpin, pinned panel, jump, system message on pin
 - [x] E17 Attachments: file picker, drag-drop, clipboard paste, multiple files, previews before send, progress, retry/cancel
@@ -156,11 +156,11 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] F19 Ring tones/join/leave/stream sounds + volume
 - [x] F20 E2EE voice — DECIDED (Kyklos 2026-12-28): mesh WebRTC is peer-to-peer DTLS-SRTP (no server in media path); ship honest 'peer-to-peer encrypted' label + per-call safety code verification; full DAVE/SFrame deferred until an SFU exists
 - [ ] F21 TURN done (coturn on VM, ephemeral HMAC creds via /api/voice/config, turn.parallax.kyklos.dev:3478, relay UDP 49160-49200 open, allocation verified); SFU for >4 video / >8 audio still pending
-- [ ] F22 Voice regions selection, connection stats (RTT/loss), reconnect handling
+- [x] F22 Voice regions selection, connection stats (RTT/loss), reconnect handling
 - [x] F23 Streamer mode (hide personal info, disable sounds/notifications)
 - [x] F24 Overlay? (web overlay not feasible → in-app mini overlay/PiP; decide)
 - [ ] F25 Activities in voice: Watch Together (synced video), in-call mini-apps (e.g. whiteboard/trivia), app launcher in voice channel
-- [ ] F26 Game/activity detection & rich presence (manual activity + set current game)
+- [x] F26 Game/activity detection & rich presence (manual activity + set current game)
 
 ## G. Roles, permissions & member management
 - [x] G1 Role create/edit/delete, name, color (preset palette + custom hex + gradient?), hoist, mentionable, position drag-reorder
@@ -208,14 +208,14 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] I11 Context menus everywhere (guild, channel, user, message, member, role, emoji, etc.) with keyboard accessibility
 - [x] I12 Tooltips (300ms delay, 1–2 lines), focus rings, screen-reader labels/ARIA live regions
 - [x] I13 User settings: My Account, Profiles, Privacy & Safety, Authorized Apps, Devices, Connections, Notifications, Appearance, Accessibility, Voice & Video, Video Background, Keybinds, Language, Advanced, Activity Status, Streamer Mode, Developer
-- [ ] I14 Privacy & Safety: safe DMs (friends only/server members/everyone), friend request rules, blocked users, filtered DMs, analytics/usage toggles, report/block flows
-- [ ] I15 Voice & Video settings: input/output devices, mic test, input mode, sensitivity, noise suppression, echo cancel, auto gain, camera preview, video background, stream quality, codec/bitrate
+- [x] I14 Privacy & Safety: safe DMs (friends only/server members/everyone), friend request rules, blocked users, filtered DMs, analytics/usage toggles, report/block flows
+- [x] I15 Voice & Video settings: input/output devices, mic test, input mode, sensitivity, noise suppression, echo cancel, auto gain, camera preview, video background, stream quality, codec/bitrate
 - [x] I16 Advanced: hardware acceleration (browser-level note), dev tools toggle, clear cache/reload
 - [x] I17 Desktop-style layout: custom titlebar? (not in browser) → fluid viewport, min 1024 width, drag-resizable sidebar widths
 - [x] I18 Mobile/touch responsive layout: slide-over rail + sidebar, back navigation, long-press context menus, bottom sheet settings
 - [x] I19 PWA: manifest, installable, service worker cache, offline splash
 - [x] I20 Sounds: UI sound effects (send, join/leave voice, mute, call ring, mention) with master volume + per-sound toggles
-- [ ] I21 Offline/reconnection UX: reconnecting banner, message queue, resync on reconnect
+- [x] I21 Offline/reconnection UX: reconnecting banner, message queue, resync on reconnect
 - [x] I22 Onboarding experience for new users (welcome tour / "get started" checklist)
 
 ## J. Extras & Discord's 2025–2026 surface
@@ -223,17 +223,17 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] J2 Threads inbox / "Threads" view (all subscribed threads)
 - [x] J3 Forum channels (D13): tags, post layout list/grid, guidelines, sort by recent/activity, "hide after inactivity", pin posts, create post modal
 - [x] J4 Pins & bookmarks/favorites (Discord "Favorites"): save messages/channels, favorites panel, sidebar section
-- [ ] J5 Scheduled events (C20): create/edit/cancel, recurring, location/channel, RSVP (Yes/Interested/No), start/end notifications, event cards
+- [x] J5 Scheduled events (C20): create/edit/cancel, recurring, location/channel, RSVP (Yes/Interested/No), start/end notifications, event cards
 - [x] J6 Stickers & sticker packs, soundboard (E12/F17), super reactions (E10)
-- [ ] J7 Slash commands & built-in utility commands (E14), bot/app command framework (E15)
+- [x] J7 Slash commands & built-in utility commands (E14), bot/app command framework (E15)
 - [x] J8 Bots & apps: bot user accounts, token auth, REST bot API, gateway intents, webhooks (incoming/outgoing?), slash/component interactions, app directory listing page (basic)
-- [x] J9 Activities: Watch Together (YouTube sync), in-voice games/apps (trivia/whiteboard), app launcher (F25)
+- [ ] J9 Activities: Watch Together (YouTube sync), in-voice games/apps (trivia/whiteboard), app launcher (F25)
 - [x] J10 Quests / Orbs / Nitro-equivalents? → decorative free equivalents: badges, boost levels, cosmetics; **no purchases**
 - [x] J11 Server discovery, tags, templates, vanity URL (C3/C9/C11/C12/C14)
 - [x] J12 Server showcase/community pages? (public invite landing pages `/invite/:code` with server preview) — yes, public invite page
 - [x] J13 Invite landing page (web, logged out): server card, members online, join CTA (part of C2)
 - [x] J14 Connections/rich presence integrations (A15/A22)
-- [ ] J15 Game detection → activity status (F26)
+- [x] J15 Game detection → activity status (F26)
 - [x] J16 Reusable "Server Guide" / welcome screen / onboarding flow (C15)
 - [x] J17 "What's New" changelog panel / announcements from Parallax (nice-to-have)
 - [x] J18 Report a problem / user & server reporting flow into local admin queue
@@ -242,7 +242,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 
 ## K. Non-functional / launch quality
 - [ ] K1 Performance: <100ms message round-trip, virtualized long message lists, avatars lazy-loaded
-- [ ] K2 Security: scrypt passwords, JWT expiry/refresh, rate limits, input validation, XSS-safe markdown, permission checks on every REST/WS action, upload type/size checks
+- [x] K2 Security: scrypt passwords, JWT expiry/refresh, rate limits, input validation, XSS-safe markdown, permission checks on every REST/WS action, upload type/size checks
 - [x] K3 Data integrity: SQLite migrations, backups, foreign keys, message ordering/IDs
 - [ ] K4 Accessibility audit (axe), keyboard-only navigation, focus management in modals
 - [ ] K5 Cross-browser check (Chromium, Firefox, Safari-ish via WebKit engine), screen sizes 360px→4K
@@ -261,7 +261,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [x] L6 Friend request note (attach note to request; show in incoming list) (Now, backend)
 - [x] L7 "Move to…" server/folder/channel category from context menus; reorder folders (Now)
 - [ ] L8 Profile Board / widgets (up to 10: activity, game collection, wishlist) (Next)
-- [ ] L9 Profile Effects (animated whole-profile effect) + full-size avatar viewer + "Friends Since" (Next)
+- [x] L9 Profile Effects (animated whole-profile effect) + full-size avatar viewer + "Friends Since" (Next)
 - [x] L10 Badge directory: browse badges, rarity labels, hide/show, progress (Next)
 - [ ] L11 Server Tag on display name (3 boosts; click opens server info/join) (Next)
 - [ ] L12 @game mentions + Game Profile pages (Next/later)

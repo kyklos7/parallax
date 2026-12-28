@@ -411,6 +411,29 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             >
               {banner ? null : <span className="gs-brand-empty">No banner image</span>}
             </div>
+            <div className="gs-swatch-grid" role="radiogroup" aria-label="Banner colour">
+              {[
+                '#5865F2', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
+                '#9B59B6', '#3BA55D', '#57F287', '#00A8FC', '#1E1F22',
+              ].map((sw) => (
+                <button
+                  key={sw}
+                  type="button"
+                  role="radio"
+                  aria-checked={String(accent).toLowerCase() === sw.toLowerCase()}
+                  aria-label={`Banner colour ${sw}`}
+                  className={`gs-swatch ${String(accent).toLowerCase() === sw.toLowerCase() ? 'active' : ''}`}
+                  style={{ background: sw }}
+                  disabled={!canManage}
+                  onClick={() => {
+                    setAccent(sw);
+                    updateGuildTheme(guild.id, { accent: sw, gradient: null })
+                      .then(() => toast('Banner colour updated', 'success'))
+                      .catch(() => {});
+                  }}
+                />
+              ))}
+            </div>
             <div className="gs-icon-actions">
               <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
                 {banner ? 'Change Banner' : 'Upload Banner'}

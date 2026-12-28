@@ -4448,8 +4448,7 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
   if (restOnline.length) {
     groups.push({
       key: 'online',
-      label: 'Members',
-      subLabel: 'Online',
+      label: 'Online',
       count: restOnline.length,
       members: restOnline,
     });
@@ -4491,8 +4490,7 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
               >
                 {g.icon ? <RoleIcon icon={g.icon} size={14} /> : g.role ? <span className="member-group-dot" style={{ background: g.color || 'var(--muted-2)' }} /> : null}
                 <span className="member-group-label">{g.label}</span>
-                <span className="member-group-count" aria-label={`${g.count} members`}>{g.count}</span>
-                {g.subLabel ? <span className="member-group-sub">{g.subLabel}</span> : null}
+                <span className="member-group-count" aria-label={`${g.count} members`}>— {g.count}</span>
               </div>
               {g.members.map(row)}
             </div>

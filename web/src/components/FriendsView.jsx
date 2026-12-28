@@ -410,7 +410,10 @@ export default function FriendsView({
               role="tab"
               aria-selected={tab === t.id}
               className={`friends-tab ${tab === t.id ? 'active' : ''}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                setAddOpen(false);
+              }}
             >
               {t.label}
             </button>

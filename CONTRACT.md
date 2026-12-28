@@ -41,6 +41,7 @@ IDs are decimal snowflakes encoded as **strings**. Timestamps are epoch **millis
   "parentId": null,            // category channel id, or null
   "topic": "",
   "nsfw": false,
+  "status": null,              // voice/stage channel status text or null
   "createdAt": 1700000000000,
   "recipients": null,          // DM/GROUP_DM only: [User]
   "ownerId": null,             // GROUP_DM only
@@ -127,8 +128,10 @@ Same shape as GuildMember: `{ user, nickname, roles, joinedAt, timeoutUntil, sta
 ### VoiceState
 ```json
 { "userId": "u1", "guildId": "111", "channelId": "222", "selfMute": false,
-  "selfDeaf": false, "video": false, "streaming": false }
+  "selfDeaf": false, "serverMute": false, "serverDeaf": false, "suppress": false,
+  "video": false, "streaming": false }
 ```
+`serverMute`/`serverDeaf` are moderator-controlled only (own `VOICE_STATE_UPDATE` can never clear them). `suppress: true` = stage audience; `false` = stage speaker.
 `channelId` null means not in voice.
 ### ReadState
 ```json
@@ -488,6 +491,8 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `VOICE_STATE_LIST` | `{guildId,channelId,states:[VoiceState]}` (sent to joiner after `VOICE_JOIN`) |
 | `VOICE_STATE_UPDATE` | `VoiceState` |
 | `VOICE_SIGNAL` | `{fromUserId,data}` |
+| `STAGE_STATE_UPDATE` | `{channelId,speakers:[userId],requests:[{userId,requestedAt}],audienceCount}` |
+| `ACTIVITY_STATE_UPDATE` | `{channelId,activity:{kind,url,positionMs,playing,hostId,startedAt,updatedAt}\|null}` |
 | `THREAD_UPDATE` | `{guildId,thread:Channel}` (rename/archive/unarchive/lock/pin/tags or message activity updates) |
 | `THREAD_DELETE` | `{guildId,threadId,parentId}` |
 | `THREAD_MEMBERS_UPDATE` | `{guildId,threadId,added:[userId],removed:[userId]}` |
@@ -522,6 +527,9 @@ Fan-out rules (security — phase 2):
 | `VOICE_SIGNAL` | `{toUserId,data}` | Relays `{type:"VOICE_SIGNAL",data:{fromUserId,data}}` to `toUserId` (must be in the same voice channel, else dropped/ERROR). |
 | `INTERACTION_RESPONSE` | `{interactionId,type,data}` (bot token only) | Responds to a pending interaction (types 1/4/5); posts bot message and broadcasts `MESSAGE_CREATE` when type 4. |
 | `SOUNDBOARD_SEND` | `{channelId,soundId}` | Broadcasts `VOICE_SOUNDBOARD_SEND` to the voice channel's viewers; requires being in that voice channel. |
+| `ACTIVITY_START` | `{channelId,activity:"watch_together",url,positionMs?,playing?}` | Starts a shared activity (host = caller); requires being in that voice channel and `USE_EMBEDDED_ACTIVITIES` (bit 39) in guilds; broadcasts `ACTIVITY_STATE_UPDATE`. |
+| `ACTIVITY_UPDATE` | `{channelId,playing?,positionMs?,url?}` | Host or guild mod (MANAGE_CHANNELS/MOVE_MEMBERS) updates; broadcasts `ACTIVITY_STATE_UPDATE`. |
+| `ACTIVITY_STOP` | `{channelId}` | Host/mod ends; broadcasts `ACTIVITY_STATE_UPDATE {channelId,activity:null}`. |
 
 Disconnect: any voice state owned by the closed connection is cleared and `VOICE_STATE_UPDATE {channelId:null}` is broadcast. Multiple connections per user are allowed; presence is online if ≥1 connection; voice state belongs to the connection.
 
@@ -589,6 +597,18 @@ Gating: guild-scoped commands can only be registered (`POST /api/apps/@me/comman
 
 ### Event auto-recurrence
 `Event` gains `parentEventId` (root id for generated occurrences, null for roots) and `occurrenceIndex` (0 root, 1..n). Recurring root events (`recurrence.frequency` daily/weekly/monthly, `interval`, optional `count`, `byWeekday`, `until`) materialize up to **10 future occurrences** at creation, on event reads, and via a 60s background tick; occurrences copy channel/entity/location/duration and are idempotent (unique on parent+start). RSVPs on the root are copied to occurrences at materialization and propagated on later `PUT/DELETE .../interested`. `PATCH` root to `status:"CANCELED"` (or `DELETE` root) cancels future scheduled occurrences and emits `GUILD_SCHEDULED_EVENT_UPDATE` for each; generation stops at `recurrence.count` or `recurrence.until`. Audit includes `APP_INSTALL`, `APP_UNINSTALL`; WS adds `GUILD_APP_INSTALL`, `GUILD_APP_UNINSTALL`.
+
+## Phase 5 additions (voice moderation, stages, activities, voice status, guild safety)
+
+**Guild voice moderation** (G10/F7): `PATCH /api/guilds/:gid/voice-states/:uid {mute?,deaf?,channelId?}` — requires `MUTE_MEMBERS` / `DEAFEN_MEMBERS` / `MOVE_MEMBERS` respectively; target must be in voice in that guild (else `404 User not in voice`); `channelId` must be a voice/stage channel of the guild (stage joins as audience); `channelId:null` disconnects. `DELETE /api/guilds/:gid/voice-states/:uid` (MOVE_MEMBERS) disconnects → broadcasts `VOICE_STATE_UPDATE {channelId:null}`. Flags `serverMute/serverDeaf` are serialized in all voice states, `READY.voiceStates`, and `VOICE_STATE_UPDATE`; a user's own `VOICE_STATE_UPDATE` only changes selfMute/selfDeaf/video/streaming. Audit actions: `VOICE_MUTE`, `VOICE_DEAF`, `VOICE_MOVE`, `VOICE_DISCONNECT`.
+
+**Stage channels (type 13; F16)**: join via `VOICE_JOIN` → `suppress:true` (audience); `VOICE_STATE_LIST` includes `stage:{speakers,requests,audienceCount}` and `activity`. REST: `GET /api/channels/:id/stage` → `{channelId,speakers:[userId],requests:[{userId,requestedAt}],audienceCount}`; `POST /api/channels/:id/stage/request` (in-voice, `REQUEST_TO_SPEAK` bit 32) → stage state; `DELETE /api/channels/:id/stage/request`; `PATCH /api/channels/:id/stage/requests/:uid {approve?}` (MUTE_MEMBERS or MOVE_MEMBERS; approve → speaker `suppress:false`, `approve:false` denies); `POST /api/channels/:id/stage/speakers/:uid` promotes (target must be in the stage); `DELETE /api/channels/:id/stage/speakers/:uid` demotes to audience. Changes broadcast `VOICE_STATE_UPDATE` and `STAGE_STATE_UPDATE` to channel viewers. Audit: `STAGE_SPEAKER_ADD`, `STAGE_SPEAKER_REMOVE`, `STAGE_REQUEST_DENY`.
+
+**Activities (Watch Together; F25/J9)**: WS `ACTIVITY_START/UPDATE/STOP` (see client events) on guild or DM voice channels for users currently in that voice channel; guild users need `USE_EMBEDDED_ACTIVITIES` (bit 39) to start; host = starter, guild mods (MANAGE_CHANNELS/MOVE_MEMBERS) may also update/stop. State is in-memory per channel, broadcast via `ACTIVITY_STATE_UPDATE` to channel viewers/participants, included in `VOICE_STATE_LIST.activity` on join, and readable via `GET /api/channels/:id/activity` → `{channelId,activity|null}`. Host leaving voice ends the activity. `watch_together` requires an `http(s)` URL; generic `kind` allows future activities.
+
+**Voice channel status (F18)**: `PATCH /api/channels/:id {status}` on types 2/13 — allowed for `MANAGE_CHANNELS` or a member currently connected to that voice channel (only `status` in the body); string ≤200 or `null` to clear; serialized as `Channel.status`; emits `CHANNEL_UPDATE`; text/other channel types → `400`.
+
+**Guild safety settings (G16)**: `PATCH /api/guilds/:id` accepts `verificationLevel` 0–4, `explicitContentFilter` 0–2, `mfaModeration` boolean, `automodAlertChannelId` (guild channel id or null). Stored and exposed on guild summaries/READY (`verificationLevel,explicitContentFilter,mfaModeration,automodAlertChannelId`) and via `GET /api/guilds/:id/automod/config` → `{guildId,alertChannelId,rulesTotal,rulesEnabled}` (MANAGE_GUILD). Semantics: advisory fields; joins are still allowed at all verification levels (no harsh enforcement), and no MFA enforcement is applied — documented so clients can surface the warnings/settings.
 
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).

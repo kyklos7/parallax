@@ -149,6 +149,35 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     args.push(cat);
     changes.category = { before: guild.category || null, after: cat };
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'verificationLevel')) {
+    const v = Number(body.verificationLevel);
+    if (!Number.isInteger(v) || v < 0 || v > 4) throw httpError(400, 'verificationLevel must be 0-4');
+    sets.push('verification_level = ?');
+    args.push(v);
+    changes.verificationLevel = { before: guild.verification_level || 0, after: v };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'explicitContentFilter')) {
+    const v = Number(body.explicitContentFilter);
+    if (!Number.isInteger(v) || v < 0 || v > 2) throw httpError(400, 'explicitContentFilter must be 0-2');
+    sets.push('explicit_content_filter = ?');
+    args.push(v);
+    changes.explicitContentFilter = { before: guild.explicit_content_filter || 0, after: v };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'mfaModeration')) {
+    sets.push('mfa_moderation = ?');
+    args.push(body.mfaModeration ? 1 : 0);
+    changes.mfaModeration = { before: !!guild.mfa_moderation, after: !!body.mfaModeration };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'automodAlertChannelId')) {
+    let cid = body.automodAlertChannelId === null || body.automodAlertChannelId === '' ? null : String(body.automodAlertChannelId);
+    if (cid) {
+      const ch = getChannelRow(cid);
+      if (!ch || ch.guild_id !== guild.id) throw httpError(400, 'Invalid automodAlertChannelId');
+    }
+    sets.push('automod_alert_channel_id = ?');
+    args.push(cid);
+    changes.automodAlertChannelId = { before: guild.automod_alert_channel_id || null, after: cid };
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'vanityCode')) {
     let code = body.vanityCode === null || body.vanityCode === '' ? null : String(body.vanityCode).trim().toLowerCase();
     if (code !== null && !/^[a-z0-9-]{2,32}$/.test(code)) throw httpError(400, 'vanityCode must be 2-32 chars: lowercase letters, numbers, dashes');

@@ -150,6 +150,7 @@ export function channelPublic(row) {
     topic: row.topic || '',
     nsfw: !!row.nsfw,
     slowmode: row.slowmode || 0,
+    status: row.status || null,
     createdAt: row.created_at ?? null,
     recipients,
     ownerId: isDm ? row.owner_id || null : null,
@@ -181,6 +182,10 @@ export function guildSummary(guildId) {
     tags: Array.isArray(tags) ? tags : [],
     category: g.category || null,
     vanityCode: g.vanity_code || null,
+    verificationLevel: g.verification_level || 0,
+    explicitContentFilter: g.explicit_content_filter || 0,
+    mfaModeration: !!g.mfa_moderation,
+    automodAlertChannelId: g.automod_alert_channel_id || null,
     channels: getChannels(guildId).map(channelPublic),
   };
 }

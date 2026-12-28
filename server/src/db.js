@@ -804,6 +804,18 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 12) {
+  const migrate = db.transaction(() => {
+    addColumn('channels', 'status', 'status TEXT');
+    addColumn('guilds', 'verification_level', 'verification_level INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'explicit_content_filter', 'explicit_content_filter INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'mfa_moderation', 'mfa_moderation INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'automod_alert_channel_id', 'automod_alert_channel_id TEXT');
+    db.pragma('user_version = 12');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 11) {
   const migrate = db.transaction(() => {
     addColumn('channels', 'icon', 'icon TEXT');

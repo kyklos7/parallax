@@ -9,6 +9,18 @@ import { PERMS, requireGuildPerm } from '../perms.js';
 
 const router = express.Router();
 
+router.get('/api/guilds/:id/automod/config', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
+  const rules = db.prepare('SELECT enabled FROM automod_rules WHERE guild_id = ?').all(guild.id);
+  res.json({
+    guildId: guild.id,
+    alertChannelId: guild.automod_alert_channel_id || null,
+    rulesTotal: rules.length,
+    rulesEnabled: rules.filter((r) => r.enabled).length,
+  });
+});
+
 router.get('/api/guilds/:id/automod/rules', authRequired, (req, res) => {
   const guild = requireGuildMember(req.params.id, req.user.id);
   requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);

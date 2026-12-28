@@ -38,6 +38,8 @@ import { respondInteraction } from './interactions.js';
 const clients = new Set();
 /** @type {Map<string, {userId: string, guildId: string|null, channelId: string, selfMute: boolean, selfDeaf: boolean, video: boolean, streaming: boolean, ws: WebSocket}>} */
 const voiceStates = new Map();
+const stageRequests = new Map(); // channelId -> Map<userId, requestedAt>
+const activities = new Map(); // channelId -> activity state
 
 export function getStatusForUser(userId) {
   return getStatus(userId);
@@ -175,15 +177,7 @@ export function broadcastPresenceForUser(userId, { status = null, customStatus =
 export function getVoiceState(userId) {
   const st = voiceStates.get(userId);
   if (!st) return null;
-  return {
-    userId: st.userId,
-    guildId: st.guildId,
-    channelId: st.channelId,
-    selfMute: st.selfMute,
-    selfDeaf: st.selfDeaf,
-    video: st.video,
-    streaming: st.streaming,
-  };
+  return publicVoiceState(st);
 }
 
 export function voiceStatesInChannel(channelId) {
@@ -195,13 +189,149 @@ export function voiceStatesInChannel(channelId) {
 function publicVoiceState(s) {
   return {
     userId: s.userId,
-    guildId: s.guildId,
+    guildId: s.guildId || null,
     channelId: s.channelId,
-    selfMute: s.selfMute,
-    selfDeaf: s.selfDeaf,
-    video: s.video,
-    streaming: s.streaming,
+    selfMute: !!s.selfMute,
+    selfDeaf: !!s.selfDeaf,
+    serverMute: !!s.serverMute,
+    serverDeaf: !!s.serverDeaf,
+    suppress: !!s.suppress,
+    video: !!s.video,
+    streaming: !!s.streaming,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Stage channels + activities helpers (exported for REST routes)
+// ---------------------------------------------------------------------------
+
+export function getStageState(channelId) {
+  const reqs = stageRequests.get(channelId);
+  const speakers = [];
+  let audienceCount = 0;
+  for (const st of voiceStates.values()) {
+    if (st.channelId !== channelId) continue;
+    if (st.suppress) audienceCount += 1;
+    else speakers.push(st.userId);
+  }
+  const requests = reqs
+    ? [...reqs.entries()].sort((a, b) => a[1] - b[1]).map(([userId, requestedAt]) => ({ userId, requestedAt }))
+    : [];
+  return { channelId, speakers, requests, audienceCount };
+}
+
+function broadcastStage(channelId) {
+  const channel = getChannelRow(channelId);
+  if (!channel || channel.type !== 13) return;
+  broadcastChannel(channel, { type: 'STAGE_STATE_UPDATE', data: getStageState(channelId) });
+}
+
+export function addStageRequest(channelId, userId) {
+  if (!stageRequests.has(channelId)) stageRequests.set(channelId, new Map());
+  const reqs = stageRequests.get(channelId);
+  if (!reqs.has(userId)) reqs.set(userId, Date.now());
+  broadcastStage(channelId);
+  return getStageState(channelId);
+}
+
+export function removeStageRequest(channelId, userId) {
+  const reqs = stageRequests.get(channelId);
+  if (reqs) reqs.delete(userId);
+  broadcastStage(channelId);
+  return getStageState(channelId);
+}
+
+export function addStageSpeaker(channelId, userId) {
+  const st = voiceStates.get(userId);
+  if (!st || st.channelId !== channelId) return { ok: false, reason: 'User is not in this stage' };
+  st.suppress = false;
+  const reqs = stageRequests.get(channelId);
+  if (reqs) reqs.delete(userId);
+  broadcastVoiceState(st);
+  broadcastStage(channelId);
+  return { ok: true, state: getStageState(channelId) };
+}
+
+export function removeStageSpeaker(channelId, userId) {
+  const st = voiceStates.get(userId);
+  if (!st || st.channelId !== channelId) return { ok: false, reason: 'User is not in this stage' };
+  st.suppress = true;
+  const reqs = stageRequests.get(channelId);
+  if (reqs) reqs.delete(userId);
+  broadcastVoiceState(st);
+  broadcastStage(channelId);
+  return { ok: true, state: getStageState(channelId) };
+}
+
+export function getActivity(channelId) {
+  const a = activities.get(channelId);
+  if (!a) return null;
+  return { kind: a.kind, url: a.url, positionMs: a.positionMs, playing: a.playing, hostId: a.hostId, startedAt: a.startedAt, updatedAt: a.updatedAt };
+}
+
+function broadcastActivity(channelId, activity) {
+  const channel = getChannelRow(channelId);
+  if (!channel) return;
+  broadcastChannel(channel, { type: 'ACTIVITY_STATE_UPDATE', data: { channelId, activity } });
+}
+
+function stopActivityIfHost(channelId, userId) {
+  const a = activities.get(channelId);
+  if (a && a.hostId === userId) {
+    activities.delete(channelId);
+    broadcastActivity(channelId, null);
+  }
+}
+
+/** Moderator voice state changes (server mute/deaf/move). Returns public state or null. */
+export function moderateVoiceState(guildId, targetUserId, patch = {}) {
+  const st = voiceStates.get(targetUserId);
+  if (!st || st.guildId !== guildId) return null;
+  const oldChannel = st.channelId;
+  if (typeof patch.mute === 'boolean') st.serverMute = patch.mute;
+  if (typeof patch.deaf === 'boolean') st.serverDeaf = patch.deaf;
+  let moved = false;
+  if (patch.channelId !== undefined && patch.channelId !== null && patch.channelId !== oldChannel) {
+    const dest = getChannelRow(String(patch.channelId));
+    if (!dest || dest.guild_id !== guildId || ![2, 13].includes(dest.type)) return { error: 'Invalid voice channel' };
+    stopActivityIfHost(oldChannel, targetUserId);
+    st.channelId = dest.id;
+    st.suppress = dest.type === 13;
+    moved = true;
+  }
+  broadcastVoiceState(st);
+  if (oldChannel && moved) {
+    const oc = getChannelRow(oldChannel);
+    if (oc && oc.type === 13) broadcastStage(oc.id);
+  }
+  if (moved) {
+    const nc = getChannelRow(st.channelId);
+    if (nc && nc.type === 13) broadcastStage(nc.id);
+  }
+  return publicVoiceState(st);
+}
+
+/** Moderator disconnect (channelId -> null). */
+export function disconnectVoiceUser(guildId, targetUserId) {
+  const st = voiceStates.get(targetUserId);
+  if (!st || st.guildId !== guildId) return false;
+  const oldChannel = getChannelRow(st.channelId);
+  voiceStates.delete(targetUserId);
+  stopActivityIfHost(st.channelId, targetUserId);
+  broadcastVoiceState({
+    userId: targetUserId,
+    guildId,
+    channelId: null,
+    selfMute: false,
+    selfDeaf: false,
+    serverMute: false,
+    serverDeaf: false,
+    suppress: false,
+    video: false,
+    streaming: false,
+  }, oldChannel);
+  if (oldChannel && oldChannel.type === 13) broadcastStage(oldChannel.id);
+  return true;
 }
 
 function visibleVoiceStates(userId) {
@@ -234,6 +364,9 @@ function clearVoice(client, { announce = true } = {}) {
   if (!st || st.ws !== client.ws) return;
   const oldChannel = getChannelRow(st.channelId);
   voiceStates.delete(client.userId);
+  const reqs = stageRequests.get(st.channelId);
+  if (reqs) reqs.delete(client.userId);
+  stopActivityIfHost(st.channelId, client.userId);
   if (announce) {
     const cleared = {
       userId: st.userId,
@@ -241,11 +374,15 @@ function clearVoice(client, { announce = true } = {}) {
       channelId: null,
       selfMute: false,
       selfDeaf: false,
+      serverMute: false,
+      serverDeaf: false,
+      suppress: false,
       video: false,
       streaming: false,
     };
     broadcastVoiceState(cleared, oldChannel);
   }
+  if (oldChannel && oldChannel.type === 13) broadcastStage(oldChannel.id);
 }
 
 /** Close live WS connections whose session was revoked (or all of a user's sockets). */
@@ -487,17 +624,20 @@ export function initHub(server) {
         // leave previous channel first
         const prev = voiceStates.get(user.id);
         if (prev && prev.channelId !== channel.id) clearVoice(client, { announce: true });
+        const existing = voiceStates.get(user.id);
         const state = {
           userId: user.id,
           guildId: channel.guild_id || null,
           channelId: channel.id,
           selfMute: !!data.selfMute,
           selfDeaf: !!data.selfDeaf,
+          serverMute: existing && existing.channelId === channel.id ? !!existing.serverMute : false,
+          serverDeaf: existing && existing.channelId === channel.id ? !!existing.serverDeaf : false,
+          suppress: channel.type === 13,
           video: !!data.video,
           streaming: !!data.streaming,
           ws,
         };
-        const existing = voiceStates.get(user.id);
         if (existing) {
           state.selfMute = !!data.selfMute || existing.selfMute;
           state.selfDeaf = !!data.selfDeaf || existing.selfDeaf;
@@ -509,9 +649,12 @@ export function initHub(server) {
             guildId: state.guildId,
             channelId: state.channelId,
             states: voiceStatesInChannel(state.channelId),
+            stage: channel.type === 13 ? getStageState(channel.id) : null,
+            activity: getActivity(channel.id),
           },
         });
         broadcastVoiceState(state);
+        if (channel.type === 13) broadcastStage(channel.id);
         return;
       }
 
@@ -589,6 +732,85 @@ export function initHub(server) {
             userId: user.id,
           },
         });
+        return;
+      }
+
+      if (type === 'ACTIVITY_START' || type === 'ACTIVITY_UPDATE' || type === 'ACTIVITY_STOP') {
+        const channelId = String(data.channelId || '');
+        const channel = getChannelRow(channelId);
+        if (!channel) {
+          sendErr('Unknown Channel');
+          return;
+        }
+        let canManage = false;
+        if (channel.guild_id) {
+          if (!isMember(channel.guild_id, user.id) || !canChannel(channel, user.id, PERMS.VIEW_CHANNEL)) {
+            sendErr('Missing Access');
+            return;
+          }
+          canManage = canChannel(channel, user.id, PERMS.MANAGE_CHANNELS) || canChannel(channel, user.id, PERMS.MOVE_MEMBERS);
+          if (type === 'ACTIVITY_START' && !canChannel(channel, user.id, PERMS.USE_EMBEDDED_ACTIVITIES)) {
+            sendErr('Missing Permissions');
+            return;
+          }
+        } else if (!isDmMember(channel.id, user.id) || dmRequestBlocks(channel.id, user.id)) {
+          sendErr('Missing Access');
+          return;
+        }
+        const myState = voiceStates.get(user.id);
+        if (!myState || myState.channelId !== channel.id) {
+          sendErr('Join the voice channel first');
+          return;
+        }
+        const cur = activities.get(channel.id);
+        if (type === 'ACTIVITY_START') {
+          const kind = String(data.activity || 'watch_together').slice(0, 32);
+          let url = data.url === undefined || data.url === null ? null : String(data.url).trim().slice(0, 512);
+          if (kind === 'watch_together') {
+            if (!url || !/^https?:\/\//i.test(url)) {
+              sendErr('url must be an http(s) URL');
+              return;
+            }
+          }
+          const positionMs = Number.isFinite(Number(data.positionMs)) && Number(data.positionMs) >= 0 ? Math.trunc(Number(data.positionMs)) : 0;
+          const playing = data.playing === undefined ? true : !!data.playing;
+          const now = Date.now();
+          activities.set(channel.id, { kind, url, positionMs, playing, hostId: user.id, startedAt: now, updatedAt: now });
+          broadcastActivity(channel.id, getActivity(channel.id));
+          return;
+        }
+        if (!cur) {
+          sendErr('No active activity');
+          return;
+        }
+        if (cur.hostId !== user.id && !canManage) {
+          sendErr('Only the host can update the activity');
+          return;
+        }
+        if (type === 'ACTIVITY_STOP') {
+          activities.delete(channel.id);
+          broadcastActivity(channel.id, null);
+          return;
+        }
+        if (Object.prototype.hasOwnProperty.call(data, 'playing')) cur.playing = !!data.playing;
+        if (Object.prototype.hasOwnProperty.call(data, 'positionMs')) {
+          const p = Number(data.positionMs);
+          if (!Number.isFinite(p) || p < 0) {
+            sendErr('Invalid positionMs');
+            return;
+          }
+          cur.positionMs = Math.trunc(p);
+        }
+        if (Object.prototype.hasOwnProperty.call(data, 'url')) {
+          const url = data.url === null ? null : String(data.url).trim().slice(0, 512);
+          if (url && !/^https?:\/\//i.test(url)) {
+            sendErr('url must be an http(s) URL');
+            return;
+          }
+          cur.url = url;
+        }
+        cur.updatedAt = Date.now();
+        broadcastActivity(channel.id, getActivity(channel.id));
         return;
       }
 

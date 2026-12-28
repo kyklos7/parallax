@@ -19,6 +19,7 @@ import {
   broadcastChannel,
   broadcastGuild,
   channelViewers,
+  getVoiceState,
   sendToUser,
   snapshotGuildChannelViewers,
 } from '../hub.js';
@@ -162,7 +163,12 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
   }
 
   if (!isMember(channel.guild_id, req.user.id)) throw httpError(403, 'Missing Access');
-  if (!canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS)) throw httpError(403, 'Missing Permissions');
+  const bodyKeys = Object.keys(body || {}).filter((k) => k !== 'reason');
+  const onlyStatus = bodyKeys.length === 1 && bodyKeys[0] === 'status';
+  const voiceLike = [2, 13].includes(channel.type);
+  const connected = voiceLike && getVoiceState(req.user.id)?.channelId === channel.id;
+  const canManageChannels = canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS);
+  if (!canManageChannels && !(onlyStatus && connected)) throw httpError(403, 'Missing Permissions');
   const sets = [];
   const args = [];
   const changes = {};
@@ -190,6 +196,13 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
     sets.push('nsfw = ?');
     args.push(body.nsfw ? 1 : 0);
     changes.nsfw = { after: !!body.nsfw };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'status')) {
+    if (![2, 13].includes(channel.type)) throw httpError(400, 'status is only supported on voice/stage channels');
+    let statusVal = body.status === null || body.status === '' ? null : String(body.status).trim().slice(0, 200) || null;
+    sets.push('status = ?');
+    args.push(statusVal);
+    changes.status = { before: channel.status || null, after: statusVal };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'slowmode')) {
     const sm = Number(body.slowmode);

@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { assert, eq, includes } from '../lib/harness.mjs';
 import { api, newPage } from '../lib/helpers.mjs';
 import {
@@ -298,6 +301,10 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       id: guild.generalId,
       name: 'general',
     });
+    // Playwright's setFiles() caps inline buffers at 50MB, so write the
+    // oversize pick to a temp file and select it by path.
+    const bigPath = path.join(os.tmpdir(), `qa-over100-${world.tag}.bin`);
+    fs.writeFileSync(bigPath, Buffer.alloc(100 * 1024 * 1024 + 1, 0x61));
     try {
       await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
       // Upload moved under the composer "+" menu (Upload a File) in the
@@ -307,18 +314,17 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       const files = p.page.waitForEvent('filechooser', { timeout: 8000 });
       await p.page.locator('.composer-menu button', { hasText: 'Upload a File' }).click();
       const chooser = await files;
-      await chooser.setFiles([
-        {
-          name: `qa-over20-${world.tag}.bin`,
-          mimeType: 'application/octet-stream',
-          buffer: Buffer.alloc(100 * 1024 * 1024 + 1, 0x61),
-        },
-      ]);
+      await chooser.setFiles([bigPath]);
       await p.page.waitForSelector('.toast:has-text("over 100 MB")', { timeout: 8000 });
       eq(await p.page.locator('.attach-item').count(), 0, 'oversize file should not be queued');
       return '100MB+1 picker selection rejected client-side with "over 100 MB" toast; not queued';
     } finally {
       await p.ctx.close();
+      try {
+        fs.unlinkSync(bigPath);
+      } catch {
+        /* ignore */
+      }
     }
   });
 

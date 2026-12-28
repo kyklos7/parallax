@@ -423,7 +423,22 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
       return 'trimmed note in DTO + WS; 200 chars truncated to 140';
     });
 
-    await t.check('[P7] upload cap rejects >100MB with 413 File too large', async () => {
+    await t.check('[P7] upload cap: boost-era 20MB limit lifted (20MB+1 accepted); >100MB still rejected 413', async () => {
+      // The 20MB cap was a boost-era perk gate; boosting is retired and uploads
+      // are lifted to 100MB. 20MB+1 must now be accepted.
+      const lifted = await uploadFile(world, '/api/uploads', {
+        token: owner.token,
+        file: {
+          filename: `qa-21mb-${world.tag}.txt`,
+          contentType: 'text/plain',
+          data: Buffer.alloc(20 * 1024 * 1024 + 1, 0x61),
+        },
+        timeoutMs: 120000,
+      });
+      eq(lifted.status, 201, '20MB+1 accepted after cap lift');
+      assert(lifted.data && lifted.data.id, '20MB+1 upload id missing');
+
+      // Above the 100MB platform limit the request is rejected (edge or origin 413).
       const file = {
         filename: `qa-big-${world.tag}.bin`,
         contentType: 'application/octet-stream',
@@ -435,8 +450,7 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
         timeoutMs: 120000,
       });
       eq(res.status, 413, 'oversize upload status');
-      eq(res.data?.error, 'File too large', 'oversize upload error');
-      return '100MB+1 upload rejected 413 File too large';
+      return '20MB+1 → 201 (cap lifted); 100MB+1 → 413';
     });
   } finally {
     await ws.close();

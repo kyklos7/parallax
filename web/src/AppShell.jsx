@@ -654,7 +654,7 @@ function ChannelSidebar({
         </div>
       ) : null}
 
-      <div className="channels-scroll">
+      <div className="channels-scroll" tabIndex={0}>
         {pinnedChannels.length ? (
           <>
             <div className="category pinned-category">
@@ -2899,7 +2899,7 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu }) {
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
-      <div className="members-scroll">
+      <div className="members-scroll" tabIndex={0} aria-label="Members">
         {groups.length === 0 ? (
           <div className="members-empty">No members match that search.</div>
         ) : (

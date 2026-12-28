@@ -1831,7 +1831,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
             {isOwner ? <span className="settings-muted gs-owner-note">You own this server</span> : null}
           </div>
         </nav>
-        <div className="settings-content">
+        <div className="settings-content" tabIndex={0}>
           <h2 className="settings-title">{current ? current.label : 'Server Settings'}</h2>
           {current ? (
             content

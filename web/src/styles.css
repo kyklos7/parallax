@@ -7164,7 +7164,7 @@ html[data-streamer='true'] .no-guild-user span {
 .report-modal,.attachment-meta-modal{max-width:500px;width:min(94vw,500px);max-height:86vh;overflow-y:auto}
 .attachment-meta-row{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
 .attachment-meta-name{font-size:12px;color:var(--muted);word-break:break-all}
-.report-status{font-size:11px;border-radius:8px;padding:1px 7px;background:var(--hover-strong);text-transform:capitalize}
+.report-status{font-size:11px;border-radius:8px;padding:1px 7px;background:var(--hover-strong)}
 .report-status-open{background:rgba(240,178,50,.2);color:var(--yellow)}
 .report-status-actioned,.report-status-resolved{background:rgba(35,165,90,.2);color:var(--green)}
 .badge-directory{display:flex;flex-direction:column;gap:8px}

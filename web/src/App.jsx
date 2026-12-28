@@ -1083,6 +1083,9 @@ export default function App() {
       } else {
         navigate('/', { replace: true });
       }
+    } else if (route.name === 'join') {
+      setInviteCode(route.code);
+      storageSet('pending_invite', route.code);
     }
   }, [route.name, route.code, navigate]);
 

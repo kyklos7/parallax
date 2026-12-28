@@ -618,7 +618,7 @@ export default function SettingsModal({
             </button>
           </div>
         </nav>
-        <div className="settings-content">
+        <div className="settings-content" tabIndex={0}>
           <h2 className="settings-title">{current.label}</h2>
           {content}
           {appearanceDirty ? (

@@ -20,6 +20,7 @@ import { attachAlertsToMessage, runAutomod } from '../automod.js';
 import { addThreadMember, bumpThreadActivity, isThreadMember, parseThreadMeta } from '../threads.js';
 import { sendPushToUser } from '../push.js';
 import { enforceRateLimit } from '../ratelimit.js';
+import { insertSystemMessage, usernameOf } from '../system.js';
 
 const router = express.Router();
 
@@ -136,11 +137,32 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   if (attachmentIds.length && channel.guild_id) {
     requireChannelPerm(channel, req.user.id, PERMS.ATTACH_FILES, 'Missing Permissions');
   }
+  const attachmentRows = [];
   for (const aid of attachmentIds) {
     const att = db.prepare('SELECT * FROM attachments WHERE id = ?').get(aid);
     if (!att || att.uploader_id !== req.user.id) throw httpError(400, 'Invalid attachment id');
     if (att.message_id) throw httpError(400, 'Attachment already used');
     if (att.channel_id && att.channel_id !== channel.id) throw httpError(400, 'Attachment belongs to another channel');
+    attachmentRows.push(att);
+  }
+  let voiceDurationMs = null;
+  let voiceWaveform = null;
+  if (body.voiceDurationMs !== undefined && body.voiceDurationMs !== null) {
+    const d = Number(body.voiceDurationMs);
+    if (!Number.isInteger(d) || d < 1 || d > 3600000) throw httpError(400, 'voiceDurationMs must be 1-3600000 ms');
+    if (attachmentIds.length !== 1) throw httpError(400, 'Voice message requires exactly one audio attachment');
+    if (!String(attachmentRows[0].content_type || '').startsWith('audio/')) {
+      throw httpError(400, 'Voice message attachment must be an audio file');
+    }
+    voiceDurationMs = d;
+    if (body.waveform !== undefined && body.waveform !== null) {
+      if (!Array.isArray(body.waveform) || body.waveform.length > 200) {
+        throw httpError(400, 'waveform must be an array of up to 200 numbers');
+      }
+      const wf = body.waveform.map(Number);
+      if (wf.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) throw httpError(400, 'waveform values must be 0-255');
+      voiceWaveform = JSON.stringify(wf);
+    }
   }
 
   let replyTo = null;
@@ -173,9 +195,9 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   const now = Date.now();
   const insert = db.transaction(() => {
     db.prepare(
-      `INSERT INTO messages (id, channel_id, author_id, content, type, created_at, edited_at, reference_id, attachments, reply_to, nonce, tts, sticker_id)
-       VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, '[]', ?, ?, ?, ?)`
-    ).run(id, channel.id, req.user.id, content, now, replyTo, nonce, body.tts ? 1 : 0, stickerId);
+      `INSERT INTO messages (id, channel_id, author_id, content, type, created_at, edited_at, reference_id, attachments, reply_to, nonce, tts, sticker_id, voice_duration_ms, voice_waveform)
+       VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, '[]', ?, ?, ?, ?, ?, ?)`
+    ).run(id, channel.id, req.user.id, content, now, replyTo, nonce, body.tts ? 1 : 0, stickerId, voiceDurationMs, voiceWaveform);
     const upd = db.prepare('UPDATE attachments SET message_id = ?, channel_id = COALESCE(channel_id, ?) WHERE id = ?');
     for (const aid of attachmentIds) upd.run(id, channel.id, aid);
   });
@@ -222,6 +244,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
 
 router.patch('/api/messages/:id', authRequired, (req, res) => {
   const { row, channel } = requireMessageWithAccess(req.params.id, req.user.id);
+  if (row.type === 1) throw httpError(403, 'System messages cannot be edited');
   if (row.author_id !== req.user.id) throw httpError(403, "Cannot edit another user's message");
   const content = cleanText((req.body || {}).content, { min: 1, max: 2000 });
   const editedAt = Date.now();
@@ -233,8 +256,11 @@ router.patch('/api/messages/:id', authRequired, (req, res) => {
 
 router.delete('/api/messages/:id', authRequired, (req, res) => {
   const { row, channel } = requireMessageWithAccess(req.params.id, req.user.id);
-  const allowed = row.author_id === req.user.id || (channel.guild_id && canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES));
-  if (!allowed) throw httpError(403, "Cannot delete another user's message");
+  const allowed =
+    row.type === 1
+      ? !!(channel.guild_id && canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES))
+      : row.author_id === req.user.id || (channel.guild_id && canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES));
+  if (!allowed) throw httpError(403, row.type === 1 ? 'Cannot delete system messages' : "Cannot delete another user's message");
   db.prepare('DELETE FROM messages WHERE id = ?').run(row.id);
   if (channel.guild_id && row.author_id !== req.user.id) {
     writeAudit(channel.guild_id, req.user.id, 'MESSAGE_DELETE', row.id, 'message', {
@@ -332,6 +358,13 @@ function pinToggle(req, res, pin) {
   if (changed) {
     const fresh = getMessageRow(row.id);
     if (fresh) broadcastMessageEvent(channel, 'MESSAGE_UPDATE', fresh);
+    const sysMsg = insertSystemMessage({
+      channel,
+      actorId: req.user.id,
+      kind: pin ? 'pin' : 'unpin',
+      payload: { messageId: row.id, userId: req.user.id, username: usernameOf(req.user.id) },
+    });
+    if (sysMsg) broadcastMessageEvent(channel, 'MESSAGE_CREATE', sysMsg);
   }
   res.status(204).end();
 }

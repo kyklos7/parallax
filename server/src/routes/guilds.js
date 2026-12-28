@@ -24,7 +24,8 @@ import {
   userGuilds,
   userWithLivePresence,
 } from '../serialize.js';
-import { applyChannelViewDiffs, broadcastChannel, broadcastGuild, sendToUser, snapshotGuildChannelViewers } from '../hub.js';
+import { applyChannelViewDiffs, broadcastChannel, broadcastGuild, broadcastMessageEvent, sendToUser, snapshotGuildChannelViewers } from '../hub.js';
+import { insertSystemMessage, resolveSystemChannel, usernameOf } from '../system.js';
 import { requireGuildMember } from '../helpers.js';
 import {
   PERMS,
@@ -89,9 +90,11 @@ router.post('/api/guilds', authRequired, (req, res) => {
       `INSERT INTO roles (id, guild_id, name, permissions, color, hoist, mentionable, position, managed, created_at)
        VALUES (?, ?, '@everyone', ?, 0, 0, 0, 0, 0, ?)`
     ).run(id, id, DEFAULT_EVERYONE_PERMS.toString(), now);
+    const generalId = snowflake();
     db.prepare(
       'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, ?, ?, 0, 0, ?, 0, NULL, NULL, NULL, ?)'
-    ).run(snowflake(), id, 'general', '', now);
+    ).run(generalId, id, 'general', '', now);
+    db.prepare('UPDATE guilds SET system_channel_id = ? WHERE id = ?').run(generalId, id);
   });
   create();
   const detail = guildDetail(id, req.user.id);
@@ -148,6 +151,16 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     sets.push('category = ?');
     args.push(cat);
     changes.category = { before: guild.category || null, after: cat };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'systemChannelId')) {
+    let cid = body.systemChannelId === null || body.systemChannelId === '' ? null : String(body.systemChannelId);
+    if (cid) {
+      const ch = getChannelRow(cid);
+      if (!ch || ch.guild_id !== guild.id || ![0, 5].includes(ch.type)) throw httpError(400, 'Invalid systemChannelId');
+    }
+    sets.push('system_channel_id = ?');
+    args.push(cid);
+    changes.systemChannelId = { before: guild.system_channel_id || null, after: cid };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'verificationLevel')) {
     const v = Number(body.verificationLevel);
@@ -376,6 +389,16 @@ router.delete('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   writeAudit(guild.id, req.user.id, 'MEMBER_KICK', targetId, 'member', {}, reason);
   broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: targetId } });
   sendToUser(targetId, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  const sc = resolveSystemChannel(guild.id);
+  if (sc) {
+    const sm = insertSystemMessage({
+      channel: sc,
+      actorId: req.user.id,
+      kind: 'member_leave',
+      payload: { userId: targetId, username: usernameOf(targetId), kicked: true },
+    });
+    if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+  }
   res.status(204).end();
 });
 
@@ -430,6 +453,16 @@ router.put('/api/guilds/:id/bans/:userId', authRequired, (req, res) => {
     sendToUser(targetId, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
   }
   broadcastGuild(guild.id, { type: 'GUILD_BAN_ADD', data: { guildId: guild.id, userId: targetId } });
+  const scBan = resolveSystemChannel(guild.id);
+  if (scBan) {
+    const sm = insertSystemMessage({
+      channel: scBan,
+      actorId: req.user.id,
+      kind: 'member_ban',
+      payload: { userId: targetId, username: usernameOf(targetId) },
+    });
+    if (sm) broadcastMessageEvent(scBan, 'MESSAGE_CREATE', sm);
+  }
   res.status(204).end();
 });
 
@@ -654,6 +687,16 @@ router.post('/api/invites/:code', authRequired, (req, res) => {
       type: 'GUILD_MEMBER_ADD',
       data: { guildId: invite.guild_id, member: memberPublicById(invite.guild_id, req.user.id) },
     });
+    const sc = resolveSystemChannel(invite.guild_id);
+    if (sc) {
+      const sm = insertSystemMessage({
+        channel: sc,
+        actorId: req.user.id,
+        kind: 'member_join',
+        payload: { userId: req.user.id, username: usernameOf(req.user.id) },
+      });
+      if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+    }
   }
   res.json(guildDetail(invite.guild_id, req.user.id));
 });
@@ -670,6 +713,41 @@ router.delete('/api/invites/:code', authRequired, (req, res) => {
   db.prepare('DELETE FROM invites WHERE code = ?').run(invite.code);
   writeAudit(guild.id, req.user.id, 'INVITE_DELETE', invite.code, 'invite', {});
   res.status(204).end();
+});
+
+// ---------------------------------------------------------------------------
+// Ownership transfer
+// ---------------------------------------------------------------------------
+
+router.post('/api/guilds/:id/transfer-ownership', authRequired, (req, res) => {
+  const guild = getGuildRow(req.params.id);
+  if (!guild) throw httpError(404, 'Unknown Guild');
+  if (guild.owner_id !== req.user.id) throw httpError(403, 'Only the server owner can transfer ownership');
+  const targetId = String((req.body || {}).userId || '');
+  if (!targetId) throw httpError(400, 'userId is required');
+  if (targetId === req.user.id) throw httpError(400, 'You already own this server');
+  const target = getUserRow(targetId);
+  if (!target || !isMember(guild.id, targetId)) throw httpError(400, 'Target is not a member of this server');
+  const viewSnapshot = snapshotGuildChannelViewers(guild.id);
+  db.prepare('UPDATE guilds SET owner_id = ? WHERE id = ?').run(targetId, guild.id);
+  writeAudit(guild.id, req.user.id, 'OWNERSHIP_TRANSFER', targetId, 'member', {
+    ownerId: { before: req.user.id, after: targetId },
+  });
+  applyChannelViewDiffs(guild.id, viewSnapshot);
+  guildUpdateEmit(guild.id);
+  emitMemberUpdate(guild.id, req.user.id);
+  emitMemberUpdate(guild.id, targetId);
+  const sc = resolveSystemChannel(guild.id);
+  if (sc) {
+    const sm = insertSystemMessage({
+      channel: sc,
+      actorId: req.user.id,
+      kind: 'ownership_transfer',
+      payload: { username: usernameOf(req.user.id), newOwnerId: targetId, newOwnerUsername: target.username },
+    });
+    if (sm) broadcastMessageEvent(sc, 'MESSAGE_CREATE', sm);
+  }
+  res.json(guildDetail(guild.id, req.user.id));
 });
 
 // ---------------------------------------------------------------------------

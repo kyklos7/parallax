@@ -33,6 +33,8 @@ import {
 } from '../helpers.js';
 import { PERMS, canChannel, requireGuildPerm, toBigIntPerm } from '../perms.js';
 import { clearInboxMentions } from '../notify.js';
+import { insertSystemMessage, resolveSystemChannel, usernameOf } from '../system.js';
+import { broadcastMessageEvent } from '../hub.js';
 
 const router = express.Router();
 
@@ -81,6 +83,16 @@ router.post('/api/guilds/:id/channels', authRequired, (req, res) => {
   const channel = channelPublic(getChannelRow(id));
   writeAudit(guild.id, req.user.id, 'CHANNEL_CREATE', id, 'channel', { name: { after: name }, type: { after: type } });
   broadcastChannel(getChannelRow(id), { type: 'CHANNEL_CREATE', data: channel });
+  const sysCh = resolveSystemChannel(guild.id, id);
+  if (sysCh) {
+    const sm = insertSystemMessage({
+      channel: sysCh,
+      actorId: req.user.id,
+      kind: 'channel_create',
+      payload: { channelId: id, name, channelType: type, username: usernameOf(req.user.id) },
+    });
+    if (sm) broadcastMessageEvent(sysCh, 'MESSAGE_CREATE', sm);
+  }
   res.status(201).json(channel);
 });
 
@@ -155,6 +167,14 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
       db.prepare(`UPDATE channels SET ${sets.join(', ')} WHERE id = ?`).run(...args, channel.id);
       const payload = channelPublic(getChannelRow(channel.id));
       broadcastUsersOrChannel(channel, { type: 'CHANNEL_UPDATE', data: payload });
+      const field = Object.prototype.hasOwnProperty.call(body, 'icon') ? 'icon' : 'name';
+      const sysMsg = insertSystemMessage({
+        channel: getChannelRow(channel.id),
+        actorId: req.user.id,
+        kind: 'group_update',
+        payload: { field, username: usernameOf(req.user.id), value: field === 'icon' ? payload.icon : payload.name },
+      });
+      if (sysMsg) broadcastMessageEvent(getChannelRow(channel.id), 'MESSAGE_CREATE', sysMsg);
       res.json(payload);
       return;
     }
@@ -233,6 +253,18 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
     const fresh = getChannelRow(channel.id);
     const payload = channelPublic(fresh);
     broadcastChannel(fresh, { type: 'CHANNEL_UPDATE', data: payload });
+    if (changes.name) {
+      const sysCh = resolveSystemChannel(channel.guild_id, fresh.id);
+      if (sysCh) {
+        const sm = insertSystemMessage({
+          channel: sysCh,
+          actorId: req.user.id,
+          kind: 'channel_update',
+          payload: { channelId: fresh.id, name: fresh.name, username: usernameOf(req.user.id) },
+        });
+        if (sm) broadcastMessageEvent(sysCh, 'MESSAGE_CREATE', sm);
+      }
+    }
     res.json(payload);
     return;
   }
@@ -332,6 +364,16 @@ router.delete('/api/channels/:id', authRequired, (req, res) => {
       type: 'THREAD_DELETE',
       data: { guildId: channel.guild_id, threadId: channel.id, parentId: channel.parent_id },
     });
+  }
+  const sysChDel = resolveSystemChannel(channel.guild_id, channel.id);
+  if (sysChDel) {
+    const sm = insertSystemMessage({
+      channel: sysChDel,
+      actorId: req.user.id,
+      kind: 'channel_delete',
+      payload: { channelId: channel.id, name: channel.name, username: usernameOf(req.user.id) },
+    });
+    if (sm) broadcastMessageEvent(sysChDel, 'MESSAGE_CREATE', sm);
   }
   res.status(204).end();
 });

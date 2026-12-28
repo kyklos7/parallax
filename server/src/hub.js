@@ -33,6 +33,7 @@ import { canChannel, PERMS } from './perms.js';
 import { getNotificationSettings, getHighlights } from './notify.js';
 import { threadCountsForGuild } from './threads.js';
 import { respondInteraction } from './interactions.js';
+import { insertSystemMessage, usernameOf } from './system.js';
 
 /** @type {Set<{ws: WebSocket, userId: string, status: string, alive: boolean, sessionId: string}>} */
 const clients = new Set();
@@ -486,6 +487,8 @@ export function initHub(server) {
           notificationSettings: getNotificationSettings(user.id),
           highlights: getHighlights(user.id),
           threadCounts,
+          guildFolders: (() => { try { const v = user.guild_folders ? JSON.parse(user.guild_folders) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
+          guildOrder: (() => { try { const v = user.guild_order ? JSON.parse(user.guild_order) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           heartbeatInterval: 30000,
         },
       })
@@ -624,6 +627,7 @@ export function initHub(server) {
         // leave previous channel first
         const prev = voiceStates.get(user.id);
         if (prev && prev.channelId !== channel.id) clearVoice(client, { announce: true });
+        const wasEmptyDmCall = dmVoice && ![...voiceStates.values()].some((x) => x.channelId === channel.id);
         const existing = voiceStates.get(user.id);
         const state = {
           userId: user.id,
@@ -655,6 +659,15 @@ export function initHub(server) {
         });
         broadcastVoiceState(state);
         if (channel.type === 13) broadcastStage(channel.id);
+        if (wasEmptyDmCall) {
+          const sm = insertSystemMessage({
+            channel,
+            actorId: user.id,
+            kind: 'call_started',
+            payload: { userId: user.id, username: usernameOf(user.id), channelId: channel.id },
+          });
+          if (sm) broadcastMessageEvent(channel, 'MESSAGE_CREATE', sm);
+        }
         return;
       }
 

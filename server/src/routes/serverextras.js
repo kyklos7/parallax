@@ -3,7 +3,8 @@ import { db, getChannelRow, getGuildRow, getMessageRow, getUserRow, isMember, gu
 import { authRequired } from '../auth.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { memberPublicById, userWithLivePresence } from '../serialize.js';
-import { broadcastGuild } from '../hub.js';
+import { broadcastGuild, broadcastMessageEvent } from '../hub.js';
+import { insertSystemMessage, resolveSystemChannel, usernameOf } from '../system.js';
 import { requireGuildMember } from '../helpers.js';
 import { PERMS, canChannel, requireGuildPerm } from '../perms.js';
 import { enforceRateLimit } from '../ratelimit.js';
@@ -62,6 +63,16 @@ router.post('/api/guilds/:id/boosts', authRequired, (req, res) => {
   );
   const summary = boostSummary(guild.id);
   emitBoosts(guild.id, summary);
+  const sysCh = resolveSystemChannel(guild.id);
+  if (sysCh) {
+    const sm = insertSystemMessage({
+      channel: sysCh,
+      actorId: req.user.id,
+      kind: 'boost',
+      payload: { userId: req.user.id, username: usernameOf(req.user.id), count: summary.count, level: summary.level },
+    });
+    if (sm) broadcastMessageEvent(sysCh, 'MESSAGE_CREATE', sm);
+  }
   res.status(201).json(summary);
 });
 

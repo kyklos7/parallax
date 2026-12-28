@@ -21,6 +21,15 @@ export function visibleChannelsForUser(guildId, userId) {
 }
 
 /** Users see their own stored preference when not connected via WS. */
+function parseJsonArray(raw) {
+  try {
+    const v = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
 export function selfUser(row) {
   if (!row) return null;
   const live = getStatus(row.id);
@@ -31,6 +40,8 @@ export function selfUser(row) {
     emailVerified: !!row.email_verified,
     totpEnabled: !!row.totp_enabled,
     allowDms: row.allow_dms || 'everyone',
+    guildFolders: parseJsonArray(row.guild_folders),
+    guildOrder: parseJsonArray(row.guild_order),
   };
 }
 
@@ -178,6 +189,7 @@ export function guildSummary(guildId) {
     description: g.description || '',
     ownerId: g.owner_id,
     createdAt: g.created_at,
+    systemChannelId: g.system_channel_id || null,
     discoverable: !!g.discovery,
     tags: Array.isArray(tags) ? tags : [],
     category: g.category || null,
@@ -425,6 +437,22 @@ export function messagePublic(row, viewerId = null) {
   } catch {
     embeds = [];
   }
+  let system = null;
+  try {
+    system = row.system ? JSON.parse(row.system) : null;
+  } catch {
+    system = null;
+  }
+  let voiceMessage = null;
+  if (row.voice_duration_ms !== null && row.voice_duration_ms !== undefined) {
+    let waveform = null;
+    try {
+      waveform = row.voice_waveform ? JSON.parse(row.voice_waveform) : null;
+    } catch {
+      waveform = null;
+    }
+    voiceMessage = { durationMs: row.voice_duration_ms, waveform };
+  }
   let authorPublic = publicUser(author, { presence: getVisibleStatus(author?.id || '') });
   if (row.webhook_id) {
     const wh = db.prepare('SELECT * FROM webhooks WHERE id = ?').get(row.webhook_id);
@@ -464,6 +492,8 @@ export function messagePublic(row, viewerId = null) {
     author: authorPublic,
     content: row.content,
     type: row.type,
+    system,
+    voiceMessage,
     createdAt: row.created_at,
     editedAt: row.edited_at || null,
     replyTo,

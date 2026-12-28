@@ -211,6 +211,29 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     }
     presenceChanged = true;
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'guildFolders')) {
+    if (!Array.isArray(body.guildFolders) || body.guildFolders.length > 50) {
+      throw httpError(400, 'guildFolders must be an array of up to 50 folders');
+    }
+    const folders = body.guildFolders.map((f, i) => {
+      if (!f || typeof f !== 'object') throw httpError(400, `guildFolders[${i}] must be an object`);
+      return {
+        id: String(f.id || `folder-${i}`).slice(0, 64),
+        name: typeof f.name === 'string' ? f.name.slice(0, 100) : '',
+        color: typeof f.color === 'string' ? f.color.slice(0, 32) : null,
+        guildIds: Array.isArray(f.guildIds) ? f.guildIds.map(String).slice(0, 200) : [],
+      };
+    });
+    sets.push('guild_folders = ?');
+    args.push(JSON.stringify(folders));
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'guildOrder')) {
+    if (!Array.isArray(body.guildOrder) || body.guildOrder.length > 1000) {
+      throw httpError(400, 'guildOrder must be an array of guild ids');
+    }
+    sets.push('guild_order = ?');
+    args.push(JSON.stringify(body.guildOrder.map(String)));
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'allowDms')) {
     if (!['everyone', 'friends', 'server_members'].includes(body.allowDms)) {
       throw httpError(400, 'allowDms must be everyone, friends or server_members');

@@ -804,6 +804,39 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 13) {
+  const migrate = db.transaction(() => {
+    addColumn('messages', 'system', 'system TEXT');
+    addColumn('messages', 'voice_duration_ms', 'voice_duration_ms INTEGER');
+    addColumn('messages', 'voice_waveform', 'voice_waveform TEXT');
+    addColumn('users', 'guild_folders', 'guild_folders TEXT');
+    addColumn('users', 'guild_order', 'guild_order TEXT');
+    addColumn('guilds', 'system_channel_id', 'system_channel_id TEXT');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS channel_followers (
+        id TEXT PRIMARY KEY,
+        source_channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        target_channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        guild_id TEXT NOT NULL,
+        target_guild_id TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (source_channel_id, target_channel_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_channel_followers_source ON channel_followers(source_channel_id);
+      CREATE INDEX IF NOT EXISTS idx_channel_followers_target ON channel_followers(target_channel_id);
+    `);
+    db.exec(`
+      UPDATE guilds SET system_channel_id = (
+        SELECT c.id FROM channels c WHERE c.guild_id = guilds.id AND c.type IN (0, 5)
+        ORDER BY c.position ASC, c.created_at ASC LIMIT 1
+      ) WHERE system_channel_id IS NULL;
+    `);
+    db.pragma('user_version = 13');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 12) {
   const migrate = db.transaction(() => {
     addColumn('channels', 'status', 'status TEXT');

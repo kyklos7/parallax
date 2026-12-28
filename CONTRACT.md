@@ -99,7 +99,9 @@ Same shape as GuildMember: `{ user, nickname, roles, joinedAt, timeoutUntil, sta
   "guildId": "111",            // null in DMs
   "author": User,
   "content": "hello",
-  "type": 0,
+  "type": 0,                          // 0 user message, 1 system message
+  "system": null,                     // { kind, ... } for type 1
+  "voiceMessage": null,               // { durationMs, waveform } or null
   "createdAt": 1700000000000,
   "editedAt": null,
   "replyTo": { "id": "400", "channelId": "222", "author": User, "content": "hi" },
@@ -491,6 +493,8 @@ Connect: `wss://parallax-api.kyklos.dev/ws?token=<JWT>`.
 | `VOICE_STATE_LIST` | `{guildId,channelId,states:[VoiceState]}` (sent to joiner after `VOICE_JOIN`) |
 | `VOICE_STATE_UPDATE` | `VoiceState` |
 | `VOICE_SIGNAL` | `{fromUserId,data}` |
+| `CHANNEL_FOLLOW_ADD` / `CHANNEL_FOLLOW_REMOVE` | `Follower` / `{sourceChannelId,targetChannelId,guildId}` |
+| `MESSAGE_CROSSPOST` | `{messageId,sourceChannelId,guildId,crosspostedTo:[{channelId,guildId,messageId}]}` |
 | `STAGE_STATE_UPDATE` | `{channelId,speakers:[userId],requests:[{userId,requestedAt}],audienceCount}` |
 | `ACTIVITY_STATE_UPDATE` | `{channelId,activity:{kind,url,positionMs,playing,hostId,startedAt,updatedAt}\|null}` |
 | `THREAD_UPDATE` | `{guildId,thread:Channel}` (rename/archive/unarchive/lock/pin/tags or message activity updates) |
@@ -609,6 +613,31 @@ Gating: guild-scoped commands can only be registered (`POST /api/apps/@me/comman
 **Voice channel status (F18)**: `PATCH /api/channels/:id {status}` on types 2/13 — allowed for `MANAGE_CHANNELS` or a member currently connected to that voice channel (only `status` in the body); string ≤200 or `null` to clear; serialized as `Channel.status`; emits `CHANNEL_UPDATE`; text/other channel types → `400`.
 
 **Guild safety settings (G16)**: `PATCH /api/guilds/:id` accepts `verificationLevel` 0–4, `explicitContentFilter` 0–2, `mfaModeration` boolean, `automodAlertChannelId` (guild channel id or null). Stored and exposed on guild summaries/READY (`verificationLevel,explicitContentFilter,mfaModeration,automodAlertChannelId`) and via `GET /api/guilds/:id/automod/config` → `{guildId,alertChannelId,rulesTotal,rulesEnabled}` (MANAGE_GUILD). Semantics: advisory fields; joins are still allowed at all verification levels (no harsh enforcement), and no MFA enforcement is applied — documented so clients can surface the warnings/settings.
+
+## Phase 6 additions (system messages, voice messages, announcements, ownership transfer, guild folders)
+
+### System messages (E16/E37)
+Messages of `type: 1` carry `system: { kind, ...payload }` and a human-readable `content`; they are persisted like normal messages and broadcast as `MESSAGE_CREATE`. `systemChannelId` on `Guild` (defaults to first text/announcement channel; configurable via `PATCH /api/guilds/:id {systemChannelId}`) receives guild-level system rows; channel-scoped ones go to their own channel. Kinds:
+`member_join {userId,username}` (invite join), `member_leave {userId,username,kicked:true}` (kick), `member_ban {userId,username}`, `pin`/`unpin {messageId,userId,username}` (in the channel), `boost {userId,username,count,level}` (system channel), `channel_create {channelId,name,channelType,username}`, `channel_update {channelId,name,username}` (rename), `channel_delete {channelId,name,username}` (system channel, excluding deleted channel), `call_started {userId,username,channelId}` (first participant joining a DM/GROUP_DM voice channel), `group_update {field:"name"|"icon",username,value}` (in group DM), `ownership_transfer {username,newOwnerId,newOwnerUsername}`.
+System rows are not editable (`PATCH /api/messages/:id` → `403 System messages cannot be edited`); deletion requires `MANAGE_MESSAGES` in a guild channel, otherwise `403` (DM system rows cannot be deleted). Normal sends remain `type: 0`.
+
+### Voice messages (E19)
+`POST /api/channels/:id/messages` accepts `voiceDurationMs` (integer 1–3600000 ms) and optional `waveform` (array ≤200 numbers 0–255) **only when exactly one attachment is supplied and its sniffed contentType starts with `audio/`** (else `400`). Serialized as `Message.voiceMessage = { durationMs, waveform }` alongside the audio attachment. Normal attachments/messages unaffected.
+
+### Announcement channels: follow + crosspost (C19/D11)
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/guilds/:gid/follow/:channelId` | `{targetChannelId}` | `201 Follower {id,channelId,targetChannelId,guildId,targetGuildId,createdBy,createdAt,targetChannel,targetGuild}`; source must be type 5, caller needs MANAGE_GUILD on source and (MEMBER + MANAGE_WEBHOOKS/MANAGE_CHANNELS) on target; emits `CHANNEL_FOLLOW_ADD`; audit `FOLLOWER_ADD`; duplicate → `409`. |
+| GET | `/api/channels/:id/followers` | — | `[Follower]` (VIEW_CHANNEL + MANAGE_MESSAGES). |
+| DELETE | `/api/guilds/:gid/follow/:channelId` | `{targetChannelId}` (body or query) | `204` (source MANAGE_GUILD or target MANAGE_WEBHOOKS); emits `CHANNEL_FOLLOW_REMOVE`; audit `FOLLOWER_REMOVE`. |
+| DELETE | `/api/channels/:id/followers/:followerId` | — | `204`. |
+| POST | `/api/channels/:id/messages/:mid/crosspost` | — | `201 {messageId,sourceChannelId,crosspostedTo:[{channelId,guildId,messageId}],messages:[Message]}`; channel must be type 5; needs MANAGE_MESSAGES; copies content/embeds/attachments into each follower target with `forwardedFrom {messageId,channelId,guildId,crossposted:true,author}`; emits `MESSAGE_CREATE` in targets and `MESSAGE_CROSSPOST` in source; audit `MESSAGE_CROSSPOST`; system messages cannot be crossposted (`400`). |
+
+### Ownership transfer (C17)
+`POST /api/guilds/:id/transfer-ownership {userId}` — owner only (`403` otherwise); target must be a guild member (`400`); cannot transfer to self (`400`). Updates `owner_id`, re-evaluates channel visibility diffs, emits `GUILD_UPDATE` (all members) and `GUILD_MEMBER_UPDATE` (old + new owner), writes audit `OWNERSHIP_TRANSFER {ownerId:{before,after}}` and a `ownership_transfer` system message. Returns `GuildDetail`. Roles are unchanged: ownership grants implicit full permissions and bypasses hierarchy; the former owner becomes a normal member.
+
+### Guild folders / order sync
+`PATCH /api/users/@me` accepts `guildFolders` (≤50 `{id,name,color,guildIds:[guildId]}`) and `guildOrder` (≤1000 guild ids); stored per user and returned as `User.guildFolders` / `User.guildOrder` on `GET /api/users/@me` and in `READY.guildFolders` / `READY.guildOrder` (empty arrays until set).
 
 ## Remaining / notes
 Email delivery (tokens returned with `delivery:"mailer-not-configured"`), real-browser WebAuthn attestation QA, async Web Push delivery verification, and client-side-only items (themes rendering, GIF provider, soundboard playback).

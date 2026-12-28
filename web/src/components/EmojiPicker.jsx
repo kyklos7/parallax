@@ -2,16 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORY_ICONS,
   EMOJI_CATEGORIES,
-  SKIN_TONES,
   emojiCategories,
   emojiItemForChar,
   loadRecents,
   saveRecent,
   searchEmojis,
-  withSkin,
 } from '../lib/emoji.js';
-import { CloseIcon, GIFIcon, SearchIcon, SmileIcon, StickerIcon } from '../icons.jsx';
-import { storageGet, storageSet } from '../lib/storage.js';
+import { CloseIcon, GIFIcon, SearchIcon, StickerIcon } from '../icons.jsx';
 import { gifMediaUrl, mediaUrl } from '../api.js';
 import { fetchGifConfig, fetchTrendingGifs, searchGifs, shareGif } from '../lib/klipy.js';
 
@@ -105,8 +102,6 @@ export default function EmojiPicker({
     if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') return initialTab;
     return 0;
   });
-  const [tone, setTone] = useState(() => Number(storageGet('emoji_tone')) || 0);
-  const [toneOpen, setToneOpen] = useState(false);
   const [recents, setRecents] = useState(() => loadRecents());
   const [hoverItem, setHoverItem] = useState(null);
   const ref = useRef(null);
@@ -265,14 +260,8 @@ export default function EmojiPicker({
     };
   }, [onClose]);
 
-  function chooseTone(id) {
-    setTone(id);
-    setToneOpen(false);
-    storageSet('emoji_tone', id);
-  }
-
   function pick(item) {
-    const char = withSkin(item, tone);
+    const char = item.e;
     setRecents(saveRecent(item));
     onPick?.(char, item);
   }
@@ -290,7 +279,7 @@ export default function EmojiPicker({
           onFocus={() => setHoverItem(item)}
           onClick={() => pick(item)}
         >
-          {withSkin(item, tone)}
+          {item.e}
         </button>
       ))}
     </div>
@@ -319,7 +308,6 @@ export default function EmojiPicker({
   const kindTab = tab === 'stickers' ? 'stickers' : tab === 'gif' ? 'gif' : 'emoji';
   const focusKindTab = (id) => {
     setQuery('');
-    setToneOpen(false);
     if (id === 'emoji') setTab(0);
     else setTab(id);
   };
@@ -394,49 +382,7 @@ export default function EmojiPicker({
             </button>
           ) : null}
         </div>
-        <div className="emoji-tone-wrap">
-          <button
-            className="emoji-tone-btn"
-            aria-label="Skin tone"
-            title="Skin tone"
-            onClick={() => setToneOpen((v) => !v)}
-            style={{ background: SKIN_TONES[tone]?.color || '#ffd21e' }}
-          >
-            <SmileIcon size={16} />
-          </button>
-          {toneOpen ? (
-            <div className="emoji-tones">
-              {SKIN_TONES.map((t) => (
-                <button
-                  key={t.id}
-                  className={`emoji-tone-dot ${tone === t.id ? 'active' : ''}`}
-                  style={{ background: t.color }}
-                  title={t.label}
-                  aria-label={t.label}
-                  onClick={() => chooseTone(t.id)}
-                />
-              ))}
-            </div>
-          ) : null}
-        </div>
       </div>
-
-      {reactionMode ? (
-        <div className="emoji-tone-bar" role="group" aria-label="Skin tone">
-          {SKIN_TONES.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`emoji-tone-bar-dot ${tone === t.id ? 'active' : ''}`}
-              style={{ background: t.color }}
-              title={t.label}
-              aria-label={t.label}
-              aria-pressed={tone === t.id}
-              onClick={() => chooseTone(t.id)}
-            />
-          ))}
-        </div>
-      ) : null}
 
       <div
         className="emoji-tabs"
@@ -762,7 +708,7 @@ export default function EmojiPicker({
           <span className="emoji-foot-preview">
             {reactionPreview ? (
               <>
-                <span className="emoji-foot-char">{withSkin(reactionPreview, tone)}</span>
+                <span className="emoji-foot-char">{reactionPreview.e}</span>
                 <span className="emoji-foot-name">:{reactionPreview.n}:</span>
               </>
             ) : (

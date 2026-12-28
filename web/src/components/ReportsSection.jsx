@@ -41,7 +41,9 @@ export default function ReportsSection() {
             <div className="gs-audit-row" key={r.id}>
               <div className="gs-audit-head">
                 <strong>{r.targetType === 'message' ? 'Message' : r.targetType === 'guild' ? 'Server' : 'User'} report</strong>
-                <span className={`report-status report-status-${r.status || 'open'}`}>{r.status || 'open'}</span>
+                <span className={`report-status report-status-${r.status || 'open'}`}>
+                  {(r.status || 'open').replace(/^./, (c) => c.toUpperCase())}
+                </span>
                 <span className="settings-muted">{fmt(r.createdAt)}</span>
               </div>
               <div className="gs-audit-meta">

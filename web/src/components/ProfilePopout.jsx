@@ -189,7 +189,7 @@ export default function ProfilePopout({
   const banner = sp.banner || user.banner ? mediaUrl(sp.banner || user.banner) : null;
   const accent = user.accentColor || colorFor(user.id);
   const custom = user.customStatus;
-  const bio = sp.bio || user.bio;
+  const bio = user.bioHidden ? '' : sp.bio || user.bio;
   const act = activityLine(user.activity);
   const isSelf = userId && myUserId === userId;
 

@@ -6845,3 +6845,52 @@ html[data-streamer='true'] .dm-row-name,
 html[data-streamer='true'] .no-guild-user span {
   filter: blur(5px);
 }
+
+/* system messages ------------------------------------------------------- */
+.msg-system {
+  padding: 2px 16px;
+}
+
+.msg-system-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 3px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.msg-system-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.msg-system-text {
+  color: var(--muted-2);
+  font-weight: 500;
+}
+
+.msg-system-time {
+  color: var(--muted);
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.msg-system-jump {
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--hover-strong);
+  color: var(--text-normal);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.msg-system-jump:hover {
+  background: var(--blurple);
+}

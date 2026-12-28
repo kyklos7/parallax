@@ -817,6 +817,51 @@ function MessageRow({
       });
   });
 
+  if (message.type === 1 || message.system) {
+    const sys = message.system || {};
+    const kind = String(sys.kind || '');
+    let icon = <MembersIcon size={14} />;
+    if (kind === 'pin' || kind === 'unpin') icon = <PinIcon size={14} />;
+    else if (kind === 'boost') icon = <GiftIcon size={14} />;
+    else if (kind === 'channel_create' || kind === 'channel_update' || kind === 'channel_delete') icon = <HashIcon size={14} />;
+    else if (kind === 'call_started') icon = <PhoneIcon size={14} />;
+    else if (kind === 'ownership_transfer') icon = <CrownIcon size={14} />;
+    else if (kind === 'group_update') icon = <GearIcon size={14} />;
+    else if (kind === 'member_ban') icon = <DoorIcon size={14} />;
+    const label =
+      message.content ||
+      (kind ? kind.replace(/_/g, ' ') : 'System message');
+    return (
+      <div
+        className={`msg-system ${showDay ? 'msg-after-day' : ''}`}
+        data-message-id={message.id}
+        data-system-kind={kind || 'unknown'}
+      >
+        {showDay ? (
+          <div className="day-divider" role="separator">
+            <span className="day-line" />
+            <span className="day-label">{formatDay(message.createdAt)}</span>
+            <span className="day-line" />
+          </div>
+        ) : null}
+        <div className="msg-system-inner">
+          <span className="msg-system-icon" aria-hidden="true">
+            {icon}
+          </span>
+          <span className="msg-system-text">{label}</span>
+          <span className="msg-system-time" title={formatFull(message.createdAt)}>
+            {formatTime(message.createdAt)}
+          </span>
+          {kind === 'pin' && sys.messageId ? (
+            <button type="button" className="msg-system-jump" onClick={() => onJump && onJump(sys.messageId)}>
+              Jump
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   if (blocked && !revealed) {
     return (
       <div

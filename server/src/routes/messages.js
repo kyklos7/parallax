@@ -318,12 +318,34 @@ function react(req, res, add) {
   if (channel.guild_id) {
     requireChannelPerm(channel, req.user.id, PERMS.ADD_REACTIONS, 'Missing Permissions');
   }
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const superFlag =
+    req.query.super === 'true' || req.query.super === '1' || body.super === true || body.super === 'true' || body.super === 1;
   let changed = 0;
+  let finalSuper = !!superFlag;
+  const existing = db
+    .prepare('SELECT * FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?')
+    .get(row.id, req.user.id, emoji);
   if (add) {
-    changed = db
-      .prepare('INSERT OR IGNORE INTO reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)')
-      .run(row.id, req.user.id, emoji, Date.now()).changes;
-  } else {
+    if (!existing) {
+      db.prepare('INSERT INTO reactions (message_id, user_id, emoji, created_at, super) VALUES (?, ?, ?, ?, ?)').run(
+        row.id,
+        req.user.id,
+        emoji,
+        Date.now(),
+        superFlag ? 1 : 0
+      );
+      changed = 1;
+      finalSuper = !!superFlag;
+    } else if (superFlag && !existing.super) {
+      db.prepare('UPDATE reactions SET super = 1 WHERE message_id = ? AND user_id = ? AND emoji = ?').run(row.id, req.user.id, emoji);
+      changed = 1;
+      finalSuper = true;
+    } else {
+      finalSuper = !!existing.super;
+    }
+  } else if (existing) {
+    finalSuper = !!existing.super;
     changed = db
       .prepare('DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?')
       .run(row.id, req.user.id, emoji).changes;
@@ -335,9 +357,11 @@ function react(req, res, add) {
       guildId: channel.guild_id || null,
       userId: req.user.id,
       emoji,
+      super: !!finalSuper,
     };
-    const type = add ? 'REACTION_ADD' : 'REACTION_REMOVE';
-    broadcastChannel(channel, { type, data: payload });
+    const base = add ? 'REACTION_ADD' : 'REACTION_REMOVE';
+    broadcastChannel(channel, { type: base, data: payload });
+    broadcastChannel(channel, { type: add ? 'MESSAGE_REACTION_ADD' : 'MESSAGE_REACTION_REMOVE', data: payload });
   }
   res.status(204).end();
 }

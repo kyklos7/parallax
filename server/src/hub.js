@@ -199,6 +199,7 @@ function publicVoiceState(s) {
     serverMute: !!s.serverMute,
     serverDeaf: !!s.serverDeaf,
     suppress: !!s.suppress,
+    prioritySpeaker: !!s.prioritySpeaker,
     video: !!s.video,
     streaming: !!s.streaming,
     joinedAt: s.joinedAt || null,
@@ -313,6 +314,7 @@ export function moderateVoiceState(guildId, targetUserId, patch = {}) {
     stopActivityIfHost(oldChannel, targetUserId);
     st.channelId = dest.id;
     st.suppress = dest.type === 13;
+    st.prioritySpeaker = false;
     st.joinedAt = Date.now();
     moved = true;
   }
@@ -577,6 +579,7 @@ export function initHub(server) {
           pinnedDms: (() => { try { const v = user.pinned_dms ? JSON.parse(user.pinned_dms) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           pinnedChannels: (() => { try { const v = user.pinned_channels ? JSON.parse(user.pinned_channels) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           friendOnlineNotify: friendOnlineNotifyOf(user),
+          friendRequestRule: user.friend_request_rule || 'everyone',
           upcomingEvents,
           heartbeatInterval: 30000,
         },
@@ -730,6 +733,7 @@ export function initHub(server) {
           serverMute: !!(vmRow && vmRow.server_mute),
           serverDeaf: !!(vmRow && vmRow.server_deaf),
           suppress: channel.type === 13,
+          prioritySpeaker: false,
           video: !!data.video,
           streaming: !!data.streaming,
           joinedAt: Date.now(),
@@ -772,6 +776,14 @@ export function initHub(server) {
       if (type === 'VOICE_STATE_UPDATE') {
         const st = voiceStates.get(user.id);
         if (!st || st.ws !== ws) return;
+        if (typeof data.prioritySpeaker === 'boolean') {
+          const vc = getChannelRow(st.channelId);
+          if (!vc || !canChannel(vc, user.id, PERMS.PRIORITY_SPEAKER)) {
+            sendErr('Missing Permissions');
+            return;
+          }
+          st.prioritySpeaker = data.prioritySpeaker;
+        }
         if (typeof data.selfMute === 'boolean') st.selfMute = data.selfMute;
         if (typeof data.selfDeaf === 'boolean') st.selfDeaf = data.selfDeaf;
         if (typeof data.video === 'boolean') st.video = data.video;

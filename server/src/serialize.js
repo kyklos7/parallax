@@ -65,6 +65,7 @@ export function selfUser(row) {
     pinnedDms: parseJsonArray(row.pinned_dms),
     pinnedChannels: parseJsonArray(row.pinned_channels),
     friendOnlineNotify: friendOnlineNotifyOf(row),
+    friendRequestRule: row.friend_request_rule || 'everyone',
   };
 }
 
@@ -440,20 +441,25 @@ export function messagePublic(row, viewerId = null) {
   }
   const reactionRows = db
     .prepare(
-      `SELECT emoji, COUNT(*) AS count, MIN(created_at) AS first_at FROM reactions
+      `SELECT emoji, COUNT(*) AS count, COALESCE(SUM(super), 0) AS super_count, MIN(created_at) AS first_at FROM reactions
        WHERE message_id = ? GROUP BY emoji ORDER BY first_at ASC`
     )
     .all(row.id);
   const reactions = reactionRows.map((r) => {
-    const users = db
-      .prepare('SELECT user_id FROM reactions WHERE message_id = ? AND emoji = ? ORDER BY created_at ASC')
-      .all(row.id, r.emoji)
-      .map((u) => u.user_id);
+    const rows = db
+      .prepare('SELECT user_id, super FROM reactions WHERE message_id = ? AND emoji = ? ORDER BY created_at ASC')
+      .all(row.id, r.emoji);
+    const users = rows.map((u) => u.user_id);
+    const superUsers = rows.filter((u) => u.super).map((u) => u.user_id);
+    const mine = viewerId ? rows.find((u) => u.user_id === viewerId) : null;
     return {
       emoji: r.emoji,
       count: r.count,
-      me: viewerId ? users.includes(viewerId) : false,
+      superCount: Number(r.super_count) || 0,
+      me: !!mine,
+      meSuper: !!(mine && mine.super),
       users,
+      superUsers,
     };
   });
 

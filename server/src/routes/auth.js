@@ -263,6 +263,13 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     sets.push('pinned_channels = ?');
     args.push(JSON.stringify([...new Set(body.pinnedChannels.map(String))]));
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'friendRequestRule')) {
+    if (!['everyone', 'server_members', 'friends_of_friends'].includes(body.friendRequestRule)) {
+      throw httpError(400, 'friendRequestRule must be everyone, server_members or friends_of_friends');
+    }
+    sets.push('friend_request_rule = ?');
+    args.push(body.friendRequestRule);
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'friendOnlineNotify')) {
     const v = body.friendOnlineNotify;
     if (!v || typeof v !== 'object' || Array.isArray(v)) {

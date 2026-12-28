@@ -804,6 +804,15 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 19) {
+  const migrate = db.transaction(() => {
+    addColumn('reactions', 'super', 'super INTEGER NOT NULL DEFAULT 0');
+    addColumn('users', 'friend_request_rule', "friend_request_rule TEXT NOT NULL DEFAULT 'everyone'");
+    db.pragma('user_version = 19');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 18) {
   const migrate = db.transaction(() => {
     addColumn('guild_events', 'start_notified', 'start_notified INTEGER NOT NULL DEFAULT 0');

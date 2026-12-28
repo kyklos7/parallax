@@ -65,6 +65,24 @@ router.post('/api/friends/requests', authRequired, (req, res) => {
   if (target.id === req.user.id) throw httpError(400, 'Cannot add yourself');
   if (isBlockedEither(req.user.id, target.id)) throw httpError(403, 'Cannot send friend request');
   if (areFriends(req.user.id, target.id)) throw httpError(409, 'Already friends');
+  const rule = target.friend_request_rule || 'everyone';
+  if (rule === 'server_members') {
+    const shared = db
+      .prepare(
+        `SELECT 1 AS ok FROM guild_members a JOIN guild_members b ON a.guild_id = b.guild_id
+         WHERE a.user_id = ? AND b.user_id = ? LIMIT 1`
+      )
+      .get(req.user.id, target.id);
+    if (!shared) throw httpError(403, 'This user only accepts friend requests from server members');
+  } else if (rule === 'friends_of_friends') {
+    const fof = db
+      .prepare(
+        `SELECT 1 AS ok FROM friends f1 JOIN friends f2 ON f1.friend_id = f2.friend_id
+         WHERE f1.user_id = ? AND f2.user_id = ? LIMIT 1`
+      )
+      .get(req.user.id, target.id);
+    if (!fof) throw httpError(403, 'This user only accepts friend requests from friends of friends');
+  }
 
   const now = Date.now();
   const incoming = db

@@ -592,7 +592,11 @@ function ResetPasswordPage({ initialToken = '', navigate, setNotice }) {
       setNotice && setNotice('Password updated. Log in with your new password.');
       navigate('/login');
     } catch (err) {
-      setError((err && err.message) || 'That reset token is invalid or expired.');
+      setError(
+        err && err.status === 429
+          ? 'That reset token is invalid or expired, or there were too many attempts — wait a moment and try again.'
+          : (err && err.message) || 'That reset token is invalid or expired.'
+      );
       setBusy(false);
     }
   }

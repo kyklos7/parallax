@@ -251,6 +251,12 @@ async function main() {
     });
     if (voiceRes.status !== 201) throw new Error(`voice channel create ${voiceRes.status}`);
     const voice = voiceRes.data;
+    const quietRes = await createChannel(world, owner.token, guild.id, {
+      name: 'quiet-room',
+      type: 0,
+    });
+    if (quietRes.status !== 201) throw new Error(`quiet channel create ${quietRes.status}`);
+    const quiet = quietRes.data;
 
     // Friendship + DM.
     const req = await api(world, '/api/friends/requests', {
@@ -532,8 +538,21 @@ async function main() {
     await closeOverlay(page, ['button[aria-label="GIF"]']);
 
     // 10 member list.
+    // Make sure no picker/overlay is left covering the member list.
+    await page.evaluate(() => {
+      const el = document.querySelector('.messages');
+      if (el) el.scrollTop = 0;
+    }).catch(() => {});
+    if (await page.locator('.emoji-picker').count().catch(() => 0)) {
+      await page.keyboard.press('Escape').catch(() => {});
+      await sleep(250);
+      if (await page.locator('.emoji-picker').count().catch(() => 0)) {
+        await page.evaluate(() => document.querySelector('.emoji-picker')?.closest('[role="dialog"]')?.remove()).catch(() => {});
+      }
+      await sleep(200);
+    }
     await page.waitForSelector('.members-scroll', { timeout: 10000 });
-    await sleep(300);
+    await sleep(400);
     await shot(page, '10-member-list.png', 'Member list visible alongside the server view');
 
     // 11 user panel status menu.
@@ -568,9 +587,8 @@ async function main() {
     await page.locator('.guild-menu-item', { hasText: 'Server Settings' }).first().click();
     await page.waitForSelector('.settings-card[role="dialog"][aria-label="Server settings"]', { timeout: 10000 });
     await sleep(400);
-    await shot(page, '13-server-settings-overview.png', 'Server settings — Overview');
+    await shot(page, '13-server-settings-profile.png', 'Server settings — Server Profile (landing tab)');
     for (const [label, file, desc] of [
-      ['Roles', '13-server-settings-roles.png', 'Server settings — Roles'],
       ['Members', '13-server-settings-members.png', 'Server settings — Members'],
     ]) {
       await page.locator('.settings-nav-item', { hasText: label }).first().click();
@@ -611,13 +629,19 @@ async function main() {
     await sleep(250);
 
     // 17 pins panel.
+    await page.goto(`${world.web}/channels/${guild.id}/${quiet.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForSelector('.chat-header-name', { timeout: 20000 });
+    await sleep(500);
     await page.click('button[aria-label="Pinned messages"]');
     await page.waitForSelector('.pins-modal, [role="dialog"][aria-label="Pinned messages"]', { timeout: 10000 });
     await sleep(400);
-    await shot(page, '17-pins-panel.png', 'Pinned messages modal');
+    await shot(page, '17-pins-empty.png', 'Pinned messages drawer — empty state');
     await page.locator('.pins-modal .modal-close, [aria-label="Pinned messages"] .modal-close').first().click().catch(() => {});
     await closeOverlay(page, []);
     await sleep(250);
+    await page.goto(`${world.web}/channels/${guild.id}/${general}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForSelector('.chat-header-name', { timeout: 20000 });
+    await sleep(400);
 
     // 18 voice call with two clients + fake media.
     try {

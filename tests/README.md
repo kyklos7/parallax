@@ -19,10 +19,10 @@ node tests/run.mjs
 ```
 
 Exit code is `0` only when every non-skipped check passes; failures print a
-summary and exit `1`. Runtime is ~2.5 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
-frontend-4/phase-7/audit-2 + frontend-5 suite (final run 7 full run: 231
-passed, 1 skipped, 232 checks in 163.4s; can take longer when the shared
-auth-reset bucket waits out its 60s window).
+summary and exit `1`. Runtime is ~3 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
+frontend-4/phase-7/audit-2 + frontend-5 + phase-8/frontend-7 suite (final run 8
+full run: 244 passed, 1 skipped, 245 checks in 188.4s; can take longer when the
+shared auth-reset bucket waits out its 60s window).
 
 Launch-quality checks also have standalone scripts:
 
@@ -223,6 +223,24 @@ Node lookup table (`tests/lib/net.mjs`).
     20MB UI cap (>20MB picker rejected before upload); role color on member
     list name; admin smoke: AutoMod rule listed in Server Settings and My
     Reports row for a submitted report. Tags: F5.
+29. **29-phase8** — phase-8 API: discovery join
+    (`POST /api/discovery/guilds/:id/join` discoverable join, idempotent,
+    memberCount, private 404, banned 403), guild banner/splash upload PATCH
+    + GET/READY serialization + non-upload URL 400, role icon emoji +
+    uploaded URL create/patch + GET/READY serialization + invalid 400/clear,
+    temporary invite (flag persisted, member removed on last WS disconnect
+    unless holding a role), interaction components (bot message with
+    action-row buttons + string select, component invoke → type-3
+    `INTERACTION_CREATE` with bot-only token, bot-only invoke 403, select
+    values, type-7 `UPDATE_MESSAGE` persisted + `MESSAGE_UPDATE` + single
+    acknowledgement). Tags: P8.
+30. **30-frontend7-ui** — frontend-7 UI: `/discover` Join Server joins and
+    navigates into the guild; Server Settings Overview banner + splash upload
+    with previews/persistence; role editor emoji icon saves and renders on
+    the member list; invite modal temporary-membership toggle generates a
+    temp invite + `/join` temporary note; bot message components render and
+    button/select clicks post component interactions with type-7 UI updates;
+    thread panel Joined badge; scrollbar mention ping markers. Tags: F7.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 

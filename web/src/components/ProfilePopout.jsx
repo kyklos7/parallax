@@ -4,6 +4,7 @@ import { CopyIcon, PhoneIcon, ReplyIcon } from '../icons.jsx';
 import {
   fetchGuildMemberProfile,
   fetchMutual,
+  fetchUser,
   fetchUserBadges,
   fetchUserConnections,
   mediaUrl,
@@ -62,6 +63,7 @@ export default function ProfilePopout({
   const [mutualGuilds, setMutualGuilds] = useState(null);
   const [mutualFriends, setMutualFriends] = useState(null);
   const [serverProfile, setServerProfile] = useState(null);
+  const [fullUser, setFullUser] = useState(null);
   const user = member && member.user ? member.user : null;
   const userId = user && user.id;
   const guildId = guild && guild.id;
@@ -96,6 +98,9 @@ export default function ProfilePopout({
   useEffect(() => {
     if (!userId) return undefined;
     let alive = true;
+    fetchUser(userId)
+      .then((u) => alive && setFullUser(u || null))
+      .catch(() => {});
     setConnections([]);
     setBadges([]);
     setMutualFriends(null);
@@ -189,7 +194,8 @@ export default function ProfilePopout({
   const banner = sp.banner || user.banner ? mediaUrl(sp.banner || user.banner) : null;
   const accent = user.accentColor || colorFor(user.id);
   const custom = user.customStatus;
-  const bio = user.bioHidden ? '' : sp.bio || user.bio;
+  const bioHidden = !!(user.bioHidden || (fullUser && fullUser.bioHidden));
+  const bio = bioHidden ? '' : sp.bio || (fullUser && fullUser.bio) || user.bio;
   const act = activityLine(user.activity);
   const isSelf = userId && myUserId === userId;
 
@@ -261,7 +267,7 @@ export default function ProfilePopout({
             <div className="profile-section-title">About me</div>
             <p className="profile-bio">{bio}</p>
           </div>
-        ) : user.bioHidden ? (
+        ) : bioHidden ? (
           <div className="profile-section">
             <div className="profile-section-title">About me</div>
             <p className="profile-bio profile-bio-hidden">This person keeps their bio private.</p>

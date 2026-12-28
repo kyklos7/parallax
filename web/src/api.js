@@ -449,6 +449,7 @@ export const fetchGuildTheme = (guildId) => api(`/api/guilds/${guildId}/theme`);
 
 // Profiles, badges, highlights, push
 export const fetchUserConnections = (userId) => api(`/api/users/${userId}/connections`);
+export const fetchUser = (userId) => api(`/api/users/${encodeURIComponent(userId)}`);
 export const fetchBadgeCatalog = () => api('/api/badges', { token: '' });
 export const fetchMyBadges = () => api('/api/users/@me/badges');
 export const fetchUserBadges = (userId) => api(`/api/users/${userId}/badges`);

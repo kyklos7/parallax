@@ -1,0 +1,707 @@
+#!/usr/bin/env node
+/**
+ * Parallax UI tour capture (before/after screenshots).
+ *
+ *   node tests/ui-tour.mjs [OUT_DIR]
+ *   UI_TOUR_OUT=/path/to/out node tests/ui-tour.mjs
+ *
+ * Registers two throwaway users, seeds a guild with text + voice channels and
+ * rich message content, then captures a deterministic 1440x900 + 390x844 tour
+ * (plus a super-reaction burst frame) and writes manifest.md.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { loadChromium } from './lib/playwright.mjs';
+import { api, newPage } from './lib/helpers.mjs';
+import {
+  addMember,
+  createChannel,
+  createGuild,
+  postMessage,
+  registerUser,
+  sleep,
+  uploadFile,
+} from './lib/p2.mjs';
+import { detectDns, hostResolverArgs, httpsText } from './lib/net.mjs';
+import { TESTS_DIR, createWorld, resolveEndpoints } from './lib/world.mjs';
+
+const outArg =
+  process.argv.find((a) => a.startsWith('--out='))?.slice('--out='.length) ||
+  process.argv[2] ||
+  process.env.UI_TOUR_OUT ||
+  path.join(TESTS_DIR, 'artifacts', 'ui-tour');
+const OUT = path.resolve(outArg);
+fs.mkdirSync(OUT, { recursive: true });
+
+// --- tiny PNG generator (no dependencies) ---------------------------------
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body), 0);
+  return Buffer.concat([len, body, crc]);
+}
+function makePng(width, height, fn) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const row = y * (width * 3 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = fn(x, y, width, height);
+      const i = row + 1 + x * 3;
+      raw[i] = r;
+      raw[i + 1] = g;
+      raw[i + 2] = b;
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw, { level: 6 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+const clamp = (n) => Math.max(0, Math.min(255, Math.round(n)));
+function gradientPng(width, height, c1, c2, accent = null) {
+  return makePng(width, height, (x, y, w, h) => {
+    const t = (x / w + y / h) / 2;
+    let r = c1[0] + (c2[0] - c1[0]) * t;
+    let g = c1[1] + (c2[1] - c1[1]) * t;
+    let b = c1[2] + (c2[2] - c1[2]) * t;
+    if (accent) {
+      const cx = w * 0.72;
+      const cy = h * 0.3;
+      const d = Math.hypot(x - cx, y - cy);
+      if (d < h * 0.22) {
+        const a = 0.85 * (1 - d / (h * 0.22));
+        r = r + (accent[0] - r) * a;
+        g = g + (accent[1] - g) * a;
+        b = b + (accent[2] - b) * a;
+      }
+      const bx = w * 0.22;
+      const by = h * 0.72;
+      if (Math.abs(x - bx) < w * 0.12 && Math.abs(y - by) < h * 0.08) {
+        r = r * 0.65 + 255 * 0.35;
+        g = g * 0.65 + 255 * 0.35;
+        b = b * 0.65 + 255 * 0.35;
+      }
+    }
+    return [clamp(r), clamp(g), clamp(b)];
+  });
+}
+
+// --- capture helpers ------------------------------------------------------
+const manifest = [];
+let shotIndex = 0;
+async function shot(page, file, description, { animations = 'disabled', fullPage = false } = {}) {
+  const target = path.join(OUT, file);
+  try {
+    await page.screenshot({ path: target, fullPage, animations, caret: 'hide', timeout: 20000 });
+    manifest.push({ file, description, status: 'ok' });
+    shotIndex++;
+    console.log(`SHOT ${String(shotIndex).padStart(2, '0')} ${file} — ${description}`);
+    return true;
+  } catch (err) {
+    manifest.push({ file, description, status: 'failed', error: String(err?.message || err).slice(0, 220) });
+    console.log(`SHOT FAIL ${file} — ${String(err?.message || err).slice(0, 180)}`);
+    return false;
+  }
+}
+async function settle(page, ms = 300) {
+  await page.evaluate(async () => {
+    try {
+      if (document.fonts?.ready) await document.fonts.ready;
+    } catch {
+      /* ignore */
+    }
+  }).catch(() => {});
+  await sleep(ms);
+}
+async function waitMessage(page, text, timeout = 15000) {
+  await page.waitForFunction(
+    (needle) => [...document.querySelectorAll('.msg-content')].some((n) => (n.textContent || '').includes(needle)),
+    text,
+    { timeout }
+  );
+}
+async function closeOverlay(page, selectors = []) {
+  await page.keyboard.press('Escape').catch(() => {});
+  await sleep(120);
+  for (const sel of selectors) {
+    const el = page.locator(sel).first();
+    if (await el.count().catch(() => 0)) {
+      await el.click({ timeout: 2000 }).catch(() => {});
+      await sleep(120);
+    }
+  }
+}
+
+async function main() {
+  const endpoints = await resolveEndpoints();
+  const dnsInfo = await detectDns(endpoints.web, endpoints.api);
+  const world = createWorld({ ...endpoints, dnsMapped: !dnsInfo.dnsOk });
+  let bundle = '(unknown)';
+  try {
+    const home = await httpsText(`${world.web}/`, { useMap: world.dnsMapped, timeoutMs: 20000 });
+    const m = String(home.text || '').match(/assets\/index-[^"']+\.js/);
+    if (m) bundle = m[0];
+  } catch {
+    /* ignore */
+  }
+  const chromium = loadChromium();
+  const browser = await chromium.launch({
+    headless: process.env.QA_HEADED !== '1',
+    args: [
+      ...hostResolverArgs(dnsInfo),
+      '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream',
+      '--autoplay-policy=no-user-gesture-required',
+    ],
+  });
+  const startedAt = new Date().toISOString();
+  console.log(`UI tour out=${OUT} tag=${world.tag} bundle=${bundle}`);
+
+  let p = null;
+  let pb = null;
+  let pm = null;
+  try {
+    // 01 / 02 — unauthenticated auth pages.
+    {
+      const auth = await newPage(browser);
+      try {
+        await auth.page.goto(`${world.web}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await auth.page.waitForSelector('.auth-card', { timeout: 15000 });
+        await settle(auth.page, 400);
+        await shot(auth.page, '01-login.png', 'Login page (1440×900)');
+        await auth.page.goto(`${world.web}/register`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await auth.page.waitForSelector('.auth-card', { timeout: 15000 });
+        await settle(auth.page, 400);
+        await shot(auth.page, '02-register.png', 'Register page (1440×900)');
+      } finally {
+        await auth.ctx.close();
+      }
+    }
+
+    // --- seed data --------------------------------------------------------
+    console.log('Seeding tour data…');
+    const owner = await registerUser(world, 'uit_a', 'UI Tour Alice');
+    const member = await registerUser(world, 'uit_b', 'UI Tour Bob');
+    const guild = await createGuild(world, owner, 'UI Tour');
+    await addMember(world, guild, owner, member);
+    const voiceRes = await createChannel(world, owner.token, guild.id, {
+      name: 'voice-lounge',
+      type: 2,
+    });
+    if (voiceRes.status !== 201) throw new Error(`voice channel create ${voiceRes.status}`);
+    const voice = voiceRes.data;
+
+    // Friendship + DM.
+    const req = await api(world, '/api/friends/requests', {
+      method: 'POST',
+      token: owner.token,
+      body: { username: member.username },
+    });
+    if (req.status === 201) {
+      await api(world, `/api/friends/requests/${req.data.id}/accept`, {
+        method: 'POST',
+        token: member.token,
+        body: {},
+      });
+    }
+    const dmRes = await api(world, '/api/dms', {
+      method: 'POST',
+      token: owner.token,
+      body: { recipientId: member.user.id },
+    });
+    if (![200, 201].includes(dmRes.status)) throw new Error(`DM create ${dmRes.status}`);
+    const dm = dmRes.data;
+
+    // Avatars/banners + cosmetics for the profile popout.
+    const avatarA = gradientPng(160, 160, [88, 101, 242], [235, 69, 158], [255, 214, 102]);
+    const avatarB = gradientPng(160, 160, [34, 197, 94], [14, 165, 233], [250, 204, 21]);
+    const bannerB = gradientPng(720, 240, [88, 101, 242], [168, 85, 247], [34, 211, 238]);
+    await uploadFile(world, '/api/users/@me/avatar', {
+      method: 'PUT',
+      token: owner.token,
+      file: { filename: 'tour-alice.png', contentType: 'image/png', data: avatarA },
+    });
+    await uploadFile(world, '/api/users/@me/avatar', {
+      method: 'PUT',
+      token: member.token,
+      file: { filename: 'tour-bob.png', contentType: 'image/png', data: avatarB },
+    });
+    await uploadFile(world, '/api/users/@me/banner', {
+      method: 'PUT',
+      token: member.token,
+      file: { filename: 'tour-bob-banner.png', contentType: 'image/png', data: bannerB },
+    });
+    await api(world, '/api/users/@me', {
+      method: 'PATCH',
+      token: owner.token,
+      body: { customStatus: { text: 'Reviewing the UI tour', emoji: '📸' } },
+    });
+    await api(world, '/api/users/@me', {
+      method: 'PATCH',
+      token: member.token,
+      body: {
+        bio: '**UI Tour** friend — building the before/after screenshot set.',
+        displayNameStyle: 'prism',
+        nameplate: 'aurora',
+        profileEffect: 'glow',
+        profileWidgets: [
+          { type: 'text', text: 'Profile Board: capturing the before state ✨' },
+          { type: 'activity' },
+        ],
+        activity: {
+          type: 0,
+          name: 'Parallax UI Tour',
+          details: 'Before screenshots',
+          state: 'Seeding live data',
+        },
+        customStatus: { text: 'Capturing before UI', emoji: '📸' },
+      },
+    });
+
+    // Messages + attachments.
+    const general = guild.generalId;
+    const m1 = await postMessage(world, owner.token, general, {
+      content: 'Welcome to the Parallax UI tour — this server is seeded with real content for before/after screenshots.',
+    });
+    const m2 = await postMessage(world, owner.token, general, {
+      content: 'Grouped follow-up: composer, reactions, threads, polls and voice are all live.',
+    });
+    const m3 = await postMessage(world, member.token, general, {
+      content: 'Morning! Replying to the welcome note with a quick confirmation.',
+      replyTo: m1.data.id,
+    });
+    await postMessage(world, member.token, general, {
+      content:
+        'Markdown check: **bold**, *italic*, `inline code`, and a fenced block:\n```js\nconst tour = "before";\nconsole.log(tour);\n```',
+    });
+
+    const imgNormal = await uploadFile(world, '/api/uploads', {
+      token: owner.token,
+      fields: { channelId: general },
+      file: {
+        filename: 'tour-normal-image.png',
+        contentType: 'image/png',
+        data: gradientPng(480, 270, [37, 99, 235], [124, 58, 237], [244, 114, 182]),
+      },
+    });
+    const mImage = await postMessage(world, owner.token, general, {
+      content: 'Normal image attachment',
+      attachmentIds: [imgNormal.data.id],
+    });
+
+    const imgSpoiler = await uploadFile(world, '/api/uploads', {
+      token: owner.token,
+      fields: { channelId: general },
+      file: {
+        filename: 'tour-spoiler-image.png',
+        contentType: 'image/png',
+        data: gradientPng(480, 270, [15, 23, 42], [190, 24, 93], [251, 191, 36]),
+      },
+    });
+    const mSpoiler = await postMessage(world, owner.token, general, {
+      content: 'Spoiler image attachment',
+      attachmentIds: [imgSpoiler.data.id],
+    });
+    await api(world, `/api/messages/${mSpoiler.data.id}/attachments/${imgSpoiler.data.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { spoiler: true },
+    });
+
+    const fileUp = await uploadFile(world, '/api/uploads', {
+      token: member.token,
+      fields: { channelId: general },
+      file: {
+        filename: 'ui-tour-checklist.txt',
+        contentType: 'text/plain',
+        data: Buffer.from('Parallax UI tour checklist\n- before\n- after\n- compare\n'),
+      },
+    });
+    await postMessage(world, member.token, general, {
+      content: 'Tour checklist file attachment',
+      attachmentIds: [fileUp.data.id],
+    });
+
+    const pollRes = await api(world, `/api/channels/${general}/polls`, {
+      method: 'POST',
+      token: owner.token,
+      body: {
+        question: 'Which UI area should we polish first?',
+        answers: [{ text: 'Layout', emoji: '🧱' }, 'Composer', 'Voice', 'Profile'],
+        multiselect: false,
+        durationSeconds: 3600,
+        content: 'Poll: pick the first polish target',
+      },
+    });
+    if (pollRes.status === 201 && pollRes.data.poll) {
+      const poll = pollRes.data.poll;
+      const ids = (poll.answers || []).map((a) => String(a.id ?? a.answerId ?? a));
+      if (ids[0]) {
+        await api(world, `/api/polls/${poll.id}/votes`, {
+          method: 'PUT',
+          token: owner.token,
+          body: { answerIds: [ids[0]] },
+        });
+      }
+      if (ids[1]) {
+        await api(world, `/api/polls/${poll.id}/votes`, {
+          method: 'PUT',
+          token: member.token,
+          body: { answerIds: [ids[1]] },
+        });
+      }
+    } else {
+      console.log(`poll seed skipped: ${pollRes.status} ${pollRes.text?.slice(0, 120)}`);
+    }
+
+    const pinned = await postMessage(world, owner.token, general, {
+      content: 'Pinned: release checklist is in #general — check the thread for notes.',
+    });
+    await api(world, `/api/channels/${general}/pins/${pinned.data.id}`, {
+      method: 'PUT',
+      token: owner.token,
+      body: { reason: 'UI tour pin' },
+    });
+
+    const burstTarget = await postMessage(world, member.token, general, {
+      content: 'Super reaction target — open the menu and add a ✦',
+    });
+
+    // Reactions: normal + a seeded super reaction.
+    const react = (mid, emoji, token, superFlag = false) =>
+      api(world, `/api/messages/${mid}/reactions/${encodeURIComponent(emoji)}/@me${superFlag ? '?super=true' : ''}`, {
+        method: 'PUT',
+        token,
+        body: {},
+      });
+    await react(m1.data.id, '👍', owner.token);
+    await react(m1.data.id, '🔥', member.token);
+    await react(m1.data.id, '✨', owner.token, true);
+    await react(m3.data.id, '🎉', owner.token);
+
+    // Thread.
+    const threadRes = await api(world, `/api/channels/${general}/threads`, {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `UI Tour Thread ${world.tag}`, type: 11 },
+    });
+    if (threadRes.status === 201 && threadRes.data.id) {
+      await postMessage(world, owner.token, threadRes.data.id, {
+        content: 'Thread note: the before/after compare is built from this tour.',
+      });
+    }
+
+    // DM conversation.
+    await postMessage(world, owner.token, dm.id, {
+      content: 'Hey Bob — ready for the UI overhaul screenshots?',
+    });
+    await postMessage(world, member.token, dm.id, {
+      content: 'Ready! The tour data is all seeded.',
+    });
+    await postMessage(world, owner.token, dm.id, {
+      content: 'Great, capturing the before set now.',
+    });
+
+    // --- browser pages ----------------------------------------------------
+    p = await newPage(browser, { token: owner.token });
+    pb = await newPage(browser, { token: member.token });
+    await pb.page.goto(`${world.web}/channels/${guild.id}/${general}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+    await pb.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+
+    const page = p.page;
+
+    // 03 friends.
+    await page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+    await page.locator('.friends-tab', { hasText: 'Online' }).first().click().catch(() => {});
+    await sleep(600);
+    await shot(page, '03-friends.png', 'Friends page with friend list / Active Now');
+
+    // 04 DM chat.
+    await page.goto(`${world.web}/channels/@me/${dm.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.waitForSelector('.chat-header-name', { timeout: 20000 });
+    await waitMessage(page, 'Ready! The tour data is all seeded.');
+    await settle(page, 400);
+    await shot(page, '04-dm-chat.png', 'Direct-message chat with seeded conversation');
+
+    // 05 server view.
+    await page.goto(`${world.web}/channels/${guild.id}/${general}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+    await page.waitForSelector('.chat-header-name', { timeout: 20000 });
+    await waitMessage(page, 'Welcome to the Parallax UI tour');
+    await page.waitForSelector('[data-testid="attachment-image"]', { timeout: 15000 }).catch(() => {});
+    await page.waitForSelector('.msg-poll, .poll-card, [data-testid="poll-card"]', { timeout: 8000 }).catch(() => {});
+    await settle(page, 600);
+    await page.evaluate(() => {
+      const el = document.querySelector('.messages');
+      if (el) el.scrollTop = 0;
+    });
+    await settle(page, 300);
+    await shot(page, '05-server-view.png', 'Server view: text channel with seeded messages, attachments, poll and members');
+
+    // 06 hover toolbar.
+    const hoverRow = page.locator('.msg', { hasText: 'Markdown check' }).first();
+    await hoverRow.scrollIntoViewIfNeeded().catch(() => {});
+    await hoverRow.hover();
+    await sleep(350);
+    await shot(page, '06-hover-toolbar.png', 'Message hover toolbar on a markdown message');
+
+    // 07 composer plus menu.
+    await page.click('button[aria-label="More options"]');
+    await page.waitForSelector('.composer-menu', { timeout: 8000 });
+    await sleep(200);
+    await shot(page, '07-composer-plus-menu.png', 'Composer + menu (Create Poll, Send Later, Browse Threads)');
+    await closeOverlay(page, ['button[aria-label="More options"]']);
+
+    // 08 emoji picker.
+    await page.click('button[aria-label="Emoji"]');
+    await page.waitForSelector('.emoji-picker', { timeout: 10000 });
+    await page.waitForSelector('.emoji-grid, .emoji-cell', { timeout: 8000 }).catch(() => {});
+    await sleep(350);
+    await shot(page, '08-emoji-picker.png', 'Emoji picker open');
+    await closeOverlay(page, ['button[aria-label="Emoji"]']);
+
+    // 09 GIF picker.
+    await page.click('button[aria-label="GIF"]');
+    await page.waitForSelector('.emoji-picker', { timeout: 10000 });
+    await page.waitForSelector('[data-testid="gif-grid"], .gif-grid, .gif-status, [data-testid="gif-error"]', { timeout: 10000 }).catch(() => {});
+    await sleep(900);
+    await shot(page, '09-gif-picker.png', 'GIF picker open (KLIPY via API proxy)');
+    await closeOverlay(page, ['button[aria-label="GIF"]']);
+
+    // 10 member list.
+    await page.waitForSelector('.members-scroll', { timeout: 10000 });
+    await sleep(300);
+    await shot(page, '10-member-list.png', 'Member list visible alongside the server view');
+
+    // 11 user panel status menu.
+    await page.click('button[aria-label="User menu"]');
+    await page.waitForSelector('.context-menu', { timeout: 8000 });
+    await sleep(250);
+    await shot(page, '11-user-panel-status.png', 'User panel status menu open');
+    await closeOverlay(page, []);
+
+    // 12 user settings sections.
+    await page.click('button[aria-label="User settings"]');
+    await page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+    await sleep(350);
+    await shot(page, '12-user-settings-account.png', 'User settings — My Account');
+    const userSections = [
+      ['Appearance', '12-user-settings-appearance.png', 'User settings — Appearance'],
+      ['Notifications', '12-user-settings-notifications.png', 'User settings — Notifications'],
+      ['Voice & Video', '12-user-settings-voice-video.png', 'User settings — Voice & Video'],
+      ['Privacy', '12-user-settings-privacy.png', 'User settings — Privacy & Safety'],
+    ];
+    for (const [label, file, desc] of userSections) {
+      await page.locator('.settings-nav-item', { hasText: label }).first().click();
+      await sleep(400);
+      await shot(page, file, desc);
+    }
+    await page.click('button[aria-label="Close settings"]');
+    await page.waitForSelector('.settings-card[role="dialog"]', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await sleep(200);
+
+    // 13 server settings sections.
+    await page.click('button[aria-label="Server menu"]');
+    await page.locator('.guild-menu-item', { hasText: 'Server Settings' }).first().click();
+    await page.waitForSelector('.settings-card[role="dialog"][aria-label="Server settings"]', { timeout: 10000 });
+    await sleep(400);
+    await shot(page, '13-server-settings-overview.png', 'Server settings — Overview');
+    for (const [label, file, desc] of [
+      ['Roles', '13-server-settings-roles.png', 'Server settings — Roles'],
+      ['Members', '13-server-settings-members.png', 'Server settings — Members'],
+    ]) {
+      await page.locator('.settings-nav-item', { hasText: label }).first().click();
+      await sleep(450);
+      await shot(page, file, desc);
+    }
+    await page.click('button[aria-label="Close server settings"]');
+    await page.waitForSelector('.settings-card[role="dialog"][aria-label="Server settings"]', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await sleep(250);
+
+    // 14 profile popout (click member row for Bob).
+    await page.locator('.member-row', { hasText: member.displayName }).first().click();
+    await page.waitForSelector('.profile-popout', { timeout: 10000 });
+    await sleep(450);
+    await shot(page, '14-profile-popout.png', 'Member profile popout with avatar, banner, cosmetics and Profile Board');
+    await closeOverlay(page, []);
+    await page.mouse.click(700, 300).catch(() => {});
+    await sleep(200);
+
+    // 15 threads panel.
+    await page.click('button[aria-label="Threads"]');
+    await page.waitForSelector('.thread-panel', { timeout: 10000 });
+    await page.waitForSelector('.thread-list-row', { timeout: 10000 }).catch(() => {});
+    await sleep(350);
+    await shot(page, '15-threads-panel.png', 'Threads panel with seeded thread');
+    await page.click('button[aria-label="Close threads"]').catch(() => {});
+    await sleep(250);
+
+    // 16 search panel.
+    await page.click('button[aria-label="Search"]');
+    await page.waitForSelector('.search-panel', { timeout: 10000 });
+    await page.fill('input[aria-label="Search messages"]', 'Parallax');
+    await page.press('input[aria-label="Search messages"]', 'Enter');
+    await page.waitForSelector('.search-result', { timeout: 12000 }).catch(() => {});
+    await sleep(350);
+    await shot(page, '16-search-panel.png', 'Search panel with query results');
+    await page.click('button[aria-label="Close search"]').catch(() => {});
+    await sleep(250);
+
+    // 17 pins panel.
+    await page.click('button[aria-label="Pinned messages"]');
+    await page.waitForSelector('.pins-modal, [role="dialog"][aria-label="Pinned messages"]', { timeout: 10000 });
+    await sleep(400);
+    await shot(page, '17-pins-panel.png', 'Pinned messages modal');
+    await page.locator('.pins-modal .modal-close, [aria-label="Pinned messages"] .modal-close').first().click().catch(() => {});
+    await closeOverlay(page, []);
+    await sleep(250);
+
+    // 18 voice call with two clients + fake media.
+    try {
+      const voiceUrl = `${world.web}/channels/${guild.id}/${voice.id}`;
+      await Promise.all([
+        page.goto(voiceUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+        pb.page.goto(voiceUrl, { waitUntil: 'domcontentloaded', timeout: 30000 }),
+      ]);
+      await Promise.all([
+        page.waitForSelector('.voice-lobby button:has-text("Join Voice")', { timeout: 20000 }),
+        pb.page.waitForSelector('.voice-lobby button:has-text("Join Voice")', { timeout: 20000 }),
+      ]);
+      await page.locator('.voice-lobby button', { hasText: 'Join Voice' }).click();
+      await page.waitForSelector('[data-voice-call] [data-voice-tile]', { timeout: 15000 });
+      await pb.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).click();
+      await page.waitForFunction(
+        () => document.querySelectorAll('[data-voice-call] [data-voice-tile]').length >= 2,
+        null,
+        { timeout: 15000 }
+      );
+      await settle(page, 700);
+      await shot(page, '18-voice-call.png', 'Voice call with fake media: two participant tiles');
+    } catch (err) {
+      manifest.push({
+        file: '18-voice-call.png',
+        description: 'Voice call with fake media: two participant tiles',
+        status: 'failed',
+        error: String(err?.message || err).slice(0, 220),
+      });
+      console.log(`SHOT FAIL 18-voice-call.png — ${String(err?.message || err).slice(0, 180)}`);
+    }
+
+    // 19 / 20 mobile.
+    pm = await newPage(browser, { token: owner.token, width: 390, height: 844 });
+    await pm.page.goto(`${world.web}/channels/${guild.id}/${general}`, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+    await pm.page.waitForSelector('[data-testid="mobile-topbar"]', { timeout: 20000 });
+    await waitMessage(pm.page, 'Welcome to the Parallax UI tour');
+    await settle(pm.page, 500);
+    await shot(pm.page, '19-mobile-chat.png', 'Mobile 390×844 chat view');
+    await pm.page.click('[data-testid="mobile-topbar"] button[aria-label="Open navigation"]');
+    await pm.page.waitForSelector('.drawer.open', { timeout: 8000 });
+    await settle(pm.page, 400);
+    await shot(pm.page, '20-mobile-drawer-tabs.png', 'Mobile 390×844 navigation drawer + bottom tabs');
+    await pm.ctx.close();
+    pm = null;
+
+    // 21 super-reaction burst frame (best-effort).
+    try {
+      await page.goto(`${world.web}/channels/${guild.id}/${general}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await waitMessage(page, 'Super reaction target');
+      const row = page.locator('.msg', { hasText: 'Super reaction target' }).first();
+      await row.scrollIntoViewIfNeeded();
+      await row.hover();
+      await sleep(200);
+      await row.locator('.msg-actions button[aria-label="More"]').click();
+      await page.waitForSelector('.context-menu', { timeout: 8000 });
+      await page.locator('.context-menu-item', { hasText: 'Add Super Reaction' }).first().click();
+      await page.waitForSelector('.reaction-quickbar.super-armed', { timeout: 8000 });
+      await sleep(150);
+      await shot(page, '21-super-reaction-quickbar.png', 'Super reaction quickbar armed (Add Super Reaction)');
+      const emojiBtn = page.locator('.reaction-quickbar button').first();
+      await emojiBtn.click();
+      await sleep(80);
+      await shot(page, '21-super-reaction-burst.png', 'Super reaction burst frame immediately after picking an emoji', {
+        animations: 'allow',
+      });
+      await sleep(800);
+      await shot(page, '21-super-reaction-after.png', 'Super reaction settled on the message');
+    } catch (err) {
+      manifest.push({
+        file: '21-super-reaction-burst.png',
+        description: 'Super reaction burst frame immediately after picking an emoji',
+        status: 'failed',
+        error: String(err?.message || err).slice(0, 220),
+      });
+      console.log(`SHOT FAIL super reaction — ${String(err?.message || err).slice(0, 180)}`);
+    }
+
+    // Write manifest.
+    const lines = [
+      '# Parallax UI tour — before/after capture manifest',
+      '',
+      `- Captured: ${startedAt}`,
+      `- Live web: ${world.web}`,
+      `- Live API: ${world.api}`,
+      `- Bundle: \`${bundle}\``,
+      `- Fixture tag: \`${world.tag}\``,
+      `- Users: \`${owner.username}\` (Alice), \`${member.username}\` (Bob) — kept for comparison`,
+      `- Viewport: desktop 1440×900; mobile 390×844`,
+      `- Output: \`${OUT}\``,
+      '',
+      '| File | Status | Description |',
+      '| --- | --- | --- |',
+      ...manifest.map(
+        (m) =>
+          `| \`${m.file}\` | ${m.status === 'ok' ? 'ok' : `FAILED: ${String(m.error || '').replace(/\|/g, '\\|')}`} | ${m.description.replace(/\|/g, '\\|')} |`
+      ),
+      '',
+      'Notes: fixtures are unique throwaway users/guilds; data is kept so the same seeded state can be re-captured after the UI overhaul.',
+      '',
+    ];
+    fs.writeFileSync(path.join(OUT, 'manifest.md'), lines.join('\n'));
+    console.log(`Manifest: ${path.join(OUT, 'manifest.md')}`);
+    const failed = manifest.filter((m) => m.status !== 'ok');
+    console.log(`Done: ${manifest.length - failed.length}/${manifest.length} shots ok; failed=${failed.length}`);
+    if (failed.length) console.log(failed.map((f) => f.file).join(', '));
+  } finally {
+    if (pm) await pm.ctx.close().catch(() => {});
+    if (pb) await pb.ctx.close().catch(() => {});
+    if (p) await p.ctx.close().catch(() => {});
+    await browser.close().catch(() => {});
+  }
+}
+
+main().catch((err) => {
+  console.error(err && err.stack ? err.stack : err);
+  process.exitCode = 1;
+});

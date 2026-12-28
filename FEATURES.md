@@ -154,7 +154,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [ ] F17 Soundboard: upload/manage sounds, trigger in voice, hear in call, per-server + default sounds, permissions
 - [ ] F18 Voice channel status text; text-in-voice chat
 - [ ] F19 Ring tones/join/leave/stream sounds + volume
-- [ ] F20 E2EE voice optional (or documented as not implemented — must decide)
+- [x] F20 E2EE voice — DECIDED (Kyklos 2026-12-28): mesh WebRTC is peer-to-peer DTLS-SRTP (no server in media path); ship honest 'peer-to-peer encrypted' label + per-call safety code verification; full DAVE/SFrame deferred until an SFU exists
 - [ ] F21 SFU path for >4 video / >8 audio (mediasoup/LiveKit) with mesh fallback; coturn relay configured if NAT blocks
 - [ ] F22 Voice regions selection, connection stats (RTT/loss), reconnect handling
 - [ ] F23 Streamer mode (hide personal info, disable sounds/notifications)
@@ -275,7 +275,7 @@ Owners: `api` = backend lane (`server/**`) · `web` = frontend lane (`web/**`, `
 - [ ] L20 GIF: Shift-click inserts URL instead of sending (Later; needs GIF provider)
 - [ ] L21 20MB attachment cap (Later)
 - [ ] L22 Friend-online notification controls (frequency/off, sender+receiver) (Later)
-- [ ] L23 E2EE (DAVE) decision: implement DAVE-style or mark explicit non-goal (Decide)
+- [x] L23 E2EE (DAVE) decision — non-goal for now: DAVE deferred until SFU; p2p safety-code verification ships instead (Kyklos approved 2026-12-28)
 - [ ] L24 Screenshare/voice extras: voice channel active timer, camera-on sound, audio device icons, priority-speaker keybind (Later)
 - [ ] L25 Clips + Auto Clips (Defer — desktop capture, big)
 - [ ] L26 AutoMod username quarantine + false-positive report; Mod View/audit for non-members; duplicate role; prune admin toggle; permission search bars (Later)

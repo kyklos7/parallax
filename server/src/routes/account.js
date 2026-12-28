@@ -9,6 +9,7 @@ import {
 import { db, getUserRow, getUserByUsername, getFriendIds, getReadStates } from '../db.js';
 import {
   authRequired,
+  createSession,
   hashPassword,
   hashToken,
   issueAuth,
@@ -177,6 +178,14 @@ router.delete('/api/users/@me/sessions', authRequired, (req, res) => {
     kickSessions(req.user.id, { exceptSessionId: req.sessionId });
   }
   res.status(204).end();
+});
+
+router.post('/api/auth/refresh', authRequired, (req, res) => {
+  if (req.bot) throw httpError(403, 'Bots cannot refresh user sessions');
+  let sid = req.sessionId;
+  if (!sid) sid = createSession(req.user.id, req);
+  const token = signToken(req.user, sid);
+  res.json({ token, user: selfUser(req.user) });
 });
 
 router.post('/api/auth/logout', authRequired, (req, res) => {

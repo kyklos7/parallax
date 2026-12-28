@@ -33,6 +33,13 @@ export function publicUser(row, { presence = null } = {}) {
   } catch {
     activity = null;
   }
+  let profileWidgets = [];
+  try {
+    const w = row.profile_widgets ? JSON.parse(row.profile_widgets) : [];
+    profileWidgets = Array.isArray(w) ? w : [];
+  } catch {
+    profileWidgets = [];
+  }
   return {
     id: row.id,
     username: row.username,
@@ -45,6 +52,11 @@ export function publicUser(row, { presence = null } = {}) {
     customStatus: customStatusPublic(row),
     presence: presence || row.presence || 'offline',
     activity,
+    displayNameStyle: row.display_name_style || null,
+    avatarDecoration: row.avatar_decoration || null,
+    nameplate: row.nameplate || null,
+    profileEffect: row.profile_effect || null,
+    profileWidgets,
     createdAt: row.created_at ?? null,
     bot: !!row.is_bot,
   };

@@ -66,6 +66,7 @@ export function selfUser(row) {
     pinnedChannels: parseJsonArray(row.pinned_channels),
     friendOnlineNotify: friendOnlineNotifyOf(row),
     friendRequestRule: row.friend_request_rule || 'everyone',
+    analyticsOptOut: !!row.analytics_opt_out,
   };
 }
 
@@ -202,6 +203,7 @@ export function channelPublic(row) {
     nsfw: !!row.nsfw,
     slowmode: row.slowmode || 0,
     status: row.status || null,
+    accent: row.accent || null,
     createdAt: row.created_at ?? null,
     recipients,
     ownerId: isDm ? row.owner_id || null : null,
@@ -236,6 +238,7 @@ export function guildSummary(guildId) {
     tags: Array.isArray(tags) ? tags : [],
     category: g.category || null,
     vanityCode: g.vanity_code || null,
+    voiceRegion: g.voice_region || 'auto',
     verificationLevel: g.verification_level || 0,
     explicitContentFilter: g.explicit_content_filter || 0,
     mfaModeration: !!g.mfa_moderation,

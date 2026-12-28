@@ -582,7 +582,7 @@ export function initHub(server) {
         type: 'READY',
         data: {
           sessionId: client.sessionId,
-          user: publicUser(user, { presence: status === 'invisible' ? 'invisible' : status }),
+          user: { ...publicUser(user, { presence: status === 'invisible' ? 'invisible' : status }), analyticsOptOut: !!user.analytics_opt_out },
           guilds,
           guildIds: guilds.map((g) => g.id),
           dms: dmChannelsForUser(user.id),
@@ -602,6 +602,7 @@ export function initHub(server) {
           pinnedChannels: (() => { try { const v = user.pinned_channels ? JSON.parse(user.pinned_channels) : []; return Array.isArray(v) ? v : []; } catch { return []; } })(),
           friendOnlineNotify: friendOnlineNotifyOf(user),
           friendRequestRule: user.friend_request_rule || 'everyone',
+          analyticsOptOut: !!user.analytics_opt_out,
           upcomingEvents,
           heartbeatInterval: 30000,
         },

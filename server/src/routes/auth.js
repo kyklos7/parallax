@@ -263,6 +263,47 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     sets.push('pinned_channels = ?');
     args.push(JSON.stringify([...new Set(body.pinnedChannels.map(String))]));
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'displayNameStyle')) {
+    const allowed = ['classic', 'blocks', 'mainframe', 'journal', 'gummy', 'prism'];
+    if (body.displayNameStyle !== null && !allowed.includes(body.displayNameStyle)) {
+      throw httpError(400, 'displayNameStyle must be classic, blocks, mainframe, journal, gummy, prism or null');
+    }
+    sets.push('display_name_style = ?');
+    args.push(body.displayNameStyle);
+  }
+  for (const field of ['avatarDecoration', 'nameplate', 'profileEffect']) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) {
+      const v = body[field];
+      if (v !== null && (typeof v !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(v.trim()))) {
+        throw httpError(400, `${field} must be a preset id (letters/numbers/_/-) or null`);
+      }
+      const col = field === 'avatarDecoration' ? 'avatar_decoration' : field === 'nameplate' ? 'nameplate' : 'profile_effect';
+      sets.push(`${col} = ?`);
+      args.push(v === null ? null : v.trim());
+    }
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'profileWidgets')) {
+    if (!Array.isArray(body.profileWidgets) || body.profileWidgets.length > 6) {
+      throw httpError(400, 'profileWidgets must be an array of up to 6 widgets');
+    }
+    const types = ['text', 'activity', 'badges', 'connections'];
+    const widgets = body.profileWidgets.map((w, i) => {
+      if (!w || typeof w !== 'object' || Array.isArray(w)) throw httpError(400, `profileWidgets[${i}] must be an object`);
+      if (!types.includes(w.type)) throw httpError(400, `profileWidgets[${i}].type must be text, activity, badges or connections`);
+      if (w.type === 'text') {
+        const text = typeof w.text === 'string' ? w.text.trim().slice(0, 200) : '';
+        return { type: 'text', text };
+      }
+      return { type: w.type };
+    });
+    sets.push('profile_widgets = ?');
+    args.push(JSON.stringify(widgets));
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'analyticsOptOut')) {
+    if (typeof body.analyticsOptOut !== 'boolean') throw httpError(400, 'analyticsOptOut must be a boolean');
+    sets.push('analytics_opt_out = ?');
+    args.push(body.analyticsOptOut ? 1 : 0);
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'friendRequestRule')) {
     if (!['everyone', 'server_members', 'friends_of_friends'].includes(body.friendRequestRule)) {
       throw httpError(400, 'friendRequestRule must be everyone, server_members or friends_of_friends');

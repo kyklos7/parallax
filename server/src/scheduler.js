@@ -239,8 +239,15 @@ function notifyEventUsers(row, kind) {
     .all(row.id);
   if (!users.length) return 0;
   const now = Date.now();
-  const title = kind === 'start' ? `Event starting now: ${row.name}` : `Event starting soon: ${row.name}`;
-  const body = kind === 'start' ? 'The scheduled event has started.' : 'Starts in 10 minutes.';
+  const title =
+    kind === 'start'
+      ? `Event starting now: ${row.name}`
+      : kind === 'end'
+        ? `Event ended: ${row.name}`
+        : `Event starting soon: ${row.name}`;
+  const body =
+    kind === 'start' ? 'The scheduled event has started.' : kind === 'end' ? 'The scheduled event has ended.' : 'Starts in 10 minutes.';
+  const notifType = kind === 'start' ? 'EVENT_START' : kind === 'end' ? 'EVENT_END' : 'EVENT_STARTING_SOON';
   const url = row.channel_id
     ? `https://parallax.kyklos.dev/channels/${row.guild_id}/${row.channel_id}`
     : `https://parallax.kyklos.dev/events/${row.guild_id}`;
@@ -252,10 +259,10 @@ function notifyEventUsers(row, kind) {
   for (const u of users) {
     const nid = snowflake();
     const payload = { eventId: row.id, guildId: row.guild_id, kind, event: summary };
-    ins.run(nid, u.user_id, kind === 'start' ? 'EVENT_START' : 'EVENT_STARTING_SOON', title, body, JSON.stringify(payload), now);
+    ins.run(nid, u.user_id, notifType, title, body, JSON.stringify(payload), now);
     sendToUser(u.user_id, {
       type: 'GUILD_SCHEDULED_EVENT_NOTIFY',
-      data: { kind, event: summary, notification: { id: nid, type: kind === 'start' ? 'EVENT_START' : 'EVENT_STARTING_SOON', title, body, createdAt: now } },
+      data: { kind, event: summary, notification: { id: nid, type: notifType, title, body, createdAt: now } },
     });
     sendPushToUser(u.user_id, {
       type: 'event',
@@ -289,6 +296,16 @@ export function processEventNotifications() {
   for (const row of start) {
     db.prepare('UPDATE guild_events SET start_notified = 1, pre_notified = 1 WHERE id = ?').run(row.id);
     fired += notifyEventUsers(row, 'start');
+  }
+  // end notification (window: ended within the last 10 minutes)
+  const ended = db
+    .prepare(
+      "SELECT * FROM guild_events WHERE end_notified = 0 AND status != 'CANCELED' AND scheduled_end_time IS NOT NULL AND scheduled_end_time <= ? AND scheduled_end_time >= ?"
+    )
+    .all(now, now - 10 * 60 * 1000);
+  for (const row of ended) {
+    db.prepare('UPDATE guild_events SET end_notified = 1 WHERE id = ?').run(row.id);
+    fired += notifyEventUsers(row, 'end');
   }
   return fired;
 }

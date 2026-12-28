@@ -187,6 +187,13 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     args.push(cid);
     changes.systemChannelId = { before: guild.system_channel_id || null, after: cid };
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'voiceRegion')) {
+    const regions = ['auto', 'us-east', 'us-west', 'europe', 'asia', 'india', 'brazil', 'sydney'];
+    if (!regions.includes(body.voiceRegion)) throw httpError(400, `voiceRegion must be one of: ${regions.join(', ')}`);
+    sets.push('voice_region = ?');
+    args.push(body.voiceRegion);
+    changes.voiceRegion = { before: guild.voice_region || 'auto', after: body.voiceRegion };
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'verificationLevel')) {
     const v = Number(body.verificationLevel);
     if (!Number.isInteger(v) || v < 0 || v > 4) throw httpError(400, 'verificationLevel must be 0-4');

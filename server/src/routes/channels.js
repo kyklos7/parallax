@@ -217,6 +217,14 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
     args.push(body.nsfw ? 1 : 0);
     changes.nsfw = { after: !!body.nsfw };
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'accent')) {
+    let accent = body.accent === null || body.accent === '' ? null : String(body.accent).trim();
+    if (accent && !/^#[0-9a-fA-F]{6}$/.test(accent)) throw httpError(400, 'accent must be a hex color like #5865F2 or null');
+    if (accent) accent = accent.toUpperCase();
+    sets.push('accent = ?');
+    args.push(accent);
+    changes.accent = { before: channel.accent || null, after: accent };
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'status')) {
     if (![2, 13].includes(channel.type)) throw httpError(400, 'status is only supported on voice/stage channels');
     let statusVal = body.status === null || body.status === '' ? null : String(body.status).trim().slice(0, 200) || null;

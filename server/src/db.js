@@ -804,6 +804,22 @@ if (db.pragma('user_version', { simple: true }) < 10) {
   migrate();
 }
 
+if (db.pragma('user_version', { simple: true }) < 20) {
+  const migrate = db.transaction(() => {
+    addColumn('users', 'display_name_style', 'display_name_style TEXT');
+    addColumn('users', 'avatar_decoration', 'avatar_decoration TEXT');
+    addColumn('users', 'nameplate', 'nameplate TEXT');
+    addColumn('users', 'profile_effect', 'profile_effect TEXT');
+    addColumn('users', 'profile_widgets', 'profile_widgets TEXT');
+    addColumn('users', 'analytics_opt_out', 'analytics_opt_out INTEGER NOT NULL DEFAULT 0');
+    addColumn('channels', 'accent', 'accent TEXT');
+    addColumn('guilds', 'voice_region', "voice_region TEXT NOT NULL DEFAULT 'auto'");
+    addColumn('guild_events', 'end_notified', 'end_notified INTEGER NOT NULL DEFAULT 0');
+    db.pragma('user_version = 20');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 19) {
   const migrate = db.transaction(() => {
     addColumn('reactions', 'super', 'super INTEGER NOT NULL DEFAULT 0');

@@ -1372,22 +1372,6 @@ function LinkPreviewCards({ content, ctx }) {
   );
 }
 
-// Particle layout for the Discord-style super-reaction burst (~1.2s).
-const SUPER_BURST_PARTICLES = [
-  { dx: -96, dy: -54, rot: -38, delay: 0, size: 22 },
-  { dx: -64, dy: -92, rot: 24, delay: 40, size: 15 },
-  { dx: -28, dy: -64, rot: -12, delay: 90, size: 26 },
-  { dx: 10, dy: -98, rot: 42, delay: 30, size: 18 },
-  { dx: 48, dy: -68, rot: -28, delay: 110, size: 24 },
-  { dx: 86, dy: -40, rot: 18, delay: 60, size: 16 },
-  { dx: -110, dy: -18, rot: 52, delay: 130, size: 14 },
-  { dx: 104, dy: -8, rot: -46, delay: 20, size: 20 },
-  { dx: -74, dy: 8, rot: 30, delay: 150, size: 16 },
-  { dx: 72, dy: 14, rot: -22, delay: 80, size: 22 },
-  { dx: -42, dy: -116, rot: 8, delay: 70, size: 12 },
-  { dx: 36, dy: -120, rot: -64, delay: 120, size: 14 },
-];
-
 function MessageRow({
   message,
   newGroup,
@@ -1749,25 +1733,6 @@ function MessageRow({
               ) : null}
             </>
           )}
-          {!editing && reactionPop && reactionPop.super ? (
-            <div className="super-burst" aria-hidden="true" data-testid="super-reaction-burst">
-              {SUPER_BURST_PARTICLES.map((p, i) => (
-                <span
-                  key={`${reactionPop.ts}-${i}`}
-                  className="super-burst-particle"
-                  style={{
-                    '--dx': `${p.dx}px`,
-                    '--dy': `${p.dy}px`,
-                    '--rot': `${p.rot}deg`,
-                    '--delay': `${p.delay}ms`,
-                    '--size': `${p.size}px`,
-                  }}
-                >
-                  {reactionPop.emoji}
-                </span>
-              ))}
-            </div>
-          ) : null}
           {!editing && message.reactions && message.reactions.length ? (
             <div className="msg-reactions">
               {message.reactions.map((r) => {
@@ -1791,24 +1756,16 @@ function MessageRow({
                     );
                 }
                 const popping = !!(reactionPop && reactionPop.emoji === r.emoji);
-                const superCount = Number(r.superCount) || 0;
-                const isSuper = superCount > 0;
-                const meSuper = !!r.meSuper;
                 const titleNames = names.length ? names.join(', ') : `${r.count} reaction${r.count === 1 ? '' : 's'}`;
-                const title = isSuper ? `${titleNames} · ${superCount} super reaction${superCount === 1 ? '' : 's'}` : titleNames;
                 return (
                   <button
                     key={r.emoji}
                     type="button"
-                    className={`reaction ${r.me ? 'me' : ''} ${meSuper ? 'me-super' : ''} ${isSuper ? 'super' : ''} ${popping ? 'pop' : ''} ${
-                      popping && reactionPop.super ? 'super-pop' : ''
-                    }`}
-                    data-super-count={superCount || undefined}
-                    title={title}
+                    className={`reaction ${r.me ? 'me' : ''} ${popping ? 'pop' : ''}`}
+                    title={titleNames}
                     onClick={() => onToggleReaction && onToggleReaction(message, r.emoji)}
                   >
                     <span className="reaction-emoji">{emojiEl}</span>
-                    {isSuper ? <span className="reaction-super-glyph" aria-hidden="true">✦</span> : null}
                     <span className="reaction-count">{r.count}</span>
                     {names.length ? <span className="reaction-tooltip">{names.join(', ')}</span> : null}
                   </button>
@@ -1944,7 +1901,6 @@ function Chat({
   onRetryMessage,
   onRemoveLocal,
   wsStatus,
-  superBurst,
 }) {
   const [draft, setDraft] = useState('');
   const mirrorRef = useRef(null);
@@ -1954,30 +1910,12 @@ function Chat({
   const [replyTarget, setReplyTarget] = useState(null);
   const [reactionPicker, setReactionPicker] = useState(null);
   const [reactionFor, setReactionFor] = useState(null);
-  const [superReaction, setSuperReaction] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [pickerTab, setPickerTab] = useState(null);
   const [pickerQuery, setPickerQuery] = useState('');
   const [reactionPops, setReactionPops] = useState({});
-  useEffect(() => {
-    if (!superBurst || !superBurst.messageId) return;
-    const ts = superBurst.ts || Date.now();
-    setReactionPops((prev) => ({
-      ...prev,
-      [superBurst.messageId]: { emoji: superBurst.emoji, super: true, ts },
-    }));
-    const timer = setTimeout(() => {
-      setReactionPops((prev) => {
-        if (!prev[superBurst.messageId] || prev[superBurst.messageId].ts !== ts) return prev;
-        const next = { ...prev };
-        delete next[superBurst.messageId];
-        return next;
-      });
-    }, 1300);
-    return () => clearTimeout(timer);
-  }, [superBurst]);
   // Suppress the hover toolbar while the user is selecting message text.
   useEffect(() => {
     const root = scrollRef.current;
@@ -2407,7 +2345,6 @@ function Chat({
     if (!reactionPicker) return undefined;
     const close = () => {
       setReactionPicker(null);
-      setSuperReaction(false);
     };
     const timer = setTimeout(() => window.addEventListener('click', close), 0);
     return () => {
@@ -2530,10 +2467,9 @@ function Chat({
     insertAtCursor(`:${item.n}: `, tokenLen);
   }
 
-  function reactWithPop(message, emoji, opts = {}) {
-    const isSuper = !!(opts && opts.super);
+  function reactWithPop(message, emoji) {
     const ts = Date.now();
-    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, super: isSuper, ts } }));
+    setReactionPops((prev) => ({ ...prev, [message.id]: { emoji, ts } }));
     setTimeout(() => {
       setReactionPops((prev) => {
         const cur = prev[message.id];
@@ -2542,8 +2478,8 @@ function Chat({
         delete next[message.id];
         return next;
       });
-    }, isSuper ? 1300 : 750);
-    if (onToggleReaction) onToggleReaction(message, emoji, { super: isSuper });
+    }, 750);
+    if (onToggleReaction) onToggleReaction(message, emoji);
   }
 
   function openPickerWithTab(nextTab, nextQuery = '') {
@@ -2828,15 +2764,6 @@ function Chat({
         label: 'Add Reaction',
         icon: <SmileIcon size={16} />,
         onClick: () => {
-          setSuperReaction(false);
-          setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) });
-        },
-      },
-      {
-        label: 'Add Super Reaction',
-        icon: <SparkleIcon size={16} />,
-        onClick: () => {
-          setSuperReaction(true);
           setReactionPicker({ messageId: m.id, x: Math.max(8, rect.left), y: Math.min(window.innerHeight - 56, rect.bottom + 6) });
         },
       },
@@ -3038,7 +2965,6 @@ function Chat({
         onQuickReact={(m, rowEl) => {
           if (!rowEl) return;
           const rect = rowEl.getBoundingClientRect();
-          setSuperReaction(false);
           setReactionPicker({
             messageId: m.id,
             x: Math.max(8, Math.min(window.innerWidth - 330, rect.left + 24)),
@@ -3365,9 +3291,8 @@ function Chat({
               onPick={(char) => {
                 if (reactionFor) {
                   const target = messages.find((m) => m.id === reactionFor);
-                  if (target) reactWithPop(target, char, { super: superReaction });
+                  if (target) reactWithPop(target, char);
                   setReactionFor(null);
-                  setSuperReaction(false);
                 } else {
                   insertAtCursor(char, 0);
                 }
@@ -3412,7 +3337,6 @@ function Chat({
                 setPickerTab(null);
                 setPickerQuery('');
                 setReactionFor(null);
-                setSuperReaction(false);
               }}
             />
           </div>
@@ -3507,7 +3431,7 @@ function Chat({
         ) : null}
         {reactionPicker ? (
           <div
-            className={`reaction-quickbar ${superReaction ? 'super-armed' : ''}`}
+            className="reaction-quickbar"
             style={{
               left: Math.min(window.innerWidth - 300, Math.max(8, reactionPicker.x)),
               top: Math.min(window.innerHeight - 56, reactionPicker.y),
@@ -3520,25 +3444,13 @@ function Chat({
                 type="button"
                 onClick={() => {
                   const target = messages.find((m) => m.id === reactionPicker.messageId);
-                  if (target) reactWithPop(target, e, { super: superReaction });
+                  if (target) reactWithPop(target, e);
                   setReactionPicker(null);
-                  setSuperReaction(false);
                 }}
               >
                 {e}
               </button>
             ))}
-            <button
-              type="button"
-              className={`reaction-super-toggle ${superReaction ? 'active' : ''}`}
-              data-testid="super-reaction-toggle"
-              aria-label="Super Reaction"
-              aria-pressed={superReaction}
-              title={superReaction ? 'Super Reaction on — pick an emoji' : 'Super Reaction (free for everyone)'}
-              onClick={() => setSuperReaction((v) => !v)}
-            >
-              <SparkleIcon size={16} />
-            </button>
             <button
               type="button"
               className="reaction-more"
@@ -4599,7 +4511,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [customStickers, setCustomStickers] = useState([]);
   const [guildDetail, setGuildDetail] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [superBurstSignal, setSuperBurstSignal] = useState(null);
   // Keep the signed-in user's cosmetic fields in sync across already-rendered
   // messages and member lists after they save something in Settings.
   useEffect(() => {
@@ -5881,42 +5792,29 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'REACTION_ADD': {
         if (!data) break;
-        if (data.super && data.userId !== user.id) {
-          setSuperBurstSignal({ messageId: data.messageId, emoji: data.emoji, ts: Date.now() });
-        }
         setMessages((prev) =>
           prev.map((m) => {
             if (m.id !== data.messageId) return m;
             const list = [...(m.reactions || [])];
             const idx = list.findIndex((r) => r.emoji === data.emoji);
             const mine = data.userId === user.id;
-            const isSuper = !!data.super;
             if (idx >= 0) {
               const r = list[idx];
               const users = Array.isArray(r.users) ? r.users : [];
-              const superUsers = Array.isArray(r.superUsers) ? r.superUsers : [];
-              const added = !users.includes(data.userId);
-              const addedSuper = isSuper && !superUsers.includes(data.userId);
-              if (added || addedSuper) {
+              if (!users.includes(data.userId)) {
                 list[idx] = {
                   ...r,
-                  count: added ? (r.count || 0) + 1 : r.count,
-                  users: added ? [...users, data.userId] : users,
-                  superCount: addedSuper ? (r.superCount || 0) + 1 : r.superCount || 0,
-                  superUsers: addedSuper ? [...superUsers, data.userId] : superUsers,
+                  count: (r.count || 0) + 1,
+                  users: [...users, data.userId],
                   me: r.me || mine,
-                  meSuper: r.meSuper || (mine && isSuper),
                 };
               }
             } else {
               list.push({
                 emoji: data.emoji,
                 count: 1,
-                superCount: isSuper ? 1 : 0,
                 me: mine,
-                meSuper: mine && isSuper,
                 users: [data.userId],
-                superUsers: isSuper ? [data.userId] : [],
               });
             }
             return { ...m, reactions: list };
@@ -5936,18 +5834,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 continue;
               }
               const users = (Array.isArray(r.users) ? r.users : []).filter((id) => id !== data.userId);
-              const superUsers = (Array.isArray(r.superUsers) ? r.superUsers : []).filter((id) => id !== data.userId);
               const count = Math.max(0, (r.count || 0) - 1);
-              const superCount = Math.max(0, (r.superCount || 0) - (data.super ? 1 : 0));
               if (count > 0) {
                 list.push({
                   ...r,
                   count,
                   users,
-                  superCount,
-                  superUsers,
                   me: data.userId === user.id ? false : r.me,
-                  meSuper: data.userId === user.id ? false : r.meSuper,
                 });
               }
             }
@@ -6893,12 +6786,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
 
   const handleToggleReaction = useCallback(
-    async (message, emoji, opts = {}) => {
+    async (message, emoji) => {
       try {
         const existing = (message.reactions || []).find((r) => r.emoji === emoji);
-        if (opts && opts.super) {
-          await addReaction(message.id, emoji, { super: true });
-        } else if (existing && existing.me) {
+        if (existing && existing.me) {
           await removeReaction(message.id, emoji);
         } else {
           await addReaction(message.id, emoji);
@@ -8317,7 +8208,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
               onSetAttachmentSpoilers={setAttachmentSpoilers}
               wsStatus={wsStatus}
-              superBurst={superBurstSignal}
             />
           </main>
         ) : dmId ? (
@@ -8528,7 +8418,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onEditAttachmentMeta={(m) => setAttachmentMeta({ message: m })}
               onSetAttachmentSpoilers={setAttachmentSpoilers}
               wsStatus={wsStatus}
-              superBurst={superBurstSignal}
                 />
               ) : (
                 <div className="chat-empty">

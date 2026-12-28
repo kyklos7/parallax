@@ -12,7 +12,8 @@ export const SKIN_TONES = [
   { id: 5, label: 'Dark', color: '#8d5524' },
 ];
 
-export const CATEGORY_ICONS = ['😀', '🧑', '🌿', '🍔', '⚽', '✈️', '💡', '❗', '🏳️'];
+// One icon per EMOJI_CATEGORIES entry (Smileys & People is a single tab).
+export const CATEGORY_ICONS = ['😀', '🌿', '🍔', '⚽', '✈️', '💡', '❗', '🏳️'];
 
 const byName = new Map();
 const byChar = new Map();

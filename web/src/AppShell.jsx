@@ -163,6 +163,7 @@ import {
   fetchGuildStickers,
   fetchGuilds,
   fetchGuildTheme,
+  fetchOverwrites,
   fetchInbox,
   fetchInvite,
   fetchMessages,
@@ -173,6 +174,7 @@ import {
   fetchRules,
   fetchOnboarding,
   patchAttachmentMeta,
+  putOverwrite,
   patchGuild,
   invokeInteraction,
   fetchGuildApps,
@@ -287,7 +289,7 @@ function extractInviteCode(raw) {
 // small UI atoms
 // ---------------------------------------------------------------------------
 
-function Modal({ title, subtitle, onClose, children, wide = false }) {
+function Modal({ title, subtitle, onClose, children, wide = false, className = '', hideClose = false }) {
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') onClose?.();
@@ -298,10 +300,12 @@ function Modal({ title, subtitle, onClose, children, wide = false }) {
 
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true">
-        <button className="modal-close" aria-label="Close" onClick={onClose}>
-          <CloseIcon size={18} />
-        </button>
+      <div className={`modal ${wide ? 'modal-wide' : ''} ${className}`} role="dialog" aria-modal="true">
+        {hideClose ? null : (
+          <button className="modal-close" aria-label="Close" onClick={onClose}>
+            <CloseIcon size={18} />
+          </button>
+        )}
         {title ? <h2 className="modal-title">{title}</h2> : null}
         {subtitle ? <p className="modal-subtitle">{subtitle}</p> : null}
         {children}
@@ -4741,71 +4745,295 @@ function JoinServerModal({ onClose, onSubmit, goto }) {
   );
 }
 
-function CreateChannelModal({ onClose, onSubmit, initialType = 0, initialParentId = null, categories = [] }) {
+// Discord's Create Channel modal: three described types, a name field with an
+// emoji button, a Private Channel toggle, and a two-step Next → Add members.
+const CREATE_CHANNEL_TYPES = [
+  { type: 0, label: 'Text', hint: 'Send messages, images, GIFs, emoji, opinions, and puns' },
+  { type: 2, label: 'Voice', hint: 'Hang out together with voice, video, and screen share' },
+  { type: 15, label: 'Forum', hint: 'Create a space for organized discussions' },
+];
+const VIEW_CHANNEL_BIT = 1n << 10n;
+
+function LockGlyph({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M7 10V8a5 5 0 0 1 10 0v2h1.2c.7 0 1.3.6 1.3 1.3v8.4c0 .7-.6 1.3-1.3 1.3H5.8c-.7 0-1.3-.6-1.3-1.3v-8.4c0-.7.6-1.3 1.3-1.3H7Zm2 0h6V8a3 3 0 0 0-6 0v2Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
+function CreateChannelModal({
+  onClose,
+  onSubmit,
+  initialType = 0,
+  initialParentId = null,
+  categories = [],
+  members = [],
+  roles = [],
+  hideParentSelect = false,
+}) {
+  const [step, setStep] = useState(1);
   const [name, setName] = useState('');
-  const [type, setType] = useState(initialType ?? 0);
+  const [type, setType] = useState(() => {
+    const t = Number(initialType);
+    return CREATE_CHANNEL_TYPES.some((x) => x.type === t) ? t : 0;
+  });
   const [parentId, setParentId] = useState(initialParentId || '');
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [selectedMembers, setSelectedMembers] = useState([]);
+  const [pickedRoles, setPickedRoles] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
-  async function submit(e) {
+  const parentCategory = categories.find((c) => String(c.id) === String(parentId)) || null;
+  const inCategory = parentCategory ? ` in ${parentCategory.name}` : '';
+  const currentType = CREATE_CHANNEL_TYPES.find((t) => t.type === Number(type)) || CREATE_CHANNEL_TYPES[0];
+
+  async function submitStepOne(e) {
     e.preventDefault();
+    if (!name.trim()) return;
+    if (isPrivate) {
+      setStep(2);
+      return;
+    }
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      await onSubmit(name.trim(), type, type === 4 ? null : parentId || null);
+      await onSubmit(name.trim(), type, parentId || null);
     } catch (err) {
       setError(err.message || 'Could not create the channel');
       setBusy(false);
     }
   }
 
-  return (
-    <Modal
-      title={type === 4 ? 'Create Category' : 'Create Channel'}
-      subtitle={
-        type === 4
-          ? 'Categories group channels together so your server stays organized.'
-          : 'Channels are where conversations happen. Pick the type that fits the room.'
-      }
-      onClose={onClose}
-      wide
-    >
-      <form onSubmit={submit}>
-        <div className="channel-type-grid" role="radiogroup" aria-label="Channel type">
-          {CHANNEL_TYPES.map((t) => (
-            <button
-              type="button"
-              key={t.type}
-              role="radio"
-              aria-checked={Number(type) === t.type}
-              className={`channel-type-card ${Number(type) === t.type ? 'active' : ''}`}
-              onClick={() => setType(t.type)}
-            >
-              <span className="channel-type-glyph">
-                {t.type === 4 ? <GearIcon size={18} /> : t.type === 2 || t.type === 13 ? <VolumeIcon size={18} /> : <HashIcon size={18} />}
-              </span>
-              <span className="channel-type-copy">
-                <span className="channel-type-name">{t.label}</span>
-                <span className="channel-type-hint">{t.hint}</span>
-              </span>
+  // Step 2 submits the channel; the parent handles applying the private
+  // overwrites (see handleCreateChannel).
+  async function submitStepTwo(e) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit(name.trim(), type, parentId || null, {
+        isPrivate: true,
+        members: selectedMembers,
+        roles: pickedRoles,
+      });
+    } catch (err) {
+      setError(err.message || 'Could not create the channel');
+      setBusy(false);
+    }
+  }
+
+  const filteredMembers = useMemo(() => {
+    const q = memberQuery.trim().toLowerCase();
+    return (members || [])
+      .filter((m) => m && m.user)
+      .filter((m) => {
+        if (!q) return true;
+        const hay = `${m.user.username || ''} ${m.user.displayName || ''} ${m.nickname || ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 50);
+  }, [members, memberQuery]);
+
+  const roleOptions = useMemo(
+    () => (roles || []).filter((r) => r && r.id !== undefined && r.name),
+    [roles]
+  );
+
+  if (step === 2) {
+    return (
+      <Modal title="Add members or roles" onClose={onClose} className="create-channel-modal">
+        <form onSubmit={submitStepTwo}>
+          <div className="discord-modal-head">
+            <h2 className="discord-modal-title">Add members or roles</h2>
+            <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>
+              <CloseIcon size={18} />
             </button>
-          ))}
+          </div>
+          <div className="cc-step2-channel">
+            {type === 2 ? <VolumeIcon size={16} /> : type === 15 ? <ThreadIcon size={16} /> : <HashIcon size={16} />}
+            <span>{name.trim()}</span>
+          </div>
+          <div className="field">
+            <input
+              value={memberQuery}
+              onChange={(e) => setMemberQuery(e.target.value)}
+              placeholder="e.g. Moderators, @wumpus"
+              autoFocus
+            />
+            <div className="cc-helper">Add individual members by starting with @, or type a role name</div>
+          </div>
+          <div className="cc-group-title">Roles</div>
+          <div className="cc-role-row empty">
+            <span className="cc-check" aria-hidden="true">
+              <CheckIcon size={14} />
+            </span>
+            <span className="cc-role-copy">
+              <span>You haven't created any roles yet</span>
+            </span>
+          </div>
+          {roleOptions.length ? (
+            <div className="cc-option-list">
+              {roleOptions.map((r) => {
+                const on = pickedRoles.includes(r.id);
+                return (
+                  <label key={r.id} className={`cc-option-row ${on ? 'on' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() =>
+                        setPickedRoles((prev) => (on ? prev.filter((x) => x !== r.id) : [...prev, r.id]))
+                      }
+                    />
+                    <span className="cc-option-check">{on ? <CheckIcon size={14} /> : null}</span>
+                    <span className="cc-role-dot" style={{ background: r.color || '#99aab5' }} />
+                    <span className="cc-option-name">{r.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+          ) : null}
+          <div className="cc-group-title">Members</div>
+          {filteredMembers.length ? (
+            <div className="cc-option-list">
+              {filteredMembers.map((m) => {
+                const on = selectedMembers.includes(m.user.id);
+                return (
+                  <label key={m.user.id} className={`cc-option-row ${on ? 'on' : ''}`}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() =>
+                        setSelectedMembers((prev) =>
+                          on ? prev.filter((x) => x !== m.user.id) : [...prev, m.user.id]
+                        )
+                      }
+                    />
+                    <span className="cc-option-check">{on ? <CheckIcon size={14} /> : null}</span>
+                    <Avatar user={m.user} size={24} />
+                    <span className="cc-option-name">{m.nickname || m.user.displayName || m.user.username}</span>
+                    <span className="cc-option-sub">{m.user.username}</span>
+                  </label>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="cc-helper">No members match that search.</div>
+          )}
+          {error ? <div className="field-error">{error}</div> : null}
+          <div className="modal-actions cc-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>
+              Back
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Creating…' : 'Skip'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title={null} onClose={onClose} className="create-channel-modal">
+      <form onSubmit={submitStepOne}>
+        <div className="discord-modal-head">
+          <h2 className="discord-modal-title">Create Channel</h2>
+          <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>
+            <CloseIcon size={18} />
+          </button>
         </div>
-        <div className="field">
-          <label htmlFor="channel-name">{type === 4 ? 'CATEGORY NAME' : 'CHANNEL NAME'}</label>
+        <div className="discord-modal-subtitle">in {parentCategory ? parentCategory.name : 'Text Channels'}</div>
+        <div className="cc-section-title">Channel Type</div>
+        <div className="cc-type-list" role="radiogroup" aria-label="Channel type">
+          {CREATE_CHANNEL_TYPES.map((t) => {
+            const active = Number(type) === t.type;
+            return (
+              <button
+                type="button"
+                key={t.type}
+                role="radio"
+                aria-checked={active}
+                className={`cc-type-row ${active ? 'active' : ''}`}
+                onClick={() => setType(t.type)}
+              >
+                <span className={`cc-radio ${active ? 'on' : ''}`} aria-hidden="true" />
+                <span className="cc-type-copy">
+                  <span className="cc-type-name">
+                    {t.type === 15 ? <ThreadIcon size={18} /> : t.type === 2 ? <VolumeIcon size={18} /> : <HashIcon size={18} />}
+                    {t.label}
+                  </span>
+                  <span className="cc-type-hint">{t.hint}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="cc-section-title">Channel Name</div>
+        <div className="cc-name-wrap">
+          <span className="cc-name-icon">
+            {type === 15 ? <ThreadIcon size={16} /> : type === 2 ? <VolumeIcon size={16} /> : <HashIcon size={16} />}
+          </span>
           <input
             id="channel-name"
+            className="cc-name-input"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder={type === 2 ? 'General' : type === 4 ? 'New Category' : 'new-channel'}
+            placeholder="new-channel"
             maxLength={100}
             autoFocus
             required
           />
+          <button
+            type="button"
+            className="cc-name-emoji"
+            aria-label="Insert emoji"
+            onClick={() => setEmojiOpen((v) => !v)}
+          >
+            <SmileIcon size={18} />
+          </button>
+          {emojiOpen ? (
+            <div className="cc-emoji-pop">
+              <EmojiPicker
+                onPick={(char) => {
+                  setName((v) => (v + char).slice(0, 100));
+                  setEmojiOpen(false);
+                }}
+                onClose={() => setEmojiOpen(false)}
+              />
+            </div>
+          ) : null}
         </div>
-        {type !== 4 && categories.length ? (
+        <div className="cc-private-row">
+          <span className="cc-private-copy">
+            <span className="cc-private-title">
+              <LockGlyph size={14} />
+              Private Channel
+            </span>
+            <span className="cc-helper">
+              Only selected members and roles will be able to view this channel.
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPrivate}
+            aria-label="Private Channel"
+            className={`cc-switch ${isPrivate ? 'on' : ''}`}
+            onClick={() => setIsPrivate((v) => !v)}
+          >
+            <span className="cc-switch-knob" />
+          </button>
+        </div>
+        {!hideParentSelect && categories.length ? (
           <div className="field">
             <label htmlFor="channel-parent">CATEGORY</label>
             <select id="channel-parent" value={parentId} onChange={(e) => setParentId(e.target.value)}>
@@ -4819,12 +5047,12 @@ function CreateChannelModal({ onClose, onSubmit, initialType = 0, initialParentI
           </div>
         ) : null}
         {error ? <div className="field-error">{error}</div> : null}
-        <div className="modal-actions">
+        <div className="modal-actions cc-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>
-            {busy ? 'Creating…' : type === 4 ? 'Create Category' : 'Create Channel'}
+            {busy ? 'Creating…' : isPrivate ? 'Next' : 'Create Channel'}
           </button>
         </div>
       </form>
@@ -7740,7 +7968,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setModal(null);
   }
 
-  async function handleCreateChannel(name, type = 0, parentId = null) {
+  async function handleCreateChannel(name, type = 0, parentId = null, privacy = null) {
     if (!guildId) return;
     const channel = await createGuildChannel(guildId, {
       name,
@@ -7751,6 +7979,30 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setModal(null);
     setDrawerOpen(false);
     setChannelParent(null);
+    // Private channels: only the selected members/roles may view them.
+    // Existing overwrites (e.g. from the parent category) always grant the
+    // guild's @everyone role, so a private channel denies @everyone and
+    // re-allows the picked roles and members.
+    if (privacy && privacy.isPrivate) {
+      const gid = channel.guildId || guildId;
+      const everyone = { type: 'role', targetId: gid, allow: '0', deny: String(VIEW_CHANNEL_BIT) };
+      const roleWrites = (privacy.roles || [])
+        .filter((rid) => String(rid) !== String(gid))
+        .map((rid) => ({ type: 'role', targetId: rid, allow: String(VIEW_CHANNEL_BIT), deny: '0' }));
+      const memberWrites = (privacy.members || []).map((uid) => ({
+        type: 'member',
+        targetId: uid,
+        allow: String(VIEW_CHANNEL_BIT),
+        deny: '0',
+      }));
+      try {
+        for (const w of [everyone, ...roleWrites, ...memberWrites]) {
+          await putOverwrite(channel.id, w.targetId, { type: w.type, allow: w.allow, deny: w.deny });
+        }
+      } catch {
+        showToast('Channel created, but its private permissions could not be applied.');
+      }
+    }
     if (channel.type !== 4) navigate(`/channels/${guildId}/${channel.id}`);
   }
 
@@ -9664,6 +9916,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           initialType={channelType}
           initialParentId={channelParent}
           categories={(channels || []).filter((c) => c.type === 4)}
+          members={guildDetail?.members || []}
+          roles={guildDetail?.roles || []}
         />
       ) : null}
       {modal === 'invite' && invite ? (

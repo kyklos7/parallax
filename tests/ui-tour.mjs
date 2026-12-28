@@ -7,7 +7,8 @@
  *
  * Registers two throwaway users, seeds a guild with text + voice channels and
  * rich message content, then captures a deterministic 1440x900 + 390x844 tour
- * (plus a super-reaction burst frame) and writes manifest.md.
+ * (including the message More menu, settings, pins drawer and emoji picker)
+ * and writes manifest.md.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -382,20 +383,16 @@ async function main() {
       body: { reason: 'UI tour pin' },
     });
 
-    const burstTarget = await postMessage(world, member.token, general, {
-      content: 'Super reaction target — open the menu and add a ✦',
-    });
-
-    // Reactions: normal + a seeded super reaction.
-    const react = (mid, emoji, token, superFlag = false) =>
-      api(world, `/api/messages/${mid}/reactions/${encodeURIComponent(emoji)}/@me${superFlag ? '?super=true' : ''}`, {
+    // Reactions.
+    const react = (mid, emoji, token) =>
+      api(world, `/api/messages/${mid}/reactions/${encodeURIComponent(emoji)}/@me`, {
         method: 'PUT',
         token,
         body: {},
       });
     await react(m1.data.id, '👍', owner.token);
     await react(m1.data.id, '🔥', member.token);
-    await react(m1.data.id, '✨', owner.token, true);
+    await react(m1.data.id, '✨', owner.token);
     await react(m3.data.id, '🎉', owner.token);
 
     // Thread.
@@ -629,40 +626,95 @@ async function main() {
     await pm.ctx.close();
     pm = null;
 
-    // 21 super-reaction burst frame (best-effort).
+    // 21 message More menu (best-effort).
     try {
       await page.goto(`${world.web}/channels/${guild.id}/${general}`, {
         waitUntil: 'domcontentloaded',
         timeout: 30000,
       });
       await page.waitForSelector('.chat-header-name', { timeout: 20000 });
-      await waitMessage(page, 'Super reaction target');
-      const row = page.locator('.msg', { hasText: 'Super reaction target' }).first();
+      await waitMessage(page, 'Markdown check');
+      const row = page.locator('.msg', { hasText: 'Markdown check' }).first();
       await row.scrollIntoViewIfNeeded();
       await row.hover();
-      await sleep(200);
+      await sleep(250);
       await row.locator('.msg-actions button[aria-label="More"]').click();
       await page.waitForSelector('.context-menu', { timeout: 8000 });
-      await page.locator('.context-menu-item', { hasText: 'Add Super Reaction' }).first().click();
-      await page.waitForSelector('.reaction-quickbar.super-armed', { timeout: 8000 });
-      await sleep(150);
-      await shot(page, '21-super-reaction-quickbar.png', 'Super reaction quickbar armed (Add Super Reaction)');
-      const emojiBtn = page.locator('.reaction-quickbar button').first();
-      await emojiBtn.click();
-      await sleep(80);
-      await shot(page, '21-super-reaction-burst.png', 'Super reaction burst frame immediately after picking an emoji', {
-        animations: 'allow',
-      });
-      await sleep(800);
-      await shot(page, '21-super-reaction-after.png', 'Super reaction settled on the message');
+      await sleep(200);
+      await shot(page, '21-message-more-menu.png', 'Message More menu open on a normal message');
+      await closeOverlay(page, []);
+      await sleep(200);
     } catch (err) {
       manifest.push({
-        file: '21-super-reaction-burst.png',
-        description: 'Super reaction burst frame immediately after picking an emoji',
+        file: '21-message-more-menu.png',
+        description: 'Message More menu open on a normal message',
         status: 'failed',
         error: String(err?.message || err).slice(0, 220),
       });
-      console.log(`SHOT FAIL super reaction — ${String(err?.message || err).slice(0, 180)}`);
+      console.log(`SHOT FAIL 21-message-more-menu.png — ${String(err?.message || err).slice(0, 180)}`);
+    }
+
+    // 22 user settings (fullscreen) — Account.
+    try {
+      await page.click('button[aria-label="User settings"]');
+      await page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await page.locator('.settings-nav-item', { hasText: 'My Account' }).first().click().catch(() => {});
+      await sleep(400);
+      await shot(page, '22-settings-fullscreen-account.png', 'User settings fullscreen — Account');
+      await page.click('button[aria-label="Close settings"]');
+      await page.waitForSelector('.settings-card[role="dialog"]', { state: 'detached', timeout: 8000 }).catch(() => {});
+      await sleep(250);
+    } catch (err) {
+      manifest.push({
+        file: '22-settings-fullscreen-account.png',
+        description: 'User settings fullscreen — Account',
+        status: 'failed',
+        error: String(err?.message || err).slice(0, 220),
+      });
+      console.log(`SHOT FAIL 22-settings-fullscreen-account.png — ${String(err?.message || err).slice(0, 180)}`);
+      await closeOverlay(page, ['button[aria-label="Close settings"]']);
+    }
+
+    // 23 pins drawer.
+    try {
+      await page.click('button[aria-label="Pinned messages"]');
+      await page.waitForSelector('[data-testid="pins-drawer"], .pins-drawer', { timeout: 10000 });
+      await page.waitForSelector('.pins-drawer .pin-row', { timeout: 8000 }).catch(() => {});
+      await sleep(350);
+      await shot(page, '23-pins-drawer.png', 'Pinned messages drawer with the seeded pin');
+      await page.locator('.pins-drawer .pins-close, .pins-drawer .modal-close').first().click().catch(() => {});
+      await closeOverlay(page, []);
+      await sleep(250);
+    } catch (err) {
+      manifest.push({
+        file: '23-pins-drawer.png',
+        description: 'Pinned messages drawer with the seeded pin',
+        status: 'failed',
+        error: String(err?.message || err).slice(0, 220),
+      });
+      console.log(`SHOT FAIL 23-pins-drawer.png — ${String(err?.message || err).slice(0, 180)}`);
+      await closeOverlay(page, []);
+    }
+
+    // 24 emoji picker, Emoji tab.
+    try {
+      await page.click('button[aria-label="Emoji"]');
+      await page.waitForSelector('.emoji-picker', { timeout: 10000 });
+      await page.locator('.emoji-tab').first().click().catch(() => {});
+      await page.waitForSelector('.emoji-grid .emoji-cell', { timeout: 8000 });
+      await sleep(350);
+      await shot(page, '24-emoji-picker-fresh.png', 'Composer emoji picker open on the Emoji tab with colour emoji');
+      await closeOverlay(page, ['button[aria-label="Emoji"]']);
+      await sleep(200);
+    } catch (err) {
+      manifest.push({
+        file: '24-emoji-picker-fresh.png',
+        description: 'Composer emoji picker open on the Emoji tab with colour emoji',
+        status: 'failed',
+        error: String(err?.message || err).slice(0, 220),
+      });
+      console.log(`SHOT FAIL 24-emoji-picker-fresh.png — ${String(err?.message || err).slice(0, 180)}`);
+      await closeOverlay(page, ['button[aria-label="Emoji"]']);
     }
 
     // Write manifest.

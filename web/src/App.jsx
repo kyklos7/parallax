@@ -491,7 +491,13 @@ function ForgotPasswordPage({ navigate }) {
       await requestPasswordReset(email.trim());
       setSent(true);
     } catch (err) {
-      setError((err && err.message) || 'Something went wrong. Please try again.');
+      if (err && err.status === 429) {
+        // Rate-limited: keep the response uniform and just ask them to wait.
+        setSent(true);
+        setError('Too many attempts — please wait a moment before trying again.');
+      } else {
+        setError((err && err.message) || 'Something went wrong. Please try again.');
+      }
     } finally {
       setBusy(false);
     }

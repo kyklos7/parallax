@@ -77,6 +77,14 @@ export default function BadgesSection({ toast }) {
       <p className="settings-muted">
         Pick up to 5 badges to show on your profile. Hide any badge from this directory if you'd rather not see it.
       </p>
+      <div className="badge-progress" data-testid="badge-progress">
+        <div className="badge-progress-bar" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, (mine.length / 5) * 100)}%` }} />
+        </div>
+        <span className="settings-muted">
+          {mine.length}/5 badge slots used · {Math.max(0, 5 - mine.length)} remaining
+        </span>
+      </div>
       {loading ? (
         <Spinner size={22} />
       ) : catalog.length === 0 ? (
@@ -94,6 +102,9 @@ export default function BadgesSection({ toast }) {
                       {b.name}{' '}
                       <span className={`badge-rarity rarity-${rarityOf(b.id).toLowerCase()}`} data-testid="badge-rarity">
                         {rarityOf(b.id)}
+                      </span>
+                      <span className={`badge-state ${has ? 'earned' : 'not-earned'}`} data-testid="badge-state">
+                        {has ? '✓ On profile' : 'Not on profile'}
                       </span>
                     </strong>
                     <span className="settings-muted">{b.description || 'Profile badge'}</span>

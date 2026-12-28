@@ -130,9 +130,13 @@ function Toggle({ checked, onChange, disabled, label }) {
 // Overview
 // ---------------------------------------------------------------------------
 
-function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
+function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 'all' }) {
   const canManage = hasPerm(myPerms, 5);
   const canInsights = hasPerm(myPerms, 19);
+  const showProfile = mode === 'all' || mode === 'profile';
+  const showDiscovery = mode === 'all' || mode === 'discovery';
+  const showBoosts = mode === 'all' || mode === 'boosts';
+  const showSafety = mode === 'all';
   const [name, setName] = useState(guild.name || '');
   const [description, setDescription] = useState(guild.description || '');
   const [tags, setTags] = useState((guild.tags || []).join(', '));
@@ -264,6 +268,8 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
 
   return (
     <form className="gs-pane" onSubmit={save}>
+      {showProfile ? (
+        <>
       <div className="gs-profile-preview" data-testid="server-profile-preview">
         <div
           className="gs-profile-banner"
@@ -393,6 +399,10 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
           onChange={(e) => setDescription(e.target.value)}
         />
       </div>
+        </>
+      ) : null}
+      {showDiscovery ? (
+        <>
       <div className="gs-grid-2">
         <div className="field">
           <label htmlFor="gs-tags">SERVER TAGS</label>
@@ -438,7 +448,11 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
           <Toggle label="Server discovery" checked={discoverable} disabled={!canManage} onChange={setDiscoverable} />
         </div>
       </div>
+        </>
+      ) : null}
 
+      {showProfile ? (
+        <>
       <div className="settings-subhead">Server Theme</div>
       <div className="gs-grid-2">
         <div className="field">
@@ -459,7 +473,11 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
           />
         </div>
       </div>
+        </>
+      ) : null}
 
+      {showSafety ? (
+        <>
       <div className="settings-subhead">Safety Setup</div>
       <div className="gs-grid-2">
         <div className="field">
@@ -500,7 +518,11 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
         </div>
         <Toggle label="MFA moderation" checked={mfaModeration} disabled={!canManage} onChange={setMfaModeration} />
       </div>
+        </>
+      ) : null}
 
+      {showBoosts ? (
+        <>
       <div className="gs-grid-2">
         <div className="gs-card">
           <div className="gs-card-head">
@@ -575,12 +597,16 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild }) {
           )}
         </div>
       </div>
+        </>
+      ) : null}
 
+      {mode !== 'boosts' ? (
       <div className="gs-save-row">
         <button type="submit" className="btn btn-primary" disabled={!canManage || busy || !name.trim()}>
           {busy ? 'Saving…' : saved ? (<><CheckIcon size={16} /> Saved</>) : 'Save Changes'}
         </button>
       </div>
+      ) : null}
     </form>
   );
 }
@@ -1773,6 +1799,39 @@ function OnboardingTab({ guild, toast, reloadGuild }) {
   if (!data) return <div className="gs-pane"><div className="auth-error">{state.error || 'Could not load onboarding'}</div></div>;
 
   const channels = (guild.channels || []).filter((c) => [0, 5, 15, 2, 13].includes(c.type));
+  const guildRoles = (guild.roles || []).filter((r) => r && r.id !== guild.id);
+  const prompts = Array.isArray(data.prompts) ? data.prompts : [];
+  const rolePrompt = prompts.find((p) => (p.options || []).some((o) => (o.roleIds || []).length)) || null;
+  const pickedRoleIds = new Set();
+  (rolePrompt?.options || []).forEach((o) => (o.roleIds || []).forEach((id) => pickedRoleIds.add(String(id))));
+  const rolePromptTitle = rolePrompt?.title || 'Pick your roles';
+
+  function setRolePrompt(title, ids) {
+    const others = prompts.filter((p) => p !== rolePrompt);
+    if (!ids.length) {
+      setData({ ...data, prompts: others });
+      return;
+    }
+    const prompt = {
+      title: (title || 'Pick your roles').slice(0, 100),
+      description: 'Choose the roles that fit you',
+      required: false,
+      singleSelect: false,
+      options: ids.map((id) => {
+        const r = guildRoles.find((x) => String(x.id) === String(id));
+        return { label: (r ? r.name : 'Role').slice(0, 50), description: '', channelIds: [], roleIds: [String(id)] };
+      }),
+    };
+    setData({ ...data, prompts: [...others, prompt] });
+  }
+
+  function toggleRolePrompt(id) {
+    const next = new Set(pickedRoleIds);
+    if (next.has(String(id))) next.delete(String(id));
+    else next.add(String(id));
+    setRolePrompt(rolePromptTitle, [...next]);
+  }
+
   const toggleDefault = (cid) => {
     const cur = Array.isArray(data.defaultChannels) ? data.defaultChannels : [];
     const ids = cur.map((c) => (typeof c === 'string' ? c : c.channelId || c.id));
@@ -1788,6 +1847,7 @@ function OnboardingTab({ guild, toast, reloadGuild }) {
         enabled: !!data.enabled,
         mode: data.mode || 'onboarding',
         defaultChannels: data.defaultChannels || [],
+        prompts: data.prompts || [],
         welcome: { enabled: !!data.welcome?.enabled, description: data.welcome?.description || '', channels: data.welcome?.channels || [] },
         rules: { enabled: !!data.rules?.enabled, items: (data.rules?.items || []).map((r) => (typeof r === 'string' ? r : r.text || r.title || '')) },
       });
@@ -1826,6 +1886,44 @@ function OnboardingTab({ guild, toast, reloadGuild }) {
             );
           })}
         </div>
+      </div>
+
+      <div className="settings-subhead">Role Picker</div>
+      <div className="field">
+        <label htmlFor="gs-role-prompt-title">PROMPT TITLE</label>
+        <input
+          id="gs-role-prompt-title"
+          value={rolePromptTitle}
+          maxLength={100}
+          data-testid="onboarding-role-prompt-title"
+          onChange={(e) => setRolePrompt(e.target.value, [...pickedRoleIds])}
+        />
+        <div className="settings-row-hint">New members pick from the roles selected below during onboarding.</div>
+      </div>
+      <div className="field">
+        <label>ROLES TO OFFER</label>
+        {guildRoles.length ? (
+          <div className="gs-check-grid" data-testid="onboarding-role-picker">
+            {guildRoles.map((r) => (
+              <label key={r.id} className="gs-role-toggle">
+                <input
+                  type="checkbox"
+                  checked={pickedRoleIds.has(String(r.id))}
+                  onChange={() => toggleRolePrompt(r.id)}
+                />
+                <RoleIcon role={r} size={15} />
+                <span>{r.name}</span>
+              </label>
+            ))}
+          </div>
+        ) : (
+          <div className="settings-muted">Create a role first to offer it during onboarding.</div>
+        )}
+      </div>
+      <div className="gs-save-row">
+        <a className="btn btn-ghost btn-small" href={`/guide/${guild.id}`} target="_blank" rel="noreferrer">
+          Open Server Guide
+        </a>
       </div>
 
       <div className="settings-subhead">Welcome Screen</div>
@@ -2004,6 +2102,9 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: <GearIcon size={18} />, show: canManage },
+    { id: 'profile', label: 'Server Profile', icon: <EditIcon size={18} />, show: canManage },
+    { id: 'boosts', label: 'Boosts', icon: <GiftIcon size={18} />, show: true },
+    { id: 'discovery', label: 'Discovery', icon: <SearchIcon size={18} />, show: canManage },
     { id: 'roles', label: 'Roles', icon: <MembersIcon size={18} />, show: hasPerm(myPerms, 28) },
     { id: 'members', label: 'Members', icon: <MembersIcon size={18} />, show: true },
     { id: 'bans', label: 'Bans', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
@@ -2027,6 +2128,12 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
   if (current) {
     if (section === 'overview') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} />;
+    } else if (section === 'profile') {
+      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="profile" />;
+    } else if (section === 'boosts') {
+      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="boosts" />;
+    } else if (section === 'discovery') {
+      content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="discovery" />;
     } else if (section === 'roles') {
       content = <RolesTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'members') {

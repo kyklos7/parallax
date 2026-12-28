@@ -25,6 +25,7 @@ import {
   SearchIcon,
   SmileIcon,
   SparkleIcon,
+  HelpIcon,
   PinIcon,
   PlusIcon,
   PhoneIcon,
@@ -96,6 +97,7 @@ import RulesGate from './components/RulesGate.jsx';
 import ReportModal from './components/ReportModal.jsx';
 import AttachmentMetaModal from './components/AttachmentMetaModal.jsx';
 import ChannelInfoModal from './components/ChannelInfoModal.jsx';
+import ServerInfoModal from './components/ServerInfoModal.jsx';
 import SavedPanel, { ReminderModal, ScheduleModal } from './components/SavedPanel.jsx';
 import AnnouncementPanel from './components/AnnouncementPanel.jsx';
 import ComposerAttachments, { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
@@ -157,7 +159,9 @@ import {
   fetchRules,
   fetchOnboarding,
   patchAttachmentMeta,
+  patchGuild,
   invokeInteraction,
+  fetchGuildApps,
   getToken,
   joinInvite,
   leaveGuild,
@@ -191,10 +195,12 @@ import {
   unpinMessage,
   updateChannel,
   updateProfile,
+  uploadFile,
   uploadMyAvatar,
   uploadMyBanner,
   wsUrl,
 } from './api.js';
+import { applyStarterTemplate, STARTER_TEMPLATES } from './lib/serverTemplates.js';
 
 // ---------------------------------------------------------------------------
 // formatting helpers
@@ -357,6 +363,7 @@ function ChannelSidebar({
   onChannelContextMenu,
   onInvite,
   onOpenSettings,
+  onOpenGuide,
   onEditChannel,
   onUserMenu,
   onUserStatusMenu,
@@ -705,6 +712,17 @@ function ChannelSidebar({
           >
             Server Settings
           </button>
+          {onOpenGuide ? (
+            <button
+              className="guild-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenGuide();
+              }}
+            >
+              Server Guide
+            </button>
+          ) : null}
           <button
             className="guild-menu-item"
             onClick={() => {
@@ -1217,7 +1235,14 @@ function LinkPreviewCards({ content, ctx }) {
               {l.channel.type === 13 ? 'Stage channel' : 'Voice channel'}
             </span>
             <span className="link-preview-title">{l.channel.name}</span>
-            <span className="link-preview-sub">Open channel to join — no auto-join</span>
+            <span className="link-preview-sub">
+              {(() => {
+                const vs = (ctx && ctx.voiceStates) || {};
+                const n = Object.values(vs).filter((s) => s && s.channelId && String(s.channelId) === String(l.channelId)).length;
+                return n ? `${n} in voice · ` : '';
+              })()}
+              Open channel to join — no auto-join
+            </span>
           </span>
         </a>
       ))}
@@ -1398,9 +1423,20 @@ function MessageRow({
             <div className="msg-head">
               <span className="msg-author">{name}</span>
               {ctx && ctx.guildTag ? (
-                <span className="server-tag" data-testid="server-tag" title="Server tag">
+                <button
+                  type="button"
+                  className="server-tag"
+                  data-testid="server-tag"
+                  title="View server info"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (ctx.onOpenServerTag) {
+                      ctx.onOpenServerTag({ code: ctx.guildTag, guildId: ctx.guildId, name: ctx.guildName });
+                    }
+                  }}
+                >
                   {String(ctx.guildTag).toUpperCase().slice(0, 8)}
-                </span>
+                </button>
               ) : null}
               {isOwner ? (
                 <span className="msg-owner-badge" title="Server owner">
@@ -1641,6 +1677,43 @@ function MessageRow({
   );
 }
 
+// Splits the composer draft into plain and mention tokens so the mirror layer
+// can highlight @mentions as they are typed.
+function buildDraftHighlightParts(draft, members, roles, guild) {
+  if (!draft) return [];
+  const tokens = new Set(['@everyone', '@here']);
+  for (const m of members || []) {
+    if (m && m.user && m.user.username) tokens.add(`@${m.user.username}`);
+  }
+  for (const r of roles || []) {
+    if (r && r.name && !(guild && r.id === guild.id)) tokens.add(`@${r.name}`);
+  }
+  const list = [...tokens]
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (!list.length) return [{ text: draft, hit: false }];
+  let re;
+  try {
+    re = new RegExp(`(^|\\s)(${list.join('|')})(?=\\s|$|[.,!?])`, 'gi');
+  } catch {
+    return [{ text: draft, hit: false }];
+  }
+  const parts = [];
+  let last = 0;
+  let m;
+  while ((m = re.exec(draft))) {
+    const tokenStart = m.index + m[1].length;
+    if (tokenStart > last) parts.push({ text: draft.slice(last, tokenStart), hit: false });
+    const token = m[2];
+    parts.push({ text: token, hit: true, kind: /^@(everyone|here)$/i.test(token) ? 'everyone' : 'user' });
+    last = tokenStart + token.length;
+    if (re.lastIndex === m.index) re.lastIndex += 1;
+  }
+  if (last < draft.length) parts.push({ text: draft.slice(last), hit: false });
+  return parts;
+}
+
 function Chat({
   guild,
   channel,
@@ -1671,7 +1744,10 @@ function Chat({
   onAddDmMember,
   onOpenInbox,
   onOpenSearch,
+  onOpenHelp,
+  onOpenServerTag,
   onOpenThreads,
+  voiceStates,
   onOpenEvents,
   onCreateThread,
   onForward,
@@ -1696,7 +1772,9 @@ function Chat({
   onRemoveLocal,
 }) {
   const [draft, setDraft] = useState('');
+  const mirrorRef = useRef(null);
   const [commands, setCommands] = useState({ builtins: [], application: [] });
+  const [installedApps, setInstalledApps] = useState([]);
   const [cmdIndex, setCmdIndex] = useState(0);
   const [replyTarget, setReplyTarget] = useState(null);
   const [reactionPicker, setReactionPicker] = useState(null);
@@ -1771,6 +1849,25 @@ function Chat({
     };
   }, []);
 
+  // Installed apps/commands for the message context menu ("Apps" submenu).
+  useEffect(() => {
+    if (!guild || !guild.id) {
+      setInstalledApps([]);
+      return undefined;
+    }
+    let alive = true;
+    fetchGuildApps(guild.id)
+      .then((list) => {
+        if (alive) setInstalledApps(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (alive) setInstalledApps([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [guild && guild.id]);
+
   const ctx = useMemo(() => {
     const usersById = {};
     (members || []).forEach((m) => {
@@ -1798,11 +1895,14 @@ function Chat({
       customEmoji,
       emojiById,
       guildId: guild && guild.id,
+      guildName: guild && guild.name,
       channelId: channel && channel.id,
       guildTag: (guild && (guild.vanityCode || (Array.isArray(guild.tags) && guild.tags[0]))) || null,
+      onOpenServerTag,
+      voiceStates: voiceStates || {},
       toast: onToast,
     };
-  }, [members, channels, roles, user, customEmojis, guild, channel, onToast]);
+  }, [members, channels, roles, user, customEmojis, guild, channel, onToast, onOpenServerTag, voiceStates]);
 
   const canMentionEveryone = useMemo(() => {
     if (!guild || !guild.id) return true;
@@ -1871,6 +1971,11 @@ function Chat({
     }
     return out.slice(0, 8);
   }, [draft, members, roles, guild]);
+
+  const draftHighlight = useMemo(
+    () => buildDraftHighlightParts(draft, members, roles, guild),
+    [draft, members, roles, guild]
+  );
 
   useEffect(() => {
     atBottomRef.current = true;
@@ -2528,6 +2633,38 @@ function Chat({
       },
       { label: 'Copy Message ID', icon: <CopyIcon size={16} />, onClick: () => copyText(m.id) },
     ];
+    if (guild && guild.id && installedApps.length) {
+      const appChildren = [];
+      for (const inst of installedApps) {
+        const app = (inst && inst.app) || inst || {};
+        const appId = inst.applicationId || app.applicationId || app.id;
+        const appName = app.name || 'App';
+        for (const c of (inst && inst.commands) || []) {
+          if (!c || !c.name) continue;
+          appChildren.push({
+            label: `/${c.name}`,
+            hint: appName,
+            icon: <SparkleIcon size={14} />,
+            onClick: async () => {
+              try {
+                await invokeInteraction({
+                  applicationId: appId,
+                  commandName: c.name,
+                  guildId: guild.id,
+                  channelId: channel.id,
+                });
+                onToast && onToast(`/${c.name} sent to ${appName}`, 'success');
+              } catch (err) {
+                onToast && onToast(err.message || 'Could not run that app command');
+              }
+            },
+          });
+        }
+      }
+      if (appChildren.length) {
+        items.push({ divider: true }, { label: 'Apps', icon: <SparkleIcon size={16} />, children: appChildren });
+      }
+    }
     if (m.author && m.author.id === user.id) {
       items.push(
         { divider: true },
@@ -2673,7 +2810,13 @@ function Chat({
             {channel.topic ? (
               <>
                 <span className="chat-header-divider" />
-                <span className="chat-header-topic">{channel.topic}</span>
+                <span className="chat-topic-wrap" tabIndex={0} data-testid="channel-topic" aria-label={`Channel topic: ${channel.topic}`}>
+                  <span className="chat-header-topic">{channel.topic}</span>
+                  <span className="chat-topic-popover" role="tooltip">
+                    <span className="chat-topic-popover-title"># {channel.name}</span>
+                    <span className="chat-topic-popover-body">{channel.topic}</span>
+                  </span>
+                </span>
               </>
             ) : null}
           </>
@@ -2759,6 +2902,17 @@ function Chat({
               <button className="icon-btn" aria-label="Show member list" title="Show Member List" onClick={onToggleMembers}>
                 <MembersIcon size={22} />
               </button>
+              {onOpenHelp ? (
+                <button
+                  className="icon-btn"
+                  aria-label="Help"
+                  title="Help & shortcuts"
+                  data-testid="chat-help"
+                  onClick={onOpenHelp}
+                >
+                  <HelpIcon size={21} />
+                </button>
+              ) : null}
             </>
           )}
         </div>
@@ -3212,32 +3366,49 @@ function Chat({
           >
             <ClipIcon size={20} />
           </button>
-          <textarea
-            ref={taRef}
-            rows={1}
-            value={draft}
-            onChange={onDraftChange}
-            onKeyDown={onKeyDown}
-            onPaste={(e) => {
-              const cd = e.clipboardData;
-              if (!cd) return;
-              let files = Array.from(cd.files || []);
-              if (!files.length && cd.items) {
-                files = Array.from(cd.items)
-                  .filter((it) => it.kind === 'file')
-                  .map((it) => it.getAsFile())
-                  .filter(Boolean);
-              }
-              if (files.length) {
-                e.preventDefault();
-                addFiles(files);
-              }
-            }}
-            placeholder={postingDisabled ? 'Accept the server rules to chat' : composerPlaceholder}
-            aria-label={composerPlaceholder}
-            disabled={postingDisabled}
-            maxLength={4000}
-          />
+          <div className={`composer-field ${draftMentions.length ? 'has-mentions' : ''}`}>
+            <div className="composer-mirror" aria-hidden="true" ref={mirrorRef} data-testid="composer-mirror">
+              {draftHighlight.map((part, i) =>
+                part.hit ? (
+                  <mark key={i} className={`draft-mention ${part.kind}`}>
+                    {part.text}
+                  </mark>
+                ) : (
+                  <React.Fragment key={i}>{part.text}</React.Fragment>
+                )
+              )}
+              {'\u200b'}
+            </div>
+            <textarea
+              ref={taRef}
+              rows={1}
+              value={draft}
+              onChange={onDraftChange}
+              onKeyDown={onKeyDown}
+              onScroll={(e) => {
+                if (mirrorRef.current) mirrorRef.current.scrollTop = e.target.scrollTop;
+              }}
+              onPaste={(e) => {
+                const cd = e.clipboardData;
+                if (!cd) return;
+                let files = Array.from(cd.files || []);
+                if (!files.length && cd.items) {
+                  files = Array.from(cd.items)
+                    .filter((it) => it.kind === 'file')
+                    .map((it) => it.getAsFile())
+                    .filter(Boolean);
+                }
+                if (files.length) {
+                  e.preventDefault();
+                  addFiles(files);
+                }
+              }}
+              placeholder={postingDisabled ? 'Accept the server rules to chat' : composerPlaceholder}
+              aria-label={composerPlaceholder}
+              disabled={postingDisabled}
+              maxLength={4000}
+            />
+          </div>
           {draft.length > 0 ? (
             <span
               className={`composer-char-count ${draft.length >= 4000 ? 'limit' : draft.length > 3500 ? 'warn' : ''}`}
@@ -3614,8 +3785,37 @@ function TemplateCodeModal({ onClose, navigate }) {
 
 function CreateServerModal({ onClose, onSubmit, goto }) {
   const [name, setName] = useState('');
+  const [iconFile, setIconFile] = useState(null);
+  const [iconPreview, setIconPreview] = useState('');
+  const [template, setTemplate] = useState('friends');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(
+    () => () => {
+      if (iconPreview) {
+        try {
+          URL.revokeObjectURL(iconPreview);
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    [iconPreview]
+  );
+
+  function pickIcon(file) {
+    if (!file) return;
+    if (iconPreview) {
+      try {
+        URL.revokeObjectURL(iconPreview);
+      } catch {
+        /* ignore */
+      }
+    }
+    setIconFile(file);
+    setIconPreview(URL.createObjectURL(file));
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -3623,7 +3823,7 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
     setBusy(true);
     setError('');
     try {
-      await onSubmit(name.trim());
+      await onSubmit(name.trim(), { iconFile, template });
     } catch (err) {
       setError(err.message || 'Could not create the server');
       setBusy(false);
@@ -3638,6 +3838,44 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
     >
       <form onSubmit={submit}>
         <div className="field">
+          <label>SERVER ICON (OPTIONAL)</label>
+          <div className="create-server-icon-row">
+            <span
+              className="create-server-icon"
+              data-testid="create-server-icon-preview"
+              style={iconPreview ? { backgroundImage: `url(${iconPreview})` } : undefined}
+            >
+              {iconPreview ? null : (name.trim() || 'S').slice(0, 2).toUpperCase()}
+            </span>
+            <label className="btn btn-ghost btn-small">
+              {iconFile ? 'Change icon' : 'Upload icon'}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                hidden
+                aria-label="Upload server icon"
+                data-testid="server-icon-input"
+                onChange={(e) => {
+                  pickIcon(e.target.files && e.target.files[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {iconFile ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-small"
+                onClick={() => {
+                  setIconFile(null);
+                  setIconPreview('');
+                }}
+              >
+                Remove
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="field">
           <label htmlFor="server-name">SERVER NAME</label>
           <input
             id="server-name"
@@ -3648,6 +3886,33 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
             autoFocus
             required
           />
+        </div>
+        <div className="field">
+          <label>WHAT&apos;S THIS SERVER FOR?</label>
+          <div className="server-template-picker" role="radiogroup" aria-label="Server template">
+            {STARTER_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                role="radio"
+                aria-checked={template === tpl.id}
+                className={`server-template-option ${template === tpl.id ? 'active' : ''}`}
+                data-testid={`server-template-${tpl.id}`}
+                onClick={() => setTemplate(tpl.id)}
+              >
+                <span className="server-template-emoji" aria-hidden="true">
+                  {tpl.emoji}
+                </span>
+                <span className="server-template-copy">
+                  <strong>{tpl.name}</strong>
+                  <span>{tpl.tagline}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="settings-row-hint">
+            Channels and voice rooms are created for you. <a href="/templates">Browse starter templates</a>
+          </div>
         </div>
         {error ? <div className="field-error">{error}</div> : null}
         <div className="modal-actions">
@@ -4041,6 +4306,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     storageSet('membersWidth', String(membersWidth));
   }, [membersWidth]);
   const [wsStatus, setWsStatus] = useState('connecting');
+  const [titleFlash, setTitleFlash] = useState(false);
+  const [flashOn, setFlashOn] = useState(false);
+  const [highlightWords, setHighlightWords] = useState([]);
+  const [resyncNotice, setResyncNotice] = useState(null);
+  const [resyncNonce, setResyncNonce] = useState(0);
+  const disconnectedAtRef = useRef(0);
+  const [serverInfo, setServerInfo] = useState(null);
   const [messageDisplay, setMessageDisplay] = useState(() => loadMessageDisplay());
   const [newDividerId, setNewDividerId] = useState(null);
   const [channelType, setChannelType] = useState(0);
@@ -4753,7 +5025,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return () => {
       cancelled = true;
     };
-  }, [conversationId, showToast]);
+  }, [conversationId, showToast, resyncNonce]);
 
   // Deep link to a message that is not in the latest page: fetch around it.
   useEffect(() => {
@@ -4827,6 +5099,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         if (Array.isArray(data?.pinnedDms)) setPinnedDms(data.pinnedDms);
         if (Array.isArray(data?.pinnedChannels)) setPinnedChannels(data.pinnedChannels);
         if (Array.isArray(data?.upcomingEvents)) setUpcomingEvents(data.upcomingEvents);
+        if (Array.isArray(data?.highlights)) setHighlightWords(data.highlights.filter(Boolean));
         if (Array.isArray(data?.voiceStates)) {
           try {
             voiceRef.current?.handleWsMessage?.({ type: 'VOICE_STATE_LIST', data: { states: data.voiceStates } });
@@ -4897,11 +5170,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           typeof document !== 'undefined' && document.documentElement.dataset.streamer === 'true';
         if (data.author && data.author.id !== user.id && !streamerOn) {
           try {
-            const mentioned = Array.isArray(data.mentions) && data.mentions.some((m) => m && m.id === user.id);
+            const contentText = String(data.content || '');
+            const lowerContent = contentText.toLowerCase();
+            const mentioned =
+              (Array.isArray(data.mentions) && data.mentions.some((m) => m && m.id === user.id)) ||
+              /(?:^|\s)@(everyone|here)\b/i.test(contentText) ||
+              (Array.isArray(highlightWords) &&
+                highlightWords.some((w) => w && lowerContent.includes(String(w).toLowerCase())));
             const viewing =
               data.channelId === channelRef.current &&
               typeof document !== 'undefined' &&
               document.visibilityState === 'visible';
+            if (mentioned && !viewing) {
+              setTitleFlash(true);
+            }
             if (!viewing) {
               playSound(mentioned ? 'mention' : 'message');
               let targetUrl = `/channels/@me/${data.channelId}`;
@@ -5385,6 +5667,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       ws.onopen = () => {
         attempt = 0;
         setWsStatus('connected');
+        const downMs = disconnectedAtRef.current ? Date.now() - disconnectedAtRef.current : 0;
+        disconnectedAtRef.current = 0;
+        if (downMs > 5000) {
+          setResyncNotice({ downMs, at: Date.now() });
+          setResyncNonce((n) => n + 1);
+        }
         try {
           voiceRef.current?.handleSocketOpen?.();
         } catch {
@@ -5413,6 +5701,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           return;
         }
         setWsStatus('disconnected');
+        disconnectedAtRef.current = Date.now();
         try {
           voiceRef.current?.handleSocketClose?.();
         } catch {
@@ -6254,14 +6543,28 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     [showToast]
   );
 
-  async function handleCreateServer(name) {
-    const full = await createGuild(name);
+  async function handleCreateServer(name, opts = {}) {
+    let full = await createGuild(name);
+    if (opts && opts.iconFile) {
+      try {
+        const att = await uploadFile(opts.iconFile);
+        if (att && att.url) {
+          await patchGuild(full.id, { icon: att.url });
+        }
+      } catch (err) {
+        showToast(err.message || 'Server created, but the icon could not be uploaded');
+      }
+    }
+    if (opts && opts.template) {
+      full = await applyStarterTemplate(full, opts.template);
+    }
     mergeGuild(full);
     setGuildDetail(full);
     setModal(null);
     setDrawerOpen(false);
     setMobileTab('messages');
-    const ch = full.channels && full.channels[0];
+    const ch =
+      (full.channels || []).find((c) => c.name === 'general') || (full.channels || [])[0];
     navigate(ch ? `/channels/${full.id}/${ch.id}` : `/channels/${full.id}`);
   }
 
@@ -7080,13 +7383,36 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
   // Tab title carries the unread count (and the favicon gets a badge).
   useEffect(() => {
-    if (unreadTotal > 0) document.title = `(${unreadTotal > 99 ? '99+' : unreadTotal}) Parallax`;
+    if (titleFlash && flashOn) document.title = '🔔 New mention · Parallax';
+    else if (unreadTotal > 0) document.title = `(${unreadTotal > 99 ? '99+' : unreadTotal}) Parallax`;
     else if (activeDm) document.title = `${activeDmName || 'Direct Message'} | Parallax`;
     else if (activeGuild && activeChannel) {
       document.title = `${activeChannel.type === 0 ? '#' : ''}${activeChannel.name} · ${activeGuild.name} | Parallax`;
     } else document.title = 'Parallax';
     setFaviconBadge(unreadTotal);
-  }, [unreadTotal, activeDm, activeDmName, activeGuild, activeChannel]);
+  }, [unreadTotal, activeDm, activeDmName, activeGuild, activeChannel, titleFlash, flashOn]);
+
+  // Tab/screen flash for highlight mentions (title alternates until focused).
+  useEffect(() => {
+    if (!titleFlash) {
+      setFlashOn(false);
+      return undefined;
+    }
+    const t = setInterval(() => setFlashOn((v) => !v), 1000);
+    return () => clearInterval(t);
+  }, [titleFlash]);
+
+  useEffect(() => {
+    const clearFlash = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') setTitleFlash(false);
+    };
+    document.addEventListener('visibilitychange', clearFlash);
+    window.addEventListener('focus', clearFlash);
+    return () => {
+      document.removeEventListener('visibilitychange', clearFlash);
+      window.removeEventListener('focus', clearFlash);
+    };
+  }, []);
   const dmSettingsChannel =
     dmModal && dmModal.type === 'dmSettings'
       ? dms.find((c) => c.id === dmModal.channelId) || null
@@ -7322,6 +7648,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onChannelContextMenu={openChannelContextMenu}
                 onInvite={openInvite}
                 onOpenSettings={() => setGuildSettingsOpen(true)}
+                onOpenGuide={() => navigate(`/guide/${activeGuild.id}`)}
                 onEditChannel={(c) => setChannelSettings({ channel: c, guildId })}
                 upcomingEvents={upcomingEvents.filter((e) => e && e.guildId === guildId).sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0))}
                 onOpenEvents={() => setEventsOpen(true)}
@@ -7454,6 +7781,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onOpenInbox={() => setInboxOpen(true)}
               onOpenSearch={() => setSearchOpen(true)}
+              onOpenHelp={() => setShortcutsOpen(true)}
+              onOpenServerTag={(info) => setServerInfo(info)}
+              voiceStates={voiceSnap.states}
               onBookmark={(m) => handleBookmark(m, null)}
               onRemind={(m) => setReminderFor(m)}
               onScheduleDraft={(text) => setScheduleDraft(text)}
@@ -7652,6 +7982,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onOpenPins={openPins}
                   onOpenInbox={() => setInboxOpen(true)}
                   onOpenSearch={() => setSearchOpen(true)}
+                  onOpenHelp={() => setShortcutsOpen(true)}
+                  onOpenServerTag={(info) => setServerInfo(info)}
+                  voiceStates={voiceSnap.states}
                   onBookmark={(m) => handleBookmark(m, null)}
                   onRemind={(m) => setReminderFor(m)}
                   onScheduleDraft={(text) => setScheduleDraft(text)}
@@ -7693,6 +8026,36 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               {wsStatus !== 'connected' ? (
                 <div className="ws-banner" role="status">
                   {wsStatus === 'connecting' ? 'Connecting to gateway…' : 'Gateway disconnected — reconnecting…'}
+                </div>
+              ) : null}
+              {resyncNotice && wsStatus === 'connected' ? (
+                <div className="ws-banner ws-resync-banner" role="status" data-testid="resync-notice">
+                  <span>
+                    Connection restored after {Math.max(1, Math.round(resyncNotice.downMs / 1000))}s — refreshed the
+                    open channel. Missed messages or read state elsewhere may be stale.
+                  </span>
+                  <button
+                    type="button"
+                    className="ws-banner-action"
+                    onClick={() => {
+                      setResyncNotice(null);
+                      try {
+                        window.location.reload();
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                  >
+                    Reload
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-banner-action"
+                    aria-label="Dismiss reconnection notice"
+                    onClick={() => setResyncNotice(null)}
+                  >
+                    Dismiss
+                  </button>
                 </div>
               ) : null}
             </main>
@@ -8119,6 +8482,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         />
       ) : null}
       {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
+      {serverInfo ? (
+        <ServerInfoModal
+          info={serverInfo}
+          guilds={guilds}
+          onClose={() => setServerInfo(null)}
+          onOpenGuild={(gid) => navigate(`/channels/${gid}`)}
+          toast={showToast}
+        />
+      ) : null}
       {avatarLightbox ? (
         <Lightbox src={avatarLightbox.src} alt={avatarLightbox.alt} onClose={() => setAvatarLightbox(null)} />
       ) : null}

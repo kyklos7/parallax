@@ -219,6 +219,10 @@ export default function FriendsView({
   const friends = data.friends || [];
   const incoming = data.incoming || [];
   const outgoing = data.outgoing || [];
+  const activeNow = useMemo(
+    () => friends.filter((f) => f && f.user && f.user.activity && f.user.activity.name),
+    [friends]
+  );
 
   const counts = useMemo(
     () => ({
@@ -440,6 +444,41 @@ export default function FriendsView({
       </div>
 
       <div className="friends-list" role="tabpanel">
+        {tab === 'online' && activeNow.length ? (
+          <div className="active-now" data-testid="active-now">
+            <div className="active-now-head">
+              Active Now <span className="active-now-count">{activeNow.length}</span>
+            </div>
+            <div className="active-now-cards">
+              {activeNow.slice(0, 8).map((f) => {
+                const u = f.user;
+                const act = u.activity || {};
+                const verbs = { 0: 'Playing', 1: 'Streaming', 2: 'Listening to', 3: 'Watching', 5: 'Competing in' };
+                const verb = verbs[Number(act.type) || 0] || 'Playing';
+                return (
+                  <button
+                    type="button"
+                    key={u.id}
+                    className="active-card"
+                    data-testid="active-now-card"
+                    onClick={() => onOpenDm && onOpenDm(u)}
+                  >
+                    <Avatar user={u} size={48} status={f.status || u.presence || 'online'} />
+                    <span className="active-card-body">
+                      <span className="active-card-name">{u.displayName || u.username}</span>
+                      <span className="active-card-activity">
+                        {verb} <strong>{act.name}</strong>
+                      </span>
+                      {act.details || act.state ? (
+                        <span className="active-card-detail">{act.details || act.state}</span>
+                      ) : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
         {tab === 'requests' ? (
           messageRequests.map((req) => {
             const other = req.user || req.from || req.sender || req.recipient || { username: 'unknown' };

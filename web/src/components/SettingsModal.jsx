@@ -18,6 +18,7 @@ import {
   PinIcon,
   SearchIcon,
   SmileIcon,
+  VideoIcon,
 } from '../icons.jsx';
 import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
@@ -29,7 +30,7 @@ import AppearanceSection from './AppearanceSettings.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
-import { VoiceDeviceSettings } from '../voice/index.js';
+import { VoiceDeviceSettings, VideoBackgroundSettings } from '../voice/index.js';
 import { mediaUrl } from '../api.js';
 import {
   AppsSection,
@@ -54,6 +55,7 @@ const SECTIONS = [
   { id: 'appearance', label: 'Appearance', icon: <SmileIcon size={18} /> },
   { id: 'accessibility', label: 'Accessibility', icon: <SmileIcon size={18} /> },
   { id: 'voice', label: 'Voice & Video', icon: <MicIcon size={18} /> },
+  { id: 'videobg', label: 'Video Background', icon: <VideoIcon size={18} /> },
   { id: 'keybinds', label: 'Keybinds', icon: <KeyboardIcon size={18} /> },
   { id: 'language', label: 'Language', icon: <GearIcon size={18} /> },
   { id: 'advanced', label: 'Advanced', icon: <GearIcon size={18} /> },
@@ -526,6 +528,18 @@ export default function SettingsModal({
           </div>
         ) : (
           <p className="settings-muted">Voice settings are available when you are signed in.</p>
+        )}
+      </div>
+    );
+  } else if (section === 'videobg') {
+    content = (
+      <div className="settings-section">
+        {voice ? (
+          <div className="voice-settings-host">
+            <VideoBackgroundSettings client={voice} />
+          </div>
+        ) : (
+          <p className="settings-muted">Video background settings are available when you are signed in.</p>
         )}
       </div>
     );

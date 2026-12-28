@@ -26,7 +26,17 @@ export default function MemberAdminModal({ guild, member, currentUser, onClose, 
   const [local, setLocal] = useState(member);
   const [nick, setNick] = useState(member.nickname || '');
   const [timeoutMs, setTimeoutMs] = useState('');
+  const [customValue, setCustomValue] = useState('30');
+  const [customUnit, setCustomUnit] = useState('minutes');
   const [busy, setBusy] = useState(false);
+
+  const customEffectiveMs = (() => {
+    if (timeoutMs !== 'custom') return null;
+    const n = Number(customValue);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    const mult = customUnit === 'hours' ? 3600000 : customUnit === 'days' ? 86400000 : 60000;
+    return Math.min(2419200000, Math.round(n * mult));
+  })();
 
   useEffect(() => {
     setLocal(member);
@@ -75,9 +85,13 @@ export default function MemberAdminModal({ guild, member, currentUser, onClose, 
   }
 
   async function applyTimeout() {
+    if (timeoutMs === 'custom' && !customEffectiveMs) {
+      toast?.('Enter a custom timeout amount greater than zero');
+      return;
+    }
     setBusy(true);
     try {
-      const ms = Number(timeoutMs);
+      const ms = timeoutMs === 'custom' ? customEffectiveMs || 0 : Number(timeoutMs) || 0;
       const updated = await patchMember(guild.id, local.user.id, { timeoutUntil: ms ? Date.now() + ms : null });
       apply(updated);
       toast?.(ms ? 'Member timed out' : 'Timeout cleared', 'success');
@@ -174,11 +188,38 @@ export default function MemberAdminModal({ guild, member, currentUser, onClose, 
                 {label}
               </option>
             ))}
+            <option value="custom">Custom…</option>
           </select>
           <button type="button" className="btn btn-ghost btn-small" disabled={!canTimeout || busy} onClick={applyTimeout}>
             {timeoutMs ? 'Apply Timeout' : 'Clear Timeout'}
           </button>
         </div>
+        {timeoutMs === 'custom' ? (
+          <div className="gs-inline ma-custom-timeout" data-testid="custom-timeout-row">
+            <input
+              type="number"
+              min="1"
+              aria-label="Custom timeout amount"
+              data-testid="custom-timeout-value"
+              value={customValue}
+              disabled={!canTimeout}
+              onChange={(e) => setCustomValue(e.target.value)}
+              style={{ maxWidth: 100 }}
+            />
+            <select
+              aria-label="Custom timeout unit"
+              data-testid="custom-timeout-unit"
+              value={customUnit}
+              disabled={!canTimeout}
+              onChange={(e) => setCustomUnit(e.target.value)}
+            >
+              <option value="minutes">Minutes</option>
+              <option value="hours">Hours</option>
+              <option value="days">Days</option>
+            </select>
+            <span className="settings-muted">Max 28 days</span>
+          </div>
+        ) : null}
         <div className="gs-save-row gs-save-split">
           <div className="gs-inline">
             <button type="button" className="btn btn-danger btn-small" disabled={!canKick} onClick={kick}>

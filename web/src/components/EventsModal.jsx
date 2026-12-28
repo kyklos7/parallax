@@ -31,6 +31,27 @@ function fmtRange(ev) {
 }
 
 const STATUS_LABEL = { SCHEDULED: 'Scheduled', ACTIVE: 'Live', COMPLETED: 'Ended', CANCELED: 'Canceled' };
+const WEEKDAYS = [
+  [0, 'Sun'],
+  [1, 'Mon'],
+  [2, 'Tue'],
+  [3, 'Wed'],
+  [4, 'Thu'],
+  [5, 'Fri'],
+  [6, 'Sat'],
+];
+
+function formatRecurrence(rec) {
+  if (!rec || !rec.frequency) return '';
+  const every = Number(rec.interval) > 1 ? `every ${rec.interval} ${rec.frequency === 'daily' ? 'days' : rec.frequency === 'weekly' ? 'weeks' : 'months'}` : rec.frequency;
+  const parts = [`repeats ${every}`];
+  if (Array.isArray(rec.byWeekday) && rec.byWeekday.length) {
+    parts.push(rec.byWeekday.map((d) => (WEEKDAYS.find(([v]) => v === d) || [, String(d)])[1]).join(', '));
+  }
+  if (rec.count) parts.push(`${rec.count}×`);
+  if (rec.until) parts.push(`until ${new Date(rec.until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`);
+  return parts.join(' · ');
+}
 
 function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
   const [name, setName] = useState(initial?.name || '');
@@ -40,8 +61,17 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
   const [entityType, setEntityType] = useState(initial?.entityType || 2);
   const [channelId, setChannelId] = useState(initial?.channelId || '');
   const [location, setLocation] = useState(initial?.location || '');
-  const [frequency, setFrequency] = useState(initial?.recurrence?.frequency || '');
+  const initialRec = initial?.recurrence || {};
+  const [frequency, setFrequency] = useState(initialRec.frequency || '');
+  const [interval, setIntervalValue] = useState(String(initialRec.interval || 1));
+  const [count, setCount] = useState(initialRec.count ? String(initialRec.count) : '');
+  const [byWeekday, setByWeekday] = useState(Array.isArray(initialRec.byWeekday) ? initialRec.byWeekday : []);
+  const [until, setUntil] = useState(toLocalInput(initialRec.until || 0));
   const [error, setError] = useState('');
+
+  function toggleWeekday(day) {
+    setByWeekday((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b)));
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -55,6 +85,21 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
       setError('Pick a start time');
       return;
     }
+    const untilMs = until ? fromLocalInput(until) : null;
+    if (frequency && untilMs && untilMs <= startMs) {
+      setError('Repeat-until date must be after the start time');
+      return;
+    }
+    const recInterval = Number(interval);
+    if (frequency && (!Number.isInteger(recInterval) || recInterval < 1 || recInterval > 52)) {
+      setError('Repeat interval must be between 1 and 52');
+      return;
+    }
+    const recCount = count ? Number(count) : null;
+    if (recCount != null && (!Number.isInteger(recCount) || recCount < 1 || recCount > 100)) {
+      setError('Repeat count must be between 1 and 100');
+      return;
+    }
     const payload = {
       name: name.trim(),
       description,
@@ -63,7 +108,15 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
       entityType: Number(entityType),
       channelId: entityType === 3 ? null : channelId || null,
       location: entityType === 3 ? location.trim() : null,
-      recurrence: frequency ? { frequency, interval: 1 } : null,
+      recurrence: frequency
+        ? {
+            frequency,
+            interval: recInterval,
+            ...(recCount != null ? { count: recCount } : {}),
+            ...(frequency === 'weekly' && byWeekday.length ? { byWeekday: byWeekday.slice().sort((a, b) => a - b) } : {}),
+            ...(untilMs ? { until: untilMs } : {}),
+          }
+        : null,
     };
     if (payload.scheduledEndTime && payload.scheduledEndTime < startMs) {
       setError('End time must be after the start time');
@@ -136,6 +189,64 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
           <option value="monthly">Monthly</option>
         </select>
       </div>
+      {frequency ? (
+        <div className="event-recurrence" data-testid="event-recurrence-fields">
+          <div className="gs-grid-2">
+            <div className="field">
+              <label htmlFor="ev-interval">EVERY</label>
+              <div className="event-interval-row">
+                <input
+                  id="ev-interval"
+                  type="number"
+                  min="1"
+                  max="52"
+                  value={interval}
+                  onChange={(e) => setIntervalValue(e.target.value)}
+                />
+                <span className="settings-muted">
+                  {frequency === 'daily' ? 'day(s)' : frequency === 'weekly' ? 'week(s)' : 'month(s)'}
+                </span>
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="ev-count">NUMBER OF OCCURRENCES (OPTIONAL)</label>
+              <input
+                id="ev-count"
+                type="number"
+                min="1"
+                max="100"
+                placeholder="No limit (up to 100)"
+                value={count}
+                onChange={(e) => setCount(e.target.value)}
+              />
+            </div>
+          </div>
+          {frequency === 'weekly' ? (
+            <div className="field">
+              <label>REPEAT ON</label>
+              <div className="event-weekdays" role="group" aria-label="Repeat on weekdays">
+                {WEEKDAYS.map(([day, label]) => (
+                  <button
+                    key={day}
+                    type="button"
+                    className={`event-weekday ${byWeekday.includes(day) ? 'active' : ''}`}
+                    aria-pressed={byWeekday.includes(day)}
+                    data-testid={`event-weekday-${day}`}
+                    onClick={() => toggleWeekday(day)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="settings-row-hint">Leave all off to repeat on the event's start weekday.</div>
+            </div>
+          ) : null}
+          <div className="field">
+            <label htmlFor="ev-until">ENDS ON (OPTIONAL)</label>
+            <input id="ev-until" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+          </div>
+        </div>
+      ) : null}
       <div className="modal-actions">
         <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
@@ -303,7 +414,7 @@ export default function EventsModal({ guild, user, onClose, toast }) {
                   <div className="event-time">{fmtRange(ev)}</div>
                   <div className="event-where">
                     {ev.entityType === 3 ? ev.location || 'External location' : ch ? `# ${ch.name}` : ev.channelId ? 'Channel' : '—'}
-                    {ev.recurrence ? ` · repeats ${ev.recurrence.frequency}` : ''}
+                    {ev.recurrence ? ` · ${formatRecurrence(ev.recurrence)}` : ''}
                   </div>
                   {ev.description ? <div className="event-desc">{ev.description}</div> : null}
                   <div className="event-foot">

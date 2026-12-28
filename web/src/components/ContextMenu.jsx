@@ -7,6 +7,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 export default function ContextMenu({ x, y, items, onClose, header = null }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
+  const [openSub, setOpenSub] = useState(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -40,6 +41,10 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
     };
     const onKey = (e) => {
       if (e.key === 'Escape') {
+        if (openSub != null) {
+          setOpenSub(null);
+          return;
+        }
         onClose?.();
         return;
       }
@@ -73,10 +78,31 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('blur', onClose);
     };
-  }, [onClose]);
+  }, [onClose, openSub]);
 
   const visible = items.filter(Boolean);
   if (!visible.length) return null;
+
+  const renderSubItem = (item, key) => {
+    if (item.divider) return <div className="context-menu-divider" key={key} />;
+    return (
+      <button
+        key={key}
+        role="menuitem"
+        className={`context-menu-item ${item.danger ? 'danger' : ''}`}
+        disabled={item.disabled}
+        onClick={() => {
+          if (item.disabled) return;
+          onClose?.();
+          item.onClick?.();
+        }}
+      >
+        {item.icon ? <span className="context-menu-icon">{item.icon}</span> : null}
+        <span className="context-menu-label">{item.label}</span>
+        {item.hint ? <span className="context-menu-hint">{item.hint}</span> : null}
+      </button>
+    );
+  };
 
   return (
     <div className="context-menu" ref={ref} role="menu" style={{ left: pos.left, top: pos.top }}>
@@ -99,6 +125,38 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
                 aria-label={item.label}
                 onChange={(e) => item.onChange && item.onChange(Number(e.target.value))}
               />
+            </div>
+          );
+        }
+        if (Array.isArray(item.children)) {
+          const open = openSub === i;
+          return (
+            <div
+              className="context-menu-sub-wrap"
+              key={item.label || i}
+              onMouseEnter={() => setOpenSub(i)}
+              onMouseLeave={() => setOpenSub((v) => (v === i ? null : v))}
+            >
+              <button
+                role="menuitem"
+                aria-haspopup="menu"
+                aria-expanded={open}
+                className="context-menu-item"
+                disabled={item.disabled || !item.children.length}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenSub(open ? null : i);
+                }}
+              >
+                {item.icon ? <span className="context-menu-icon">{item.icon}</span> : null}
+                <span className="context-menu-label">{item.label}</span>
+                <span className="context-menu-hint">›</span>
+              </button>
+              {open && item.children.length ? (
+                <div className="context-menu context-submenu" role="menu">
+                  {item.children.map((child, j) => renderSubItem(child, `${item.label}-${j}`))}
+                </div>
+              ) : null}
             </div>
           );
         }

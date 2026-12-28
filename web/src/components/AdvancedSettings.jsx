@@ -144,6 +144,15 @@ export default function AdvancedSettings({ draft, onChange, user, toast }) {
           Parallax — Different angles. Same room. All features are free; there is nothing to buy.
         </p>
       </div>
+      <div className="settings-subhead">Hardware Acceleration</div>
+      <div className="sec-block">
+        <p className="settings-muted" data-testid="hardware-accel-note">
+          Video calls, screen share and animations use your browser&apos;s own GPU acceleration. Parallax cannot
+          toggle it from the page — enable &quot;Use hardware acceleration when available&quot; in your browser
+          settings (Chrome/Edge: Settings → System, Firefox: Performance) and restart the browser if video feels
+          choppy.
+        </p>
+      </div>
     </div>
   );
 }

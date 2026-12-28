@@ -30,6 +30,9 @@ import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
 import DiscoveryView from './components/DiscoveryView.jsx';
 import TemplatePage from './components/TemplatePage.jsx';
 import VanityPage from './components/VanityPage.jsx';
+import LegalPage from './components/LegalPage.jsx';
+import StarterTemplatesPage from './components/StarterTemplatesPage.jsx';
+import ServerGuidePage from './components/ServerGuidePage.jsx';
 
 function usePath() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -58,6 +61,11 @@ function parseRoute(path) {
   if (parts[0] === 'qr' && parts[1]) return { name: 'qr', id: decodeURIComponent(parts[1]), code: search.get('code') || '' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'join' && parts[1]) return { name: 'join', code: decodeURIComponent(parts[1]) };
+  if (parts[0] === 'terms') return { name: 'terms' };
+  if (parts[0] === 'privacy') return { name: 'privacy' };
+  if (parts[0] === 'support') return { name: 'support' };
+  if (parts[0] === 'templates') return { name: 'templates' };
+  if (parts[0] === 'guide' && parts[1]) return { name: 'guide', guildId: parts[1] };
   if (parts[0] === 'discover') return { name: 'discover' };
   if (parts[0] === 'template' && parts[1]) return { name: 'template', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'vanity' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
@@ -157,6 +165,7 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
     login: '',
     dob: '',
     terms: false,
+    remember: true,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -253,8 +262,10 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
     setBusy(true);
     try {
       let res;
+      let remember = true;
       if (isLogin) {
         res = await loginUser({ login: values.login.trim(), password: values.password });
+        remember = !!values.remember;
       } else {
         res = await registerUser({
           email: values.email.trim(),
@@ -265,7 +276,7 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
           ...(values.terms ? { termsAccepted: true } : {}),
         });
       }
-      onAuth(res.token, res.user);
+      onAuth(res.token, res.user, { remember });
     } catch (err) {
       setError(err.message || 'Something went wrong. Please try again.');
       setBusy(false);
@@ -363,6 +374,18 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
                 required
               />
               {isLogin ? (
+                <label className="auth-remember" htmlFor="remember">
+                  <input
+                    id="remember"
+                    name="remember"
+                    type="checkbox"
+                    checked={!!values.remember}
+                    onChange={(e) => setValues((v) => ({ ...v, remember: e.target.checked }))}
+                  />
+                  <span>Remember me on this device</span>
+                </label>
+              ) : null}
+              {isLogin ? (
                 <a
                   className="auth-forgot"
                   href="/forgot-password"
@@ -395,11 +418,23 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
                     />
                     <span>
                       I agree to the{' '}
-                      <a href="/terms" onClick={(e) => e.preventDefault()}>
+                      <a
+                        href="/terms"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('/terms');
+                        }}
+                      >
                         Terms of Service
                       </a>{' '}
                       and{' '}
-                      <a href="/privacy" onClick={(e) => e.preventDefault()}>
+                      <a
+                        href="/privacy"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          navigate('/privacy');
+                        }}
+                      >
                         Privacy Policy
                       </a>
                       .
@@ -420,6 +455,19 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
                   }}
                 >
                   {isLogin ? 'Register' : 'Log In'}
+                </a>
+              </p>
+              <p className="auth-legal-links">
+                <a href="/terms" onClick={(e) => { e.preventDefault(); navigate('/terms'); }}>
+                  Terms
+                </a>{' '}
+                ·{' '}
+                <a href="/privacy" onClick={(e) => { e.preventDefault(); navigate('/privacy'); }}>
+                  Privacy
+                </a>{' '}
+                ·{' '}
+                <a href="/support" onClick={(e) => { e.preventDefault(); navigate('/support'); }}>
+                  Support
                 </a>
               </p>
             </form>
@@ -1083,8 +1131,8 @@ export default function App() {
     };
   }, [token]);
 
-  const onAuth = useCallback((newToken, newUser) => {
-    setToken(newToken);
+  const onAuth = useCallback((newToken, newUser, opts) => {
+    setToken(newToken, opts || {});
     setTokenState(newToken);
     setUser(newUser);
     setNotice('');
@@ -1160,6 +1208,25 @@ export default function App() {
   }
 
   if (route.name === 'forgot') return <ForgotPasswordPage navigate={navigate} />;
+  if (route.name === 'terms' || route.name === 'privacy' || route.name === 'support') {
+    return <LegalPage page={route.name} navigate={navigate} />;
+  }
+  if (route.name === 'templates') {
+    return (
+      <>
+        <StarterTemplatesPage user={user} navigate={navigate} toast={showToast} />
+        {toastEl}
+      </>
+    );
+  }
+  if (route.name === 'guide') {
+    return (
+      <>
+        <ServerGuidePage guildId={route.guildId} token={token} user={user} navigate={navigate} toast={showToast} />
+        {toastEl}
+      </>
+    );
+  }
   if (route.name === 'discover') {
     return (
       <>

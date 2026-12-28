@@ -1,4 +1,11 @@
-import { storageGet, storageSet, storageRemove } from './lib/storage.js';
+import {
+  storageGet,
+  storageSet,
+  storageRemove,
+  sessionGet,
+  sessionSet,
+  sessionRemove,
+} from './lib/storage.js';
 
 export const API_BASE = (import.meta.env.VITE_API_URL || 'https://parallax-api.kyklos.dev').replace(/\/+$/, '');
 
@@ -8,12 +15,22 @@ export function wsUrl(token) {
 }
 
 export function getToken() {
-  return storageGet('token') || '';
+  return storageGet('token') || sessionGet('token') || '';
 }
 
-export function setToken(token) {
-  if (token) storageSet('token', token);
-  else storageRemove('token');
+export function setToken(token, { remember = true } = {}) {
+  if (token) {
+    if (remember) {
+      storageSet('token', token);
+      sessionRemove('token');
+    } else {
+      sessionSet('token', token);
+      storageRemove('token');
+    }
+  } else {
+    storageRemove('token');
+    sessionRemove('token');
+  }
 }
 
 export class ApiError extends Error {

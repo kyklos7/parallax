@@ -10,6 +10,7 @@ import {
   mediaUrl,
 } from '../api.js';
 import { fetchGuildMemberIds } from '../lib/membersCache.js';
+import { Markdown } from '../lib/markdown.jsx';
 
 const CONNECTION_LABELS = {
   github: 'GitHub',
@@ -265,7 +266,12 @@ export default function ProfilePopout({
         {bio ? (
           <div className="profile-section">
             <div className="profile-section-title">About me</div>
-            <p className="profile-bio">{bio}</p>
+            <div className="profile-bio profile-bio-rich" data-testid="profile-bio-rich">
+              <Markdown
+                content={bio}
+                ctx={{ usersById: {}, channelsById: {}, rolesById: {}, customEmoji: {}, emojiById: {} }}
+              />
+            </div>
           </div>
         ) : bioHidden ? (
           <div className="profile-section">

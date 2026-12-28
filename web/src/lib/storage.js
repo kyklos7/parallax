@@ -27,6 +27,30 @@ export function storageRemove(key) {
   }
 }
 
+export function sessionGet(key) {
+  try {
+    return sessionStorage.getItem(PREFIX + key);
+  } catch {
+    return null;
+  }
+}
+
+export function sessionSet(key, value) {
+  try {
+    sessionStorage.setItem(PREFIX + key, String(value));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+export function sessionRemove(key) {
+  try {
+    sessionStorage.removeItem(PREFIX + key);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function storageJson(key, fallback) {
   const raw = storageGet(key);
   if (raw == null) return fallback;

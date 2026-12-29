@@ -153,7 +153,7 @@ export async function fillRegister(page, user) {
   await page.fill('#displayName', user.displayName);
   await page.fill('#username', user.username);
   await page.fill('#password', user.password);
-  if (await page.locator('#dob').count()) await page.fill('#dob', '2000-01-01');
+  assert((await page.locator('#dob').count()) === 0, 'sign-up must not have a date-of-birth field');
   if (await page.locator('#terms').count()) await page.check('#terms');
   await page.click('button[type="submit"]');
 }

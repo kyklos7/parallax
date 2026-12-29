@@ -26,7 +26,6 @@ export default function ChannelInfoModal({ channel, onClose }) {
           <div><span>ID</span><code>{channel.id}</code></div>
           <div><span>Position</span><strong>{channel.position ?? 0}</strong></div>
           <div><span>Slowmode</span><strong>{channel.slowmode ? `${channel.slowmode}s` : 'Off'}</strong></div>
-          <div><span>Age-restricted</span><strong>{channel.nsfw ? 'Yes' : 'No'}</strong></div>
           <div><span>Created</span><strong>{channel.createdAt ? new Date(channel.createdAt).toLocaleString() : '—'}</strong></div>
         </div>
         <div className="modal-actions">

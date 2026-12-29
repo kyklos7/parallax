@@ -53,7 +53,6 @@ import ContextMenu from './components/ContextMenu.jsx';
 import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import EditProfileModal from './components/EditProfileModal.jsx';
-import ServerProfileModal from './components/ServerProfileModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
 import BadgesModal from './components/BadgesModal.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
@@ -226,7 +225,6 @@ import {
   uploadMyBanner,
   wsUrl,
 } from './api.js';
-import { applyStarterTemplate, STARTER_TEMPLATES } from './lib/serverTemplates.js';
 import { embedSources, singleMediaEmbed } from './lib/mediaEmbeds.js';
 
 // ---------------------------------------------------------------------------
@@ -521,7 +519,6 @@ function ChannelSidebar({
   onCreateCategory,
   onOpenNotifications,
   onOpenPrivacy,
-  onEditServerProfile,
   onCopyServerInfo,
   hideMutedChannels = false,
   onToggleHideMuted,
@@ -617,8 +614,8 @@ function ChannelSidebar({
 
   // Discord's server-name dropdown, top to bottom: Invite to Server · Server
   // Settings · Create Channel · Create Category · Create Event · App Directory
-  // · Notification Settings · Privacy Settings · Edit Per-server Profile ·
-  // Hide Muted Channels · Copy Server Info.
+  // · Notification Settings · Privacy Settings · Hide Muted Channels · Copy
+  // Server Info.
   const guildMenuItems = [
     onInvite ? { label: 'Invite to Server', icon: <UserPlusIcon size={15} />, onClick: () => onInvite() } : null,
     onOpenSettings ? { label: 'Server Settings', icon: <GearIcon size={15} />, onClick: () => onOpenSettings() } : null,
@@ -639,9 +636,6 @@ function ChannelSidebar({
       : null,
     onOpenPrivacy ? { label: 'Privacy Settings', icon: <ShieldIcon size={15} />, onClick: () => onOpenPrivacy() } : null,
     { divider: true },
-    onEditServerProfile
-      ? { label: 'Edit Per-server Profile', icon: <EditIcon size={15} />, onClick: () => onEditServerProfile() }
-      : null,
     onToggleHideMuted
       ? {
           label: 'Hide Muted Channels',
@@ -1071,7 +1065,7 @@ function ChannelSidebar({
         onSelect={() => onSelectChannel(c.id)}
         onContextMenu={onChannelContextMenu}
         dragProps={dragProps}
-        title={`Text${c.nsfw ? ' (Spoiler)' : ''}`}
+        title={`Text${/spoiler/i.test(String(c.name || '')) ? ' (Spoiler)' : ''}`}
         actions={
           <>
             <button
@@ -3884,15 +3878,11 @@ function Chat({
           )}
         </div>
       </header>
-      {(channel.nsfw || /spoiler/i.test(String(channel.name || ''))) && !spoilerRevealed ? (
+      {/spoiler/i.test(String(channel.name || '')) && !spoilerRevealed ? (
         <div className="spoiler-gate" data-testid="spoiler-gate">
           <div className="spoiler-gate-card">
-            <h3>{channel.nsfw ? 'Age-restricted channel' : 'Spoiler channel'}</h3>
-            <p>
-              {channel.nsfw
-                ? 'This channel may contain age-restricted content. Reveal it only if you want to see it.'
-                : 'Messages in this channel are hidden until you choose to reveal them.'}
-            </p>
+            <h3>Spoiler channel</h3>
+            <p>Messages in this channel are hidden until you choose to reveal them.</p>
             <button
               type="button"
               className="btn btn-primary"
@@ -4834,62 +4824,15 @@ function AddServerModal({ onClose, goto }) {
             <small>Browse the Discovery directory and find a community.</small>
           </span>
         </button>
-        <button className="server-option" onClick={() => goto('template')}>
-          <span className="server-option-icon template">
-            <CopyIcon size={28} />
-          </span>
-          <span className="server-option-body">
-            <strong>Use a template</strong>
-            <small>Start from a shared server layout with a template code.</small>
-          </span>
-        </button>
       </div>
     </Modal>
   );
 }
 
-function TemplateCodeModal({ onClose, navigate }) {
-  const [code, setCode] = useState('');
-  return (
-    <Modal title="Use a template" subtitle="Enter a template code to preview its roles and channels." onClose={onClose}>
-      <form
-        className="template-code-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const c = code.trim().replace(/^.*\/template\//, '').replace(/\/+$/, '');
-          if (c) navigate(`/template/${encodeURIComponent(c)}`);
-        }}
-      >
-        <div className="field">
-          <label htmlFor="template-code">TEMPLATE CODE</label>
-          <input
-            id="template-code"
-            value={code}
-            autoFocus
-            placeholder="e.g. a1b2c3"
-            onChange={(e) => setCode(e.target.value)}
-          />
-        </div>
-        <div className="modal-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={!code.trim()}>
-            Preview Template
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function CreateServerModal({ onClose, onSubmit, goto }) {
-  const [step, setStep] = useState('choose');
+function CreateServerModal({ onClose, onSubmit }) {
   const [name, setName] = useState('');
   const [iconFile, setIconFile] = useState(null);
   const [iconPreview, setIconPreview] = useState('');
-  const [template, setTemplate] = useState(null);
-  const [serverFor, setServerFor] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -4925,70 +4868,11 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
     setBusy(true);
     setError('');
     try {
-      await onSubmit(name.trim(), { iconFile, template });
+      await onSubmit(name.trim(), { iconFile });
     } catch (err) {
       setError(err.message || 'Could not create the server');
       setBusy(false);
     }
-  }
-
-  if (step === 'choose') {
-    const cards = STARTER_TEMPLATES.filter((tpl) => ['gaming', 'friends', 'study', 'school'].includes(tpl.id));
-    return (
-      <Modal
-        title="Create Your Server"
-        subtitle="Your server is where you and your friends hang out. Make yours and start talking."
-        onClose={onClose}
-        wide
-      >
-        <div className="create-server-choose" data-testid="create-server-choose">
-          <button
-            type="button"
-            className="server-template-option create-server-own"
-            data-testid="create-server-own"
-            onClick={() => {
-              setTemplate(null);
-              setStep('form');
-            }}
-          >
-            <span className="server-template-emoji" aria-hidden="true">🛠️</span>
-            <span className="server-template-copy">
-              <strong>Create My Own</strong>
-            </span>
-            <span className="create-server-chev" aria-hidden="true">›</span>
-          </button>
-          <div className="create-server-choose-label">Start from a template</div>
-          <div className="server-template-picker create-server-template-list" role="radiogroup" aria-label="Server template">
-            {cards.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                role="radio"
-                aria-checked={template === tpl.id}
-                className={`server-template-option create-server-template-card ${template === tpl.id ? 'active' : ''}`}
-                data-testid={`server-template-${tpl.id}`}
-                onClick={() => {
-                  setTemplate(tpl.id);
-                  setStep('form');
-                }}
-              >
-                <span className="server-template-emoji" aria-hidden="true">{tpl.emoji}</span>
-                <span className="server-template-copy">
-                  <strong>{tpl.name}</strong>
-                </span>
-                <span className="create-server-chev" aria-hidden="true">›</span>
-              </button>
-            ))}
-          </div>
-          <div className="create-server-invite-row">
-            <div className="create-server-invite-title">Have an invite already?</div>
-            <button type="button" className="btn btn-ghost create-server-join" onClick={() => goto('join')}>
-              Join a Server
-            </button>
-          </div>
-        </div>
-      </Modal>
-    );
   }
 
   return (
@@ -5048,76 +4932,10 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
             required
           />
         </div>
-        <div className="field">
-          <label>WHAT&apos;S THIS SERVER FOR?</label>
-          <div className="server-template-picker" role="radiogroup" aria-label="Server template">
-            {STARTER_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                role="radio"
-                aria-checked={template === tpl.id}
-                className={`server-template-option ${template === tpl.id ? 'active' : ''}`}
-                data-testid={`server-template-${tpl.id}`}
-                onClick={() => setTemplate(tpl.id)}
-              >
-                <span className="server-template-emoji" aria-hidden="true">
-                  {tpl.emoji}
-                </span>
-                <span className="server-template-copy">
-                  <strong>{tpl.name}</strong>
-                  <span>{tpl.tagline}</span>
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="settings-row-hint">
-            Channels and voice rooms are created for you. <a href="/templates">Browse starter templates</a>
-          </div>
-        </div>
-        <div className="field create-server-more" data-testid="create-server-tell-us-more">
-          <label>TELL US MORE ABOUT YOUR SERVER</label>
-          <div className="create-server-more-hint">
-            In order to help you with your setup, is your new server for just a few friends or a larger community?
-          </div>
-          <div className="create-server-more-grid" role="radiogroup" aria-label="Tell us more about your server">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={serverFor === 'community'}
-              className={`server-template-option ${serverFor === 'community' ? 'active' : ''}`}
-              data-testid="create-server-for-community"
-              onClick={() => setServerFor(serverFor === 'community' ? null : 'community')}
-            >
-              <span className="server-template-emoji" aria-hidden="true">🌍</span>
-              <span className="server-template-copy">
-                <strong>For a club or community</strong>
-                <span>Onboarding, roles and discovery tools for larger groups.</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={serverFor === 'friends'}
-              className={`server-template-option ${serverFor === 'friends' ? 'active' : ''}`}
-              data-testid="create-server-for-friends"
-              onClick={() => setServerFor(serverFor === 'friends' ? null : 'friends')}
-            >
-              <span className="server-template-emoji" aria-hidden="true">💗</span>
-              <span className="server-template-copy">
-                <strong>For me and my friends</strong>
-                <span>A cozy spot with a few channels for you and your crew.</span>
-              </span>
-            </button>
-          </div>
-          <div className="settings-row-hint">
-            Not sure? You can <button type="button" className="link-btn" onClick={() => setServerFor(null)}>skip this question for now</button>.
-          </div>
-        </div>
         {error ? <div className="field-error">{error}</div> : null}
         <div className="modal-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep('choose')}>
-            Back
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy || name.trim().length < 2}>
             {busy ? 'Creating…' : 'Create'}
@@ -5995,7 +5813,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
-  const [serverProfileEdit, setServerProfileEdit] = useState(null);
   const [hideVoiceNames, setHideVoiceNames] = useState(() => {
     try {
       return localStorage.getItem('hide_voice_names') === '1';
@@ -8817,9 +8634,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         showToast(err.message || 'Server created, but the icon could not be uploaded');
       }
     }
-    if (opts && opts.template) {
-      full = await applyStarterTemplate(full, opts.template);
-    }
     mergeGuild(full);
     setGuildDetail(full);
     setModal(null);
@@ -9206,11 +9020,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     const extraBottom = [
       { divider: true },
       {
-        label: 'Edit Per-server Profile',
-        icon: <EditIcon size={16} />,
-        onClick: () => openSettings('profiles'),
-      },
-      {
         label: 'Copy User ID',
         icon: <CopyIcon size={16} />,
         onClick: () => copyToClipboard(uid),
@@ -9279,11 +9088,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             voiceRef.current?.setLocalDeaf?.(uid, !cur);
           }
         },
-      },
-      {
-        label: 'Edit Per-server Profile',
-        icon: <EditIcon size={16} />,
-        onClick: () => openSettings('profiles'),
       }
     );
     if (!self && activeGuild) {
@@ -10263,7 +10067,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   setNotifModal({ scope: 'guild', target: activeGuild, anchor: { x: Math.max(8, window.innerWidth - 380), y: 120 } });
                 }}
                 onOpenPrivacy={() => setServerPrivacyOpen(true)}
-                onEditServerProfile={() => openSettings('profiles')}
                 onCopyServerInfo={() => copyToClipboard(`${activeGuild.name} · ${activeGuild.id}`)}
                 onMarkRead={() => markGuildRead(activeGuild)}
                 onOpenSettingsSection={(section) => {
@@ -11019,9 +10822,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         />
       ) : null}
       {modal === 'add' ? <AddServerModal onClose={() => setModal(null)} goto={gotoModal} /> : null}
-      {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} goto={gotoModal} /> : null}
+      {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} /> : null}
       {modal === 'join' ? <JoinServerModal onClose={() => setModal(null)} onSubmit={handleJoinServer} goto={gotoModal} /> : null}
-      {modal === 'template' ? <TemplateCodeModal onClose={() => setModal(null)} navigate={navigate} /> : null}
       {modal === 'channel' ? (
         <CreateChannelModal
           onClose={() => {
@@ -11263,20 +11065,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           toast={showToast}
         />
       ) : null}
-      {serverProfileEdit ? (
-        <ServerProfileModal
-          user={user}
-          guild={serverProfileEdit.guild}
-          member={serverProfileEdit.member}
-          canManageNicknames={hasPerm(myPerms, 27)}
-          onClose={() => setServerProfileEdit(null)}
-          onSaved={() => {
-            setFriendsNonce((n) => n + 1);
-            reloadGuildDetail?.();
-          }}
-          toast={showToast}
-        />
-      ) : null}
       {guildSettingsOpen && activeGuild ? (
         <GuildSettingsModal
           guild={guildDetail || activeGuild}
@@ -11424,7 +11212,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             setMemberAdmin(guildDetail?.members?.find((x) => x.user.id === m.user.id) || m);
           }}
           canManageRoles={hasPerm(myPerms, 28)}
-          canManageNicknames={hasPerm(myPerms, 27)}
           onCall={
             profilePopout.member && profilePopout.member.user.id !== user.id
               ? (u) => {
@@ -11468,13 +11255,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onManageAccounts={() => {
             setProfilePopout(null);
             setAccountsModal(true);
-          }}
-          onEditServerProfile={(g) => {
-            setProfilePopout(null);
-            setServerProfileEdit({
-              guild: g,
-              member: profilePopout.member,
-            });
           }}
         />
       ) : null}

@@ -28,14 +28,12 @@ import {
   banMember,
   createGuildInvite,
   createRole,
-  createTemplate,
   deleteGuild,
   deleteGuildEmoji,
   deleteGuildSticker,
   deleteInvite,
   deleteRole,
   deleteSound,
-  deleteTemplate,
   fetchAuditLogs,
   fetchBans,
   fetchBuiltinStickers,
@@ -48,7 +46,6 @@ import {
   fetchOnboarding,
   fetchRoles,
   fetchSoundboard,
-  fetchTemplates,
   kickMember,
   mediaUrl,
   addMemberRole,
@@ -206,7 +203,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const [vanity, setVanity] = useState(guild.vanityCode || '');
   const [discoverable, setDiscoverable] = useState(!!guild.discoverable);
   const [verificationLevel, setVerificationLevel] = useState(guild.verificationLevel ?? 0);
-  const [explicitContentFilter, setExplicitContentFilter] = useState(guild.explicitContentFilter ?? 0);
   const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
   const [showMembersPref, setShowMembersPref] = useState(!!guild.showMembersChannelList);
   const [pruneAdminsPref, setPruneAdminsPref] = useState(!!guild.restrictPruneAdmins);
@@ -229,7 +225,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
     setVanity(guild.vanityCode || '');
     setDiscoverable(!!guild.discoverable);
     setVerificationLevel(guild.verificationLevel ?? 0);
-    setExplicitContentFilter(guild.explicitContentFilter ?? 0);
     setMfaModeration(!!guild.mfaModeration);
     setShowMembersPref(!!guild.showMembersChannelList);
     setPruneAdminsPref(!!guild.restrictPruneAdmins);
@@ -309,7 +304,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         category: category.trim() || null,
         discoverable,
         verificationLevel: Number(verificationLevel) || 0,
-        explicitContentFilter: Number(explicitContentFilter) || 0,
         mfaModeration: !!mfaModeration,
         showMembersChannelList: !!showMembersPref,
         restrictPruneAdmins: !!pruneAdminsPref,
@@ -690,17 +684,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                 Get Started
               </button>
             </div>
-            <div className="gs-profile-row">
-              <div className="gs-profile-row-copy">
-                <div className="gs-profile-row-title">Server Template</div>
-                <div className="settings-muted">
-                  Share a template of your server&apos;s channels and roles with others.
-                </div>
-              </div>
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => onOpenSection?.('templates')}>
-                Create Template
-              </button>
-            </div>
             <div className="gs-profile-row gs-profile-row-danger">
               <div className="gs-profile-row-copy">
                 <div className="gs-profile-row-title">Delete Server</div>
@@ -935,34 +918,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
               disabled={!canManage}
               onChange={setPruneAdminsPref}
             />
-          </div>
-        </div>
-
-        <div className="gs-safety-section">
-          <div className="gs-safety-head">
-            <div>
-              <div className="gs-row-title">Sensitive content filters</div>
-              <div className="settings-row-hint">
-                Choose if server members can share image-based media detected by Parallax&apos;s sensitive content filters.
-                This setting will apply to channels that are not age-restricted.
-              </div>
-            </div>
-          </div>
-          <div className="gs-select-row">
-            <select
-              id="gs-explicit"
-              aria-label="Sensitive content filters"
-              value={explicitContentFilter}
-              disabled={!canManage}
-              onChange={(e) => setExplicitContentFilter(Number(e.target.value))}
-            >
-              <option value={0}>Do not filter — Messages will not be filtered for sensitive image-based media.</option>
-              <option value={1}>Scan media content from members without a role</option>
-              <option value={2}>Scan all media content</option>
-            </select>
-            <span className="gs-select-value">
-              {explicitContentFilter === 0 ? 'Do not filter' : explicitContentFilter === 1 ? 'Some' : 'All'}
-            </span>
           </div>
         </div>
 
@@ -4251,140 +4206,6 @@ function OnboardingTab({ guild, toast, reloadGuild }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Templates
-// ---------------------------------------------------------------------------
-
-function TemplatesTab({ guild, toast, onApplied }) {
-  const [state, reload] = useAsync(() => fetchTemplates(guild.id), [guild.id]);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [busy, setBusy] = useState(false);
-  const list = Array.isArray(state.data) ? state.data : [];
-
-  async function create() {
-    setBusy(true);
-    try {
-      await createTemplate(guild.id, { name: name.trim() || undefined, description: description.trim() || undefined });
-      setName('');
-      setDescription('');
-      toast('Template created', 'success');
-      reload();
-    } catch (err) {
-      toast(err.message || 'Could not create the template');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove(t) {
-    try {
-      await deleteTemplate(t.code);
-      toast('Template deleted', 'success');
-      reload();
-    } catch (err) {
-      toast(err.message || 'Could not delete the template');
-    }
-  }
-
-  function copy(t) {
-    try {
-      navigator.clipboard.writeText(`${window.location.origin}/template/${t.code}`);
-      toast('Template link copied', 'success');
-    } catch {
-      toast('Clipboard unavailable');
-    }
-  }
-
-  return (
-    <div className="gs-pane templates-page">
-      <h3 className="sa-h3">Server Template</h3>
-      <p className="sa-sub">
-        A server template is an easy way to share your server setup and help anyone create a server instantly.
-      </p>
-      <p className="sa-sub">
-        When someone uses your server template link, they create a new server pre-filled with the same channels, roles,
-        permissions, and settings as yours.
-      </p>
-      <div className="tpl-will-card">
-        <div className="tpl-will-col">
-          <div className="tpl-will-title">Templates will copy:</div>
-          {['Channels and channel topics', 'Roles and permissions', 'Default server settings'].map((t) => (
-            <div className="tpl-will-row" key={t}>
-              <span className="tpl-will-icon tpl-will-yes" aria-hidden="true"><CheckIcon size={12} /></span>
-              <span>{t}</span>
-            </div>
-          ))}
-        </div>
-        <div className="tpl-will-col">
-          <div className="tpl-will-title">Templates will not copy:</div>
-          {['Messages or any content', 'Members or bots', 'Your server icon, or other perks'].map((t) => (
-            <div className="tpl-will-row" key={t}>
-              <span className="tpl-will-icon tpl-will-no" aria-hidden="true"><CloseIcon size={12} /></span>
-              <span>{t}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-      <label className="tpl-label" htmlFor="gs-tpl-title">
-        Template Title <span className="gs-req">*</span>
-      </label>
-      <input
-        id="gs-tpl-title"
-        className="tpl-input"
-        placeholder="Who is this server for? E.g. School Club, Artists' Community"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        maxLength={100}
-      />
-      <label className="tpl-label" htmlFor="gs-tpl-desc">
-        Template Description
-      </label>
-      <textarea
-        id="gs-tpl-desc"
-        className="tpl-textarea"
-        placeholder="What can people do in this server?"
-        rows={4}
-        value={description}
-        onChange={(e) => setDescription(e.target.value)}
-        maxLength={300}
-      />
-      <div className="gs-save-row">
-        <button type="button" className="btn btn-primary" disabled={busy || !name.trim()} onClick={create}>
-          {busy ? 'Generating…' : 'Generate Template'}
-        </button>
-      </div>
-      {list.length ? (
-        <>
-          <div className="sa-section-title">Your Templates</div>
-          <div className="gs-table">
-            {list.map((t) => (
-              <div className="gs-table-row" key={t.code}>
-                <span className="gs-table-main">
-                  <strong>{t.name || 'Unnamed template'}</strong>
-                  <span className="settings-muted">{t.description || 'No description'} · {t.uses || 0} uses</span>
-                </span>
-                <span className="gs-invite-code">{t.code}</span>
-                <button type="button" className="btn btn-ghost btn-small" onClick={() => copy(t)}>
-                  Copy Link
-                </button>
-                {onApplied ? (
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => onApplied(t.code)}>
-                    Use
-                  </button>
-                ) : null}
-                <button type="button" className="btn btn-danger btn-small" onClick={() => remove(t)}>
-                  Delete
-                </button>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
-
 function EngagementTab({ guild, toast, reloadGuild, communityMode = false }) {
   const [state, reload] = useAsync(() => fetchOnboarding(guild.id), [guild.id]);
   const [data, setData] = useState(null);
@@ -4717,7 +4538,7 @@ function AccessTab({ guild, toast, reloadGuild }) {
 // Shell
 // ---------------------------------------------------------------------------
 
-export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, onApplyTemplate, initialSection }) {
+export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, initialSection }) {
   const [section, setSection] = useState(initialSection || 'profile');
   const [detail, setDetail] = useState(guild);
   const toast = useCallback((text, kind = 'error') => onToast?.(text, kind), [onToast]);
@@ -4773,7 +4594,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'onboarding', label: 'Onboarding', group: '', icon: <EditIcon size={18} />, show: canManage && !!(g.community || g.joinMode !== 'invite') },
     { id: 'insights', label: 'Server Insights', group: '', icon: <StarIcon size={18} />, show: canManage && hasPerm(myPerms, 19) },
     { id: 'webpage', label: 'Server Web Page', group: '', icon: <LinkIcon size={18} />, show: canManage && (!!g.community || g.joinMode !== 'invite' || !!g.discoverable) },
-    { id: 'templates', label: 'Server Template', group: '', icon: <CopyIcon size={18} />, show: canManage },
   ].filter((t) => t.show);
 
   useEffect(() => {
@@ -4834,8 +4654,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
           <p className="settings-muted">No apps are available in the directory yet.</p>
         </div>
       );
-    } else if (section === 'templates') {
-      content = <TemplatesTab guild={g} toast={toast} onApplied={onApplyTemplate} />;
     } else if (section === 'engagement') {
       content = <EngagementTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'access') {

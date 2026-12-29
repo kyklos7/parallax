@@ -293,7 +293,7 @@ export default async function finalUiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F10] create-server icon + template choice creates templated guild', async () => {
+  await t.check('[F10] create-server icon upload creates a blank server with #general; no template picker', async () => {
     const user = await registerUser(world, 'f10co', 'F10 Create');
     const p = await newPage(browser, { token: user.token });
     const net = [];
@@ -308,8 +308,11 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.goto(`${world.web}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('.no-guild button:has-text("Create a server")', { timeout: 20000 });
       await p.page.click('.no-guild button:has-text("Create a server")');
-      await p.page.click('[data-testid="create-server-own"]');
       await p.page.waitForSelector('#server-name', { timeout: 10000 });
+      // No template gallery, template cards, or "Use a template" option anywhere.
+      eq(await p.page.locator('[data-testid="create-server-choose"], [data-testid^="server-template-"], a[href="/templates"]').count(), 0, 'no template picker in create-server');
+      const modalText = await p.page.locator('.modal[role="dialog"]').first().innerText();
+      assert(!/template/i.test(modalText), `template wording still in create-server modal: ${modalText.slice(0, 200)}`);
       await p.page.locator('input[aria-label="Upload server icon"]').setInputFiles([
         { name: 'qa-server-icon.png', mimeType: 'image/png', buffer: tinyPng() },
       ]);
@@ -321,19 +324,8 @@ export default async function finalUiSuite({ world, browser, t }) {
         null,
         { timeout: 5000 }
       );
-      await p.page.click('[data-testid="server-template-club"]');
-      await p.page.waitForFunction(
-        () => document.querySelector('[data-testid="server-template-club"]')?.getAttribute('aria-checked') === 'true',
-        null,
-        { timeout: 5000 }
-      );
-      const guildName = `qa-club-${world.tag}`;
+      const guildName = `qa-blank-${world.tag}`;
       await p.page.fill('#server-name', guildName);
-      await p.page.waitForFunction(
-        () => document.querySelector('#server-name')?.value === arguments[0],
-        guildName,
-        { timeout: 3000 }
-      ).catch(() => {});
       await p.page.waitForTimeout(250);
       await p.page.locator('.modal-actions button[type="submit"]').click();
       await p.page.waitForURL((u) => /^\/channels\/\d+\/\d+$/.test(u.pathname), { timeout: 20000 });
@@ -344,16 +336,11 @@ export default async function finalUiSuite({ world, browser, t }) {
         created = guilds.data.find((g) => g.name === guildName);
         if (created) {
           detail = await api(world, `/api/guilds/${created.id}`, { token: user.token });
-          if (
-            /^\/uploads\/.+\.png$/.test(detail.data.icon || '') &&
-            detail.data.channels.some((c) => c.name === 'club-voice')
-          ) {
-            break;
-          }
+          if (/^\/uploads\/.+\.png$/.test(detail.data.icon || '') && detail.data.channels.length >= 1) break;
         }
         await sleep(250);
       }
-      assert(created, 'template-created guild missing');
+      assert(created, 'created guild missing');
       if (!/^\/uploads\/.+\.png$/.test(detail.data.icon || '')) {
         const toastText = (await p.page.locator('.toast').count())
           ? await p.page.locator('.toast').first().innerText()
@@ -361,31 +348,27 @@ export default async function finalUiSuite({ world, browser, t }) {
         throw new Error(`server icon not saved: list=${created.icon} detail=${detail.data.icon} toast=${JSON.stringify(toastText)} net=${JSON.stringify(net.slice(-8))} channels=${JSON.stringify(detail.data.channels.map((c) => c.name))}`);
       }
       const names = detail.data.channels.map((c) => c.name);
-      includes(names.join(','), 'announcements', 'club template announcements channel');
-      includes(names.join(','), 'club-voice', 'club template voice channel');
-      return `created ${guildName} with uploaded icon and Club template channels (${names.length} channels)`;
+      assert(names.includes('general'), `blank server missing #general: ${names.join(',')}`);
+      eq(names.join(','), 'general', 'blank server has only #general (no starter channels)');
+      return `created ${guildName} with uploaded icon and a blank server (#general only); no template picker`;
     } finally {
       await p.ctx.close();
     }
   });
 
-  await t.check('[F10] starter template gallery lists templates and Use Template creates a server', async () => {
+  await t.check('[F10] /templates gallery and /template/:code routes are gone; template API is 404', async () => {
     const user = await registerUser(world, 'f10go', 'F10 Gallery');
     const p = await newPage(browser, { token: user.token });
     try {
       await p.page.goto(`${world.web}/templates`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await p.page.waitForSelector('[data-testid="templates-gallery"]', { timeout: 15000 });
-      const buttons = p.page.locator('[data-testid^="use-template-"]');
-      await buttons.first().waitFor({ timeout: 8000 });
-      assert((await buttons.count()) >= 3, 'starter template buttons missing');
-      await p.page.click('[data-testid="use-template-friends"]');
-      await p.page.waitForURL((u) => u.pathname.startsWith('/channels/'), { timeout: 20000 });
-      const guilds = await api(world, '/api/guilds', { token: user.token });
-      const created = guilds.data.find((g) => g.name === 'Friends Server');
-      assert(created, 'starter template guild missing');
-      const detail = await api(world, `/api/guilds/${created.id}`, { token: user.token });
-      includes(detail.data.channels.map((c) => c.name).join(','), 'voice-lounge', 'friends template channel');
-      return `gallery listed ${await buttons.count()} templates; Use Template created Friends Server with starter channels`;
+      await p.page.waitForTimeout(600);
+      assert(!/Starter Templates|Use Template|Browse starter templates/i.test(await p.page.locator('body').innerText()), '/templates still renders a template gallery');
+      eq(await p.page.locator('[data-testid="templates-gallery"], [data-testid^="use-template-"]').count(), 0, 'no template gallery elements');
+      const list = await api(world, '/api/templates/abc123');
+      eq(list.status, 404, 'GET /api/templates/:code removed');
+      const create = await api(world, '/api/guilds/1/templates', { method: 'POST', token: user.token, body: {} });
+      eq(create.status, 404, 'POST /api/guilds/:id/templates removed');
+      return '/templates renders no gallery; /api/templates/* returns 404';
     } finally {
       await p.ctx.close();
     }

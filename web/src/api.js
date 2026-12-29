@@ -332,14 +332,6 @@ export const applyCommunityDefaults = (guildId, payload) =>
 export const fetchRules = (guildId) => api(`/api/guilds/${guildId}/rules`);
 export const acceptRules = (guildId) => api(`/api/guilds/${guildId}/rules/accept`, { method: 'POST', body: {} });
 
-export const fetchTemplates = (guildId) => api(`/api/guilds/${guildId}/templates`);
-export const createTemplate = (guildId, payload) =>
-  api(`/api/guilds/${guildId}/templates`, { method: 'POST', body: payload });
-export const deleteTemplate = (code) => api(`/api/templates/${encodeURIComponent(code)}`, { method: 'DELETE' });
-export const fetchTemplate = (code) => api(`/api/templates/${encodeURIComponent(code)}`, { token: '' });
-export const applyTemplate = (code, name) =>
-  api(`/api/templates/${encodeURIComponent(code)}`, { method: 'POST', body: name ? { name } : {}, });
-
 // ---------------------------------------------------------------------------
 // Channels, overwrites, reorder, threads
 // ---------------------------------------------------------------------------
@@ -518,11 +510,6 @@ export const fetchMyBadges = () => api('/api/users/@me/badges');
 export const fetchUserBadges = (userId) => api(`/api/users/${userId}/badges`);
 export const addMyBadge = (badgeId) => api(`/api/users/@me/badges/${encodeURIComponent(badgeId)}`, { method: 'PUT', body: {} });
 export const removeMyBadge = (badgeId) => api(`/api/users/@me/badges/${encodeURIComponent(badgeId)}`, { method: 'DELETE' });
-export const fetchGuildMemberProfile = (guildId, userId) =>
-  api(`/api/guilds/${guildId}/members/${userId}/profile`);
-export const patchGuildMemberProfile = (guildId, userId, payload) =>
-  api(`/api/guilds/${guildId}/members/${userId}/profile`, { method: 'PATCH', body: payload });
-
 export const fetchHighlights = () => api('/api/users/@me/highlights');
 export const saveHighlights = (words) => api('/api/users/@me/highlights', { method: 'PUT', body: { words } });
 
@@ -590,7 +577,7 @@ export const deleteForumTag = (channelId, tagId) =>
   api(`/api/channels/${channelId}/tags/${tagId}`, { method: 'DELETE' });
 
 // ---------------------------------------------------------------------------
-// Discovery, vanity, templates
+// Discovery, vanity
 // ---------------------------------------------------------------------------
 
 export const searchDiscovery = (params = {}) => {

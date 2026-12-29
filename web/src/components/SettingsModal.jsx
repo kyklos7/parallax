@@ -709,7 +709,6 @@ export default function SettingsModal({
           <div className="edit-profile-col edit-profile-col-widgets" data-testid="edit-profile-widgets">
             <ProfilesSection
               user={user}
-              guilds={guilds || []}
               toast={onLogoutLegacyToast}
               onRefreshUser={onRefreshUser}
             />

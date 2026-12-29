@@ -500,7 +500,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
   const [name, setName] = useState(channel.name || '');
   const [topic, setTopic] = useState(channel.topic || '');
   const [slowmode, setSlowmode] = useState(String(channel.slowmode || 0));
-  const [nsfw, setNsfw] = useState(!!channel.nsfw);
   const [accent, setAccent] = useState(channel.accent || '');
   const [parentId, setParentId] = useState(channel.parentId || '');
   const [hideAfter, setHideAfter] = useState(String(channel.hideAfterInactivity || 259200));
@@ -529,7 +528,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
         name: name.trim(),
         topic,
         slowmode: Number(slowmode) || 0,
-        nsfw,
         parentId: parentId || null,
         accent: accent || null,
       });
@@ -716,28 +714,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
                   Members will be restricted to sending one message and creating one thread per this interval, unless they
                   have the Bypass Slowmode permission.
                 </div>
-              </div>
-              <div className="cs-subhead">Content Visibility</div>
-              <div className="cs-radio-list" role="radiogroup" aria-label="Content Visibility">
-                <label className={`cs-radio-row ${!nsfw ? 'active' : ''}`}>
-                  <input type="radio" name="cs-content-visibility" checked={!nsfw} onChange={() => setNsfw(false)} />
-                  <span className={`cc-radio ${!nsfw ? 'on' : ''}`} aria-hidden="true" />
-                  <span className="cs-radio-copy">
-                    <span className="cs-radio-title">Default</span>
-                    <span className="cc-helper">Channel content is always visible.</span>
-                  </span>
-                </label>
-                <label className={`cs-radio-row ${nsfw ? 'active' : ''}`}>
-                  <input type="radio" name="cs-content-visibility" checked={nsfw} onChange={() => setNsfw(true)} />
-                  <span className={`cc-radio ${nsfw ? 'on' : ''}`} aria-hidden="true" />
-                  <span className="cs-radio-copy">
-                    <span className="cs-radio-title">Spoiler Channel</span>
-                    <span className="cc-helper">
-                      Mark this channel as containing spoilers, so that plot twists, heavy topics, or other sensitive
-                      discussions are hidden until users choose to view.
-                    </span>
-                  </span>
-                </label>
               </div>
               <div className="field">
                 <label htmlFor="cs-hide-after">Hide After Inactivity</label>

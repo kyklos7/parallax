@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import Avatar, { colorFor } from '../Avatar.jsx';
 import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, MembersIcon, MoreIcon, PhoneIcon, ReplyIcon, SmileIcon, UserPlusIcon } from '../icons.jsx';
 import {
-  fetchGuildMemberProfile,
   fetchMutual,
   fetchUser,
   fetchUserBadges,
@@ -54,10 +53,8 @@ export default function ProfilePopout({
   onUnblock = null,
   onManageMember = null,
   canManageRoles = false,
-  canManageNicknames = false,
   onOpenBadges = null,
   onEditProfile = null,
-  onEditServerProfile = null,
   accounts = [],
   onSwitchAccount = null,
   onAddAccount = null,
@@ -69,7 +66,6 @@ export default function ProfilePopout({
   const [badges, setBadges] = useState([]);
   const [mutualGuilds, setMutualGuilds] = useState(null);
   const [mutualFriends, setMutualFriends] = useState(null);
-  const [serverProfile, setServerProfile] = useState(null);
   const [fullUser, setFullUser] = useState(null);
   const [bioExpanded, setBioExpanded] = useState(false);
   const [bioClamped, setBioClamped] = useState(false);
@@ -80,7 +76,6 @@ export default function ProfilePopout({
   const moreWrapRef = useRef(null);
   const user = member && member.user ? member.user : null;
   const userId = user && user.id;
-  const guildId = guild && guild.id;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -150,25 +145,6 @@ export default function ProfilePopout({
     };
   }, [userId, myUserId]);
 
-  // Per-server profile (avatar/banner/bio overrides for this server).
-  useEffect(() => {
-    if (!userId || !guildId) {
-      setServerProfile(null);
-      return undefined;
-    }
-    if (member && member.profile) {
-      setServerProfile(member.profile);
-      return undefined;
-    }
-    let alive = true;
-    fetchGuildMemberProfile(guildId, userId)
-      .then((p) => alive && setServerProfile(p || null))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [userId, guildId, member]);
-
   // Mutual servers: check which of my guilds list this user as a member.
   useEffect(() => {
     if (!userId || !myUserId || userId === myUserId || !guilds.length) {
@@ -211,19 +187,18 @@ export default function ProfilePopout({
   const roleObjs = (guild && guild.roles ? guild.roles : []).filter(
     (r) => Array.isArray(member.roles) && member.roles.includes(r.id) && r.name !== '@everyone'
   );
-  const sp = serverProfile || {};
   const cosmetics = { ...user, ...(fullUser || {}) };
   const avatarUser = {
     ...user,
-    avatar: sp.avatar || user.avatar,
+    avatar: user.avatar,
     displayName: name,
     avatarDecoration: cosmetics.avatarDecoration || null,
   };
-  const banner = sp.banner || user.banner ? mediaUrl(sp.banner || user.banner) : null;
+  const banner = user.banner ? mediaUrl(user.banner) : null;
   const accent = user.accentColor || colorFor(user.id);
   const custom = user.customStatus;
   const bioHidden = !!(user.bioHidden || (fullUser && fullUser.bioHidden));
-  const bio = bioHidden ? '' : sp.bio || (fullUser && fullUser.bio) || user.bio;
+  const bio = bioHidden ? '' : (fullUser && fullUser.bio) || user.bio;
   const isSelf = userId && myUserId === userId;
   const pronouns = (fullUser && fullUser.pronouns) || user.pronouns || '';
 
@@ -661,16 +636,6 @@ export default function ProfilePopout({
               </div>
             ) : null}
           </div>
-        ) : null}
-        {onEditServerProfile && guild && (isSelf || canManageNicknames) ? (
-          <button
-            type="button"
-            className="profile-edit-btn profile-edit-server-btn"
-            data-testid="profile-edit-server-btn"
-            onClick={() => onEditServerProfile(guild)}
-          >
-            {isSelf ? 'Edit Server Profile' : 'Server Profile'}
-          </button>
         ) : null}
         {onMessage && !isSelf ? (
           <form

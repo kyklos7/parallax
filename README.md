@@ -14,8 +14,8 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
 
 - **Servers & channels:** guilds with icon/banner/splash, categories, text, voice, stage, forum,
   announcement and spoiler channels, channel overwrites, invites (including temporary invites),
-  vanity URLs, server templates and a starter-template gallery, server tags, folders + drag
-  reordering on the server rail.
+  vanity URLs, server tags, folders + drag reordering on the server rail. New servers are
+  created blank with a default `#general` channel.
 - **Messaging:** realtime text chat, replies, reactions (including super reactions), mentions,
   pins, bookmarks, spoilers, attachments (100 MB cap) with gallery/lightbox, link previews,
   stickers (16 built-in), GIF picker (KLIPY), custom emoji, soundboard, voice messages, slash
@@ -30,8 +30,9 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   available for relay (`TURN_URL` / `TURN_SECRET`).
 - **Social:** friends (requests, notes, privacy rules), DMs, group DMs (up to 25), message
   requests, blocks, presence (online/idle/dnd/invisible), custom status with expiry, profiles
-  with per-server overrides, badges, connections, profile widgets/effects and the multi-account
-  switcher (Switch Accounts / Manage Accounts in the user panel, switch without re-login).
+  with one global profile (avatar/banner/bio), badges, connections, profile widgets/effects and
+  the multi-account switcher (Switch Accounts / Manage Accounts in the user panel, switch
+  without re-login).
 - **Server administration:** roles with bitfield permissions + hierarchy, channel overwrites,
   kick/ban/timeout, audit log, AutoMod rules + actions, onboarding/welcome/rules/community
   defaults, reports, insights, server web page (Discover eligibility requirements), app directory
@@ -41,11 +42,13 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   accessibility and keybinds, privacy controls, notifications, web push, the What's New
   changelog panel, and the legal pages (terms, privacy, support).
 - **Out of scope (intentional):** games/music/activities, boosts (retired, stub returns 410 on
-  write), wishlist, and phone verification. There is no paywall, Nitro or commerce.
+  write), wishlist, phone verification, date of birth / age groups, adult content filters and
+  age-restricted channels, per-server profiles, and server templates (including the starter
+  gallery). There is no paywall, Nitro or commerce.
 
 ## Auth
 
-- **Email + password** registration (display name, username, email, password, DOB, terms) and
+- **Email + password** registration (display name, username, email, password, terms) and
   login by email or username. Passwords use scrypt; sessions are JWT (`Authorization: Bearer`).
 - **Compulsory email verification:** new accounts start `email_verified = 0`. Registration and
   login return a restricted session plus `emailVerificationRequired: true` and

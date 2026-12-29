@@ -55,17 +55,6 @@ function Subnav({ tabs, active, onSelect, label }) {
   );
 }
 
-const INFO_NOTE = (
-  <div className="us-info-note" role="note">
-    <span className="us-info-icon" aria-hidden="true">
-      i
-    </span>
-    <span>
-      Age groups determine if you can access content and settings meant for adults. Otherwise, Parallax works the same.
-    </span>
-  </div>
-);
-
 function useLocalPref(key, fallback) {
   const [value, setValue] = useState(() => {
     try {
@@ -129,16 +118,6 @@ export function AccountStatusBlock() {
           </span>
         </span>
         <span className="us-status-pill">All good</span>
-      </div>
-      <div className="us-status-head">
-        <span className="us-status-icon" aria-hidden="true">
-          ◎
-        </span>
-        <span className="us-status-copy">
-          <span className="us-status-title">Age Group</span>
-          <span className="us-status-sub">You are in the adult age group, so all content and settings are available.</span>
-        </span>
-        <span className="us-status-pill">Adult</span>
       </div>
     </div>
   );
@@ -219,7 +198,6 @@ export function AccountPage({ user, toast, children, statusBlock, familyBlock })
       <Subnav tabs={TABS} active={tab} onSelect={setTab} label="Account sections" />
       {tab === 'account-info' ? (
         <div className="settings-section">
-          {INFO_NOTE}
           <AccountInfoRows user={user} toast={toast} />
           <div className="settings-subhead">Password &amp; Security</div>
           {children}
@@ -236,7 +214,6 @@ export function AccountPage({ user, toast, children, statusBlock, familyBlock })
       {tab === 'status' ? (
         <div className="settings-section">
           <h3 className="app-h1">Account Status</h3>
-          {INFO_NOTE}
           {statusBlock}
         </div>
       ) : null}
@@ -323,17 +300,6 @@ export function DataPrivacyPage({ user, toast }) {
             onChange={(v) => setPrefs({ ...prefs, discoverWeb: v })}
             testId="data-privacy-discoverWeb"
           />
-          <div className="us-info-note us-adult-note" data-testid="data-privacy-adult-note">
-            <span className="us-info-icon" aria-hidden="true">
-              i
-            </span>
-            <span>
-              Showing message content can only be turned on if you're in the adult age group.{' '}
-              <a className="us-inline-link" href="https://support.parallax.kyklos.dev" target="_blank" rel="noreferrer">
-                Learn more
-              </a>
-            </span>
-          </div>
           <Toggle
             label="Use my voice in others' Clips"
             hint="Other people's Clips can include your voice. Your voice can also be used on their device to help auto-clip the best moments to save."
@@ -463,24 +429,8 @@ export function DataPrivacyPage({ user, toast }) {
 // Messaging Permissions page
 // ---------------------------------------------------------------------------
 
-const CONTENT_FILTER_ROWS = [
-  {
-    id: 'sexual',
-    label: 'Mature Sexual Media',
-    options: ['Direct messages from friends', 'Direct messages from others', 'Messages in server channels'],
-    defaultOpts: ['blur', 'block', 'blur'],
-  },
-  {
-    id: 'graphic',
-    label: 'Graphic Media',
-    options: ['Direct messages from friends', 'Direct messages from others', 'Messages in server channels'],
-    defaultOpts: ['blur', 'blur', 'blur'],
-  },
-];
-
 export function MessagingPermissionsPage({ user, toast }) {
-  const [tab, setTab] = useState('content-filters');
-  const [contentPrefs, setContentPrefs] = useLocalPref('content_filter_prefs', {});
+  const [tab, setTab] = useState('spam-filters');
   const [spamPrefs, setSpamPrefs] = useLocalPref('spam_filter_prefs', { filter: 'all' });
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
   const [allowRequests, setAllowRequests] = useLocalPref('dm_requests_enabled', true);
@@ -508,7 +458,6 @@ export function MessagingPermissionsPage({ user, toast }) {
   }
 
   const TABS = [
-    { id: 'content-filters', label: 'Content Filters' },
     { id: 'spam-filters', label: 'Spam Filters' },
     { id: 'direct-messages', label: 'Direct Messages' },
     { id: 'friend-requests', label: 'Friend Requests' },
@@ -518,47 +467,6 @@ export function MessagingPermissionsPage({ user, toast }) {
   return (
     <div className="appearance-settings">
       <Subnav tabs={TABS} active={tab} onSelect={setTab} label="Messaging Permissions sections" />
-
-      {tab === 'content-filters' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">Content Filters</h3>
-          <div className="settings-subhead">Sensitive content filters</div>
-          <p className="settings-muted">
-            Choose how you want to see image-based media detected by Parallax's sensitive content filters.
-          </p>
-          {CONTENT_FILTER_ROWS.map((row) => (
-            <div className="cf-row" key={row.id}>
-              <div className="cf-label">{row.label}</div>
-              {row.options.map((opt, i) => (
-                <div className="cf-opt" key={opt}>
-                  <span className="cf-opt-name">{opt}</span>
-                  <span className="cf-opt-icon" aria-hidden="true">
-                    {row.id === 'graphic' ? '⊘' : '▦'}
-                  </span>
-                  <span className="cf-opt-value">
-                    {((contentPrefs[row.id] || row.defaultOpts)[i] || 'blur') === 'block' ? 'Block' : 'Blur'}
-                  </span>
-                  <span className="cf-caret" aria-hidden="true">
-                    ▾
-                  </span>
-                </div>
-              ))}
-            </div>
-          ))}
-          <Toggle
-            label="Allow access to age-restricted commands from apps in DMs"
-            hint="Allows people 18+ to access commands marked as age-restricted in DMs. Applies to all apps."
-            checked={contentPrefs.ageRestrictedApps === true}
-            onChange={(v) => setContentPrefs({ ...contentPrefs, ageRestrictedApps: v })}
-          />
-          <Toggle
-            label="Allow access to age-restricted servers"
-            hint="Allows people 18+ to join and access age-restricted servers."
-            checked={contentPrefs.ageRestrictedServers === true}
-            onChange={(v) => setContentPrefs({ ...contentPrefs, ageRestrictedServers: v })}
-          />
-        </div>
-      ) : null}
 
       {tab === 'spam-filters' ? (
         <div className="settings-section">

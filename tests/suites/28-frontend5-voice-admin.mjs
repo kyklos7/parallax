@@ -380,7 +380,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[M5] Server Profile member-view modal opens from the profile popout in a server', async () => {
+  await t.check('[M5] per-server profile is gone: popout has no server-profile edit; profile uses global avatar/banner/bio', async () => {
     const owner = await registerUser(world, 'xr5own', 'M5 Owner');
     const guild = await createGuild(world, owner, 'M5 Guild');
     const gen = await createChannel(world, owner.token, guild.id, { name: 'm5-general', type: 0 });
@@ -390,47 +390,21 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
       await p.page.locator('.user-panel-main').first().click();
       await p.page.locator('.context-menu-item', { hasText: /^Profile$/ }).first().click();
-      await p.page.waitForSelector('[data-testid="profile-edit-server-btn"]', { timeout: 10000 });
-      includes(await p.page.locator('[data-testid="profile-edit-server-btn"]').innerText(), 'Edit Server Profile', 'popout button label');
-      await p.page.click('[data-testid="profile-edit-server-btn"]');
-      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { timeout: 10000 });
-      const info = await p.page.evaluate(() => {
-        const dlg = document.querySelector('[data-testid="server-profile-dialog"]');
-        const r = dlg.getBoundingClientRect();
-        return {
-          title: dlg.querySelector('.epm-hero-title')?.innerText || '',
-          rail: !!dlg.querySelector('.spm-col-rail'),
-          preview: !!dlg.querySelector('[data-testid="server-profile-preview-card"]'),
-          displayName: !!dlg.querySelector('input[aria-label="Server Display Name"]'),
-          bio: !!dlg.querySelector('textarea[aria-label="Server Bio"]'),
-          avatarUpload: !!dlg.querySelector('input[aria-label="Upload server avatar"]'),
-          bannerUpload: !!dlg.querySelector('input[aria-label="Upload server banner"]'),
-          nameplates: dlg.querySelectorAll('.cos-np-preview').length,
-          inView: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
-          w: Math.round(r.width),
-        };
-      });
-      eq(info.title, 'Edit Server Profile', 'modal title');
-      assert(info.rail, 'left cosmetics rail missing');
-      assert(info.preview, 'live preview card missing');
-      assert(info.displayName, 'Server Display Name field missing');
-      assert(info.bio, 'Server Bio field missing');
-      assert(info.avatarUpload && info.bannerUpload, 'server avatar/banner upload controls missing');
-      assert(info.nameplates >= 6, `cosmetic rail tiles missing: ${info.nameplates}`);
-      assert(info.inView, 'modal clipped off-screen');
-      // Save a server display name + bio and confirm it persists to the server profile.
-      await p.page.fill('input[aria-label="Server Display Name"]', `M5 Nick ${world.tag}`);
-      await p.page.fill('textarea[aria-label="Server Bio"]', `Server bio ${world.tag}`);
-      await p.page.click('[data-testid="spm-save"]');
-      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { state: 'detached', timeout: 10000 });
-      const saved = await api(world, `/api/guilds/${guild.id}/members/${owner.user.id}/profile`, { token: owner.token });
-      includes(JSON.stringify(saved.data), `Server bio ${world.tag}`, 'server bio persisted');
-      await p.page.waitForFunction(
-        (txt) => document.body.innerText.includes(txt),
-        `M5 Nick ${world.tag}`,
-        { timeout: 8000 }
-      ).catch(() => {});
-      return `modal ${info.w}px in-view; rail + preview + Display Name/avatar/banner/bio; saved server bio to API`;
+      await p.page.waitForSelector('.profile-popout', { timeout: 10000 });
+      eq(await p.page.locator('[data-testid="profile-edit-server-btn"]').count(), 0, 'no Edit Server Profile button');
+      eq(await p.page.locator('[data-testid="server-profile-dialog"]').count(), 0, 'no server profile modal');
+      const pop = await p.page.locator('.profile-popout').innerText();
+      assert(!/Server Profile/i.test(pop), 'popout must not mention Server Profile');
+      // Settings → Profiles has no Server Profiles section or guild selector.
+      await p.page.keyboard.press('Escape');
+      await p.page.click('button[aria-label="User settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
+      await p.page.waitForSelector('.settings-content', { timeout: 10000 });
+      const settingsText = await p.page.locator('.settings-content').innerText();
+      assert(!/Server Profiles/i.test(settingsText), 'Server Profiles section still in settings');
+      eq(await p.page.locator('#sp-guild, #sp-bio, textarea[aria-label="Server Bio"]').count(), 0, 'no per-server profile fields');
+      return 'popout has no server-profile button; Profiles settings has no Server Profiles section';
     } finally {
       await p.ctx.close();
     }
@@ -530,7 +504,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[M5b] Server Profile modal targets the clicked member (not the viewer) and respects permission', async () => {
+  await t.check('[M5b] member context menu has no per-server profile entry; View Profile still targets the clicked member', async () => {
     const owner = await registerUser(world, 'xr5bow', 'M5b Owner');
     const other = await registerUser(world, 'xr5bom', 'M5b Member');
     const plain = await registerUser(world, 'xr5bop', 'M5b Plain');
@@ -538,7 +512,6 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     await addMember(world, guild, owner, other);
     await addMember(world, guild, owner, plain);
     const gen = await createChannel(world, owner.token, guild.id, { name: 'm5b-general', type: 0 });
-    // Seed a server nickname on the other member so the modal must show it.
     await api(world, `/api/guilds/${guild.id}/members/${other.user.id}`, {
       method: 'PATCH',
       token: owner.token,
@@ -549,49 +522,20 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
       await p.page.waitForSelector('.member-row', { timeout: 15000 });
-      // Right-click the OTHER member's row, View Profile, Server Profile.
       const rows = p.page.locator('.member-row', { hasText: `Spitz ${world.tag}` });
       await rows.first().waitFor({ timeout: 10000 });
       await rows.first().click({ button: 'right' });
+      const menuItems = await p.page.locator('.context-menu-item').allInnerTexts();
+      assert(!menuItems.some((t) => /Per-server Profile|Server Profile/i.test(t)), `server-profile menu item still present: ${menuItems.join(', ')}`);
       await p.page.locator('.context-menu-item', { hasText: 'View Profile' }).first().click();
-      await p.page.waitForSelector('[data-testid="profile-edit-server-btn"]', { timeout: 10000 });
-      eq(await p.page.locator('[data-testid="profile-edit-server-btn"]').innerText(), 'Server Profile', 'popout button label for other member');
-      await p.page.click('[data-testid="profile-edit-server-btn"]');
-      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { timeout: 10000 });
-      const info = await p.page.evaluate(() => {
-        const dlg = document.querySelector('[data-testid="server-profile-dialog"]');
-        const nameInput = dlg.querySelector('input[aria-label="Server Display Name"]');
-        return {
-          subject: dlg.getAttribute('data-subject'),
-          title: dlg.querySelector('.epm-hero-title')?.innerText || '',
-          displayName: nameInput ? nameInput.value : null,
-          previewName: dlg.querySelector('.spm-preview-card .epp-name')?.innerText || '',
-          username: dlg.querySelector('.spm-preview-card .epp-username')?.innerText || '',
-          bio: dlg.querySelector('textarea[aria-label="Server Bio"]')?.value || '',
-          editable: nameInput ? !nameInput.disabled : false,
-          saveVisible: !!dlg.querySelector('[data-testid="spm-save"]'),
-          railDisabled: [...dlg.querySelectorAll('.epm-rail-tile')].every((b) => b.disabled),
-        };
-      });
-      eq(info.subject, other.user.id, 'modal subject should be the clicked member');
-      includes(info.displayName, `Spitz ${world.tag}`, 'prefills member server nickname');
-      includes(info.previewName, `Spitz ${world.tag}`, 'preview shows member server name');
-      includes(info.username, other.user.username, 'preview shows member username');
-      eq(info.title, 'Server Profile', 'member-view title');
-      eq(info.editable, true, 'owner with MANAGE_NICKNAMES can edit the member nickname');
-      eq(info.saveVisible, true, 'save shown when permitted');
-      eq(info.railDisabled, true, 'cosmetics rail read-only for another member');
-      // Save a new nickname + server bio for that member and verify it lands on THEM.
-      await p.page.fill('input[aria-label="Server Display Name"]', `M5b Nick ${world.tag}`);
-      await p.page.fill('textarea[aria-label="Server Bio"]', `Other bio ${world.tag}`);
-      await p.page.click('[data-testid="spm-save"]');
-      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { state: 'detached', timeout: 10000 });
-      const savedOther = await api(world, `/api/guilds/${guild.id}/members/${other.user.id}/profile`, { token: owner.token });
-      includes(JSON.stringify(savedOther.data), `Other bio ${world.tag}`, 'bio saved on target member');
-      const savedOwner = await api(world, `/api/guilds/${guild.id}/members/${owner.user.id}/profile`, { token: owner.token });
-      assert(!JSON.stringify(savedOwner.data).includes(`Other bio ${world.tag}`), 'viewer profile was overwritten');
+      await p.page.waitForSelector('.profile-popout', { timeout: 10000 });
+      const pop = p.page.locator('.profile-popout');
+      includes(await pop.innerText(), `Spitz ${world.tag}`, 'popout shows the clicked member server nickname');
+      eq(await p.page.locator('[data-testid="profile-edit-server-btn"]').count(), 0, 'no server profile edit button for owner');
+      await p.page.keyboard.press('Escape');
+      await sleep(200);
 
-      // Permission respect: a plain member viewing the owner's popout gets no edit entry.
+      // A plain member also gets no per-server profile entry and no edit button.
       const p2 = await newPage(browser, { token: plain.token });
       try {
         await p2.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -599,10 +543,12 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
         const ownerRow = p2.page.locator('.member-row', { hasText: `QA M5b Owner ${world.tag}` }).first();
         await ownerRow.waitFor({ timeout: 10000 });
         await ownerRow.click({ button: 'right' });
+        const plainMenu = await p2.page.locator('.context-menu-item').allInnerTexts();
+        assert(!plainMenu.some((t) => /Per-server Profile|Server Profile/i.test(t)), 'plain member menu has no server-profile entry');
         await p2.page.locator('.context-menu-item', { hasText: 'View Profile' }).first().click();
-        await p2.page.waitForTimeout(800);
+        await p2.page.waitForSelector('.profile-popout', { timeout: 10000 });
         eq(await p2.page.locator('[data-testid="profile-edit-server-btn"]').count(), 0, 'plain member must not see server profile edit');
-        return `subject=clicked member; prefilled "Spitz ${world.tag}"; edited nickname+bio landed on member (viewer untouched); plain member sees no edit entry`;
+        return 'no per-server profile entries in member/voice menus; View Profile targets the clicked member for owner and plain member';
       } finally {
         await p2.ctx.close();
       }
@@ -741,7 +687,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       assert(!/Activity Alerts/i.test(body), 'Activity Alerts still in Safety Setup');
       assert(!/Safety Notifications Channel/i.test(body), 'Activity Alerts channel row still present');
       includes(body, 'Verification Level', 'Verification Level still present');
-      includes(body, 'Sensitive content filters', 'Sensitive content filters still present');
+      assert(!/Sensitive content filters/i.test(body), 'Sensitive content filters should be removed from Safety Setup');
       await p.page.keyboard.press('Escape');
       await sleep(300);
 

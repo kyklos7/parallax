@@ -68,7 +68,8 @@ export default async function frontend4Suite({ world, browser, t }) {
       await waitForNoGuild(p.page);
       const body = bodies[0];
       assert(body, 'register request body missing');
-      eq(body.dob, '2000-01-01', 'register request dob');
+      eq(Object.prototype.hasOwnProperty.call(body, 'dob'), false, 'register request must not send dob');
+      eq(await p.page.locator('#dob').count(), 0, 'DOB field removed from sign-up');
       eq(body.termsAccepted, true, 'register request termsAccepted');
       const token = await p.page.evaluate(() => localStorage.getItem('parallax_token'));
       assert(token, 'register token missing');
@@ -76,7 +77,7 @@ export default async function frontend4Suite({ world, browser, t }) {
       eq(me.status, 200, 'registered token works');
       eq(me.data.username, username, 'registered username');
       eq(me.data.emailVerified, true, 'registered emailVerified');
-      return `UI register sent dob=2000-01-01 termsAccepted=true; user ${username} verified via email`;
+      return `UI register sent no dob, termsAccepted=true; user ${username} verified via email`;
     } finally {
       await p.ctx.close();
     }

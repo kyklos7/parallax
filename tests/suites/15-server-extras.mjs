@@ -211,7 +211,7 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     return `report ${r.id} created/listed; invalid 400; missing 404`;
   });
 
-  await t.check('[C10][A20][A21] theme, per-server profile, badges', async () => {
+  await t.check('[C10][A21] theme, badges; per-server profiles removed', async () => {
     const themePatch = await api(world, `/api/guilds/${guild.id}/theme`, {
       method: 'PATCH',
       token: owner.token,
@@ -228,24 +228,17 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     const themeGet = await api(world, `/api/guilds/${guild.id}/theme`, { token: member.token });
     eq(themeGet.data.accent, '#AABBCC', 'theme fetch');
 
-    const bio = `qa-member-bio-${world.tag}`;
+    // Per-server profiles are gone: both the member-profile endpoints and the
+    // members API must not carry a per-server profile override any more.
     const prof = await api(world, `/api/guilds/${guild.id}/members/${member.user.id}/profile`, {
       method: 'PATCH',
       token: member.token,
-      body: { bio },
+      body: { bio: `qa-member-bio-${world.tag}` },
     });
-    eq(prof.status, 200, 'self per-server profile patch');
-    eq(prof.data.bio, bio, 'profile bio');
-    const profGet = await api(world, `/api/guilds/${guild.id}/members/${member.user.id}/profile`, {
-      token: owner.token,
-    });
-    eq(profGet.data.bio, bio, 'profile fetch');
-    const profOther = await api(world, `/api/guilds/${guild.id}/members/${owner.user.id}/profile`, {
-      method: 'PATCH',
-      token: member.token,
-      body: { bio: 'hijack' },
-    });
-    eq(profOther.status, 403, 'edit other profile without MANAGE_NICKNAMES');
+    eq(prof.status, 404, 'per-server profile endpoint removed');
+    const membersList = await api(world, `/api/guilds/${guild.id}/members`, { token: owner.token });
+    eq(membersList.status, 200, 'members list');
+    assert(membersList.data.every((m) => !Object.prototype.hasOwnProperty.call(m, 'profile')), 'member payload has no profile field');
 
     const catalog = await api(world, '/api/badges');
     eq(catalog.status, 200, 'badge catalog');
@@ -266,7 +259,7 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     eq(del.status, 204, 'remove badge');
     const mine2 = await api(world, '/api/users/@me/badges', { token: member.token });
     assert(!mine2.data.some((b) => b.id === 'early_supporter'), 'badge still listed');
-    return 'theme accent normalized; profile self ok/other 403; badge assign+remove';
+    return 'theme accent normalized; per-server profile endpoints 404 and member payloads have no profile; badge assign+remove';
   });
 
   await t.check('[C23] app directory category tabs: category field exposed, ?category filters, create defaults', async () => {

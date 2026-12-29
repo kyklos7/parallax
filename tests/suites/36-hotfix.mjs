@@ -118,7 +118,6 @@ export default async function hotfixSuite({ world, browser, t }) {
           'Notification Settings',
           'Privacy Settings',
           '---',
-          'Edit Per-server Profile',
           'Hide Muted Channels',
           '---',
           'Copy Server Info',

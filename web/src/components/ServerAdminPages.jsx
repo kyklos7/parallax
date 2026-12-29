@@ -37,7 +37,7 @@ function Toggle({ checked, onChange, disabled, label }) {
 const EXAMPLE_RULES = [
   'Be civil and respectful',
   'No spam or self-promotion',
-  'No age-restricted or obscene content',
+  'No obscene or abusive content',
   'Help keep things safe',
 ];
 
@@ -513,21 +513,6 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
               </div>
               <div className="cm-check-extra">
                 <CheckIcon size={12} /> Your setting: {guild.verificationLevel >= 1 ? 'Enabled' : 'Enabled automatically when Community is turned on'}
-              </div>
-            </div>
-          </div>
-          <div className="cm-check-row">
-            <span className="cm-check-dot" aria-hidden="true">
-              <CheckIcon size={12} />
-            </span>
-            <div>
-              <div className="cm-check-title">Explicit Media Content Filter</div>
-              <div className="cm-check-desc">
-                Parallax will automatically scan and delete media sent in this server that contain explicit content
-                (excludes age-restricted channels).
-              </div>
-              <div className="cm-check-extra">
-                <CheckIcon size={12} /> Your setting: {guild.explicitContentFilter >= 1 ? 'Enabled' : 'Enabled automatically when Community is turned on'}
               </div>
             </div>
           </div>

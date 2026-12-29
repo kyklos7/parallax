@@ -34,10 +34,8 @@ import { storageGet, storageSet } from './lib/storage.js';
 import { listAccounts, saveAccount, removeAccount, touchAccountToken } from './lib/accounts.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner, GoogleGlyph } from './icons.jsx';
 import DiscoveryView from './components/DiscoveryView.jsx';
-import TemplatePage from './components/TemplatePage.jsx';
 import VanityPage from './components/VanityPage.jsx';
 import LegalPage from './components/LegalPage.jsx';
-import StarterTemplatesPage from './components/StarterTemplatesPage.jsx';
 import ServerGuidePage from './components/ServerGuidePage.jsx';
 
 function usePath() {
@@ -70,10 +68,8 @@ function parseRoute(path) {
   if (parts[0] === 'terms') return { name: 'terms' };
   if (parts[0] === 'privacy') return { name: 'privacy' };
   if (parts[0] === 'support') return { name: 'support' };
-  if (parts[0] === 'templates') return { name: 'templates' };
   if (parts[0] === 'guide' && parts[1]) return { name: 'guide', guildId: parts[1] };
   if (parts[0] === 'discover') return { name: 'discover' };
-  if (parts[0] === 'template' && parts[1]) return { name: 'template', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'vanity' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'server' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'friends') {
@@ -170,7 +166,6 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
     username: '',
     password: '',
     login: '',
-    dob: '',
     terms: false,
     remember: true,
   });
@@ -296,7 +291,6 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
           displayName: values.displayName.trim(),
           username: values.username.trim(),
           password: values.password,
-          ...(values.dob ? { dob: values.dob } : {}),
           ...(values.terms ? { termsAccepted: true } : {}),
         });
       }
@@ -438,16 +432,6 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
                 </a>
               ) : (
                 <>
-                  <label htmlFor="dob">DATE OF BIRTH</label>
-                  <input
-                    id="dob"
-                    name="bday"
-                    type="date"
-                    value={values.dob}
-                    onChange={set('dob')}
-                    autoComplete="bday"
-                    max={new Date().toISOString().slice(0, 10)}
-                  />
                   <label className="auth-terms" htmlFor="terms">
                     <input
                       id="terms"
@@ -1454,14 +1438,6 @@ export default function App() {
   if (route.name === 'terms' || route.name === 'privacy' || route.name === 'support') {
     return <LegalPage page={route.name} navigate={navigate} />;
   }
-  if (route.name === 'templates') {
-    return (
-      <>
-        <StarterTemplatesPage user={user} navigate={navigate} toast={showToast} />
-        {toastEl}
-      </>
-    );
-  }
   if (route.name === 'guide') {
     return (
       <>
@@ -1474,14 +1450,6 @@ export default function App() {
     return (
       <>
         <DiscoveryView navigate={navigate} user={user} toast={showToast} />
-        {toastEl}
-      </>
-    );
-  }
-  if (route.name === 'template') {
-    return (
-      <>
-        <TemplatePage code={route.code} user={user} navigate={navigate} toast={showToast} />
         {toastEl}
       </>
     );

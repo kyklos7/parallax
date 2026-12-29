@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import Avatar, { colorFor } from '../Avatar.jsx';
+import Avatar from '../Avatar.jsx';
 import {
   AVATAR_DECORATIONS,
   DISPLAY_NAME_STYLES,
@@ -9,13 +9,9 @@ import {
 import {
   addMyBadge,
   fetchBadgeCatalog,
-  fetchGuildMemberProfile,
   fetchMyBadges,
-  mediaUrl,
-  patchGuildMemberProfile,
   removeMyBadge,
   updateProfile,
-  uploadImage,
 } from '../api.js';
 
 function CosmeticsEditor({ user, onRefreshUser, toast }) {
@@ -159,7 +155,7 @@ function CosmeticsEditor({ user, onRefreshUser, toast }) {
   );
 }
 
-export function ProfilesSection({ user, guilds = [], toast, onRefreshUser }) {
+export function ProfilesSection({ user, toast, onRefreshUser }) {
   // --- badges ---------------------------------------------------------
   const [catalog, setCatalog] = useState([]);
   const [mine, setMine] = useState([]);
@@ -192,65 +188,6 @@ export function ProfilesSection({ user, guilds = [], toast, onRefreshUser }) {
     }
   }
 
-  // --- per-server profile ---------------------------------------------
-  const [guildId, setGuildId] = useState(() => (guilds[0] && guilds[0].id) || '');
-  const [sp, setSp] = useState({ avatar: null, banner: null, bio: '' });
-  const [spBusy, setSpBusy] = useState(false);
-  const [spLoaded, setSpLoaded] = useState(false);
-
-  useEffect(() => {
-    if (!guildId) return undefined;
-    let alive = true;
-    setSpLoaded(false);
-    fetchGuildMemberProfile(guildId, user.id)
-      .then((p) => {
-        if (!alive) return;
-        setSp({ avatar: (p && p.avatar) || null, banner: (p && p.banner) || null, bio: (p && p.bio) || '' });
-        setSpLoaded(true);
-      })
-      .catch(() => {
-        if (alive) setSpLoaded(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [guildId, user.id]);
-
-  async function uploadSpImage(kind, file) {
-    if (!file || spBusy) return;
-    setSpBusy(true);
-    try {
-      const uploaded = await uploadImage(file);
-      setSp((prev) => ({ ...prev, [kind]: uploaded.url || uploaded.id }));
-      toast?.(`${kind === 'avatar' ? 'Server avatar' : 'Server banner'} uploaded — save to apply`, 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not upload that image');
-    } finally {
-      setSpBusy(false);
-    }
-  }
-
-  async function saveServerProfile(e) {
-    e.preventDefault();
-    if (!guildId || spBusy) return;
-    setSpBusy(true);
-    try {
-      const saved = await patchGuildMemberProfile(guildId, user.id, {
-        avatar: sp.avatar || null,
-        banner: sp.banner || null,
-        bio: sp.bio || '',
-      });
-      setSp({ avatar: (saved && saved.avatar) || null, banner: (saved && saved.banner) || null, bio: (saved && saved.bio) || '' });
-      toast?.('Server profile saved', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not save your server profile');
-    } finally {
-      setSpBusy(false);
-    }
-  }
-
-  const currentGuild = guilds.find((g) => g.id === guildId);
-
   return (
     <div className="settings-section">
       <CosmeticsEditor user={user} onRefreshUser={onRefreshUser} toast={toast} />
@@ -282,119 +219,6 @@ export function ProfilesSection({ user, guilds = [], toast, onRefreshUser }) {
             );
           })}
         </div>
-      </div>
-
-      <div className="settings-subhead">Server Profiles</div>
-      <div className="sec-block">
-        <p className="settings-muted">
-          Give one server its own avatar, banner and bio. Other servers keep your global profile.
-        </p>
-        {guilds.length === 0 ? (
-          <p className="settings-muted">Join a server to set up a per-server profile.</p>
-        ) : (
-          <form onSubmit={saveServerProfile}>
-            <div className="field">
-              <label htmlFor="sp-guild">SERVER</label>
-              <select id="sp-guild" value={guildId} onChange={(e) => setGuildId(e.target.value)}>
-                {guilds.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {currentGuild ? (
-              <div className="sp-preview">
-                <div
-                  className="sp-preview-banner"
-                  style={
-                    sp.banner
-                      ? { backgroundImage: `url(${mediaUrl(sp.banner)})` }
-                      : { background: `linear-gradient(135deg, ${colorFor(currentGuild.id)}, #5865f2)` }
-                  }
-                />
-                <div className="sp-preview-body">
-                  <Avatar
-                    user={{ id: user.id, displayName: user.displayName || user.username, avatar: sp.avatar || user.avatar }}
-                    size={64}
-                  />
-                  <div>
-                    <div className="sp-preview-name">{currentGuild.name}</div>
-                    <div className="settings-muted">
-                      {sp.bio ? sp.bio.slice(0, 90) : 'No server bio yet.'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-            <div className="settings-upload-grid">
-              <div className="settings-upload-card">
-                <div className="settings-upload-label">SERVER AVATAR</div>
-                <div className="settings-upload-actions">
-                  <label className="btn btn-ghost btn-small">
-                    Upload
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      aria-label="Upload server avatar"
-                      hidden
-                      disabled={spBusy || !spLoaded}
-                      onChange={(e) => {
-                        const f = e.target.files && e.target.files[0];
-                        e.target.value = '';
-                        uploadSpImage('avatar', f);
-                      }}
-                    />
-                  </label>
-                  {sp.avatar ? (
-                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setSp((p) => ({ ...p, avatar: null }))}>
-                      Remove
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              <div className="settings-upload-card">
-                <div className="settings-upload-label">SERVER BANNER</div>
-                <div className="settings-upload-actions">
-                  <label className="btn btn-ghost btn-small">
-                    Upload
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      aria-label="Upload server banner"
-                      hidden
-                      disabled={spBusy || !spLoaded}
-                      onChange={(e) => {
-                        const f = e.target.files && e.target.files[0];
-                        e.target.value = '';
-                        uploadSpImage('banner', f);
-                      }}
-                    />
-                  </label>
-                  {sp.banner ? (
-                    <button type="button" className="btn btn-ghost btn-small" onClick={() => setSp((p) => ({ ...p, banner: null }))}>
-                      Remove
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="sp-bio">SERVER BIO</label>
-              <textarea
-                id="sp-bio"
-                rows={3}
-                maxLength={190}
-                value={sp.bio}
-                onChange={(e) => setSp((p) => ({ ...p, bio: e.target.value }))}
-                placeholder="Say something for this server"
-              />
-            </div>
-            <button type="submit" className="btn btn-primary btn-small" disabled={spBusy || !guildId}>
-              {spBusy ? 'Saving…' : 'Save Server Profile'}
-            </button>
-          </form>
-        )}
       </div>
     </div>
   );

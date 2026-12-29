@@ -192,7 +192,7 @@ Node lookup table (`tests/lib/net.mjs`).
     new-endpoint 429s (transfer 5/min, passkey options 30/min) with
     `Retry-After`. Tags: A2.
 26. **26-frontend4** — frontend-4 browser flows: register UI sends
-    DOB+terms; forgot-password uniform notice for known/unknown emails;
+    no-DOB register body + terms; forgot-password uniform notice for known/unknown emails;
     reset-password token route rejects bogus token; passkey registration with
     a CDP virtual authenticator + settings logout + passkey sign-in; QR login
     create → approve signed-in → consume token; attachments (file picker +
@@ -262,7 +262,7 @@ Node lookup table (`tests/lib/net.mjs`).
     Jitter/Loss stats and mic/speaker test controls; event recurrence
     interval/count/byWeekday/until save + reload; mention as-you-type mirror
     and title flash; Active Now cards; server tag info modal; create-server
-    icon + template choice; starter template gallery; onboarding role picker +
+    icon upload on a blank server (no template picker; /templates + /api/templates gone); onboarding role picker +
     Server Guide; markdown bio preview; badge slot progress; Video Background
     settings; Remember-me session/local storage; Terms/Privacy/Support pages;
     apps context submenu. Tags: F10.

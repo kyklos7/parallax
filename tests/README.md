@@ -19,17 +19,16 @@ node tests/run.mjs
 ```
 
 Exit code is `0` only when every non-skipped check passes; failures print a
-summary and exit `1`. Runtime is ~3 minutes for the full M0 + phase-1/2/3/4 + launch-quality +
-frontend-4/phase-7/audit-2 + frontend-5 + phase-8/frontend-7 + phase-11/
-frontend-8 + final-ui/audit-3 + final10 suite (final run 10 full run: 283
-passed, 1 skipped, 284 checks in 200.5s; can take longer when the shared
-auth-reset bucket waits out its 60s window).
+summary and exit `1`. Runtime is ~5-6 minutes for the full 37-suite run
+(311 checks; green baseline **310 passed, 1 skipped**). Browser checks can flake under load; re-run a
+failing suite alone with `QA_ONLY=NN` before treating it as a regression.
 
-Launch-quality checks also have standalone scripts:
+Standalone scripts:
 
 ```bash
 node tests/load/load-test.mjs    # K8 load test (100 users/WS clients, ~16s)
 node tests/cross-browser.mjs     # K5 Firefox + WebKit smoke (~16s)
+node tests/ui-tour.mjs           # screenshot tour (before/after UI captures)
 ```
 
 K1 latency (`22-latency`) and K4 axe accessibility (`23-a11y`) run inside
@@ -279,6 +278,23 @@ Node lookup table (`tests/lib/net.mjs`).
     offline gateway queue → reconnect flush; event-end inbox `EVENT_END` + WS
     `GUILD_SCHEDULED_EVENT_NOTIFY kind=end`; `POST /api/auth/refresh` fresh
     token same `sid`, old token valid, bad token 401, bot 403. Tags: F10b.
+
+## Suites 36-37 (added after the original 35-suite list)
+
+36. **36-hotfix** — server rail guild icon resolves through the API origin and loads;
+    message after a system line gets a fresh author header; `GET /api/stickers/builtin`
+    returns 16 seeded rows (auth required); server dropdown matches Discord structure +
+    submenus. Tags: HF.
+37. **37-auth-google** — Google status shape + `configured` flag; `start` redirects to
+    Google with state when configured (503 otherwise); callback without valid state
+    redirects to web login with `google_error`; exchange rejects missing/unknown ticket
+    400; link requires auth and unlink guards passwordless accounts; QA mailbox 403
+    without key, reserved-domain only, 400 for real domains; UI Google button shows
+    only when configured and `/verify-email` renders. Tags: auth-google.
+
+Note: suite 28 still exercises legacy Watch Together / stage paths; the activity-era
+UI itself was removed from the product (see the [M2] check) — the suite locks that
+removal in place.
 
 ## Launch quality baseline (2026-12-28 00:19 UTC)
 

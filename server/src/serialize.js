@@ -659,6 +659,7 @@ export function stickerPublic(row) {
     guildId: row.guild_id,
     name: row.name,
     description: row.description || '',
+    relatedEmoji: row.related_emoji || null,
     url: row.url,
     uploaderId: row.uploader_id,
     builtin: !!row.builtin,

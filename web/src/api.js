@@ -309,6 +309,8 @@ export const uploadSound = (guildId, name, volume, file) => {
   form.append('file', file);
   return api(`/api/guilds/${guildId}/soundboard`, { method: 'POST', body: form });
 };
+export const patchSound = (guildId, soundId, payload) =>
+  api(`/api/guilds/${guildId}/soundboard/${soundId}`, { method: 'PATCH', body: payload });
 export const deleteSound = (guildId, soundId) =>
   api(`/api/guilds/${guildId}/soundboard/${soundId}`, { method: 'DELETE' });
 

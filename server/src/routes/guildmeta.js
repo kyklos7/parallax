@@ -291,6 +291,7 @@ function soundPublic(row) {
     name: row.name,
     url: row.url,
     volume: row.volume,
+    relatedEmoji: row.related_emoji || null,
     uploaderId: row.uploader_id,
     createdAt: row.created_at,
   };
@@ -307,6 +308,7 @@ router.post('/api/guilds/:id/soundboard', authRequired, uploadAny.single('file')
   if (!(guildBasePermissions(guild.id, req.user.id) & P.SPEAK)) throw httpError(403, 'Missing Permissions');
   const body = req.body || {};
   const name = cleanText(body.name, { min: 1, max: 32, field: 'name' });
+  const relatedEmoji = typeof body.relatedEmoji === 'string' ? body.relatedEmoji.trim().slice(0, 64) || null : null;
   let volume = body.volume === undefined ? 100 : Number(body.volume);
   if (!Number.isFinite(volume) || volume < 0 || volume > 200) throw httpError(400, 'volume must be 0-200');
   let url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 512) : null;
@@ -321,9 +323,24 @@ router.post('/api/guilds/:id/soundboard', authRequired, uploadAny.single('file')
   const id = snowflake();
   const now = Date.now();
   db.prepare(
-    'INSERT INTO soundboard_sounds (id, guild_id, name, url, volume, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, guild.id, name, url, Math.trunc(volume), req.user.id, now);
+    'INSERT INTO soundboard_sounds (id, guild_id, name, url, volume, uploader_id, created_at, related_emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, guild.id, name, url, Math.trunc(volume), req.user.id, now, relatedEmoji);
   res.status(201).json(soundPublic(db.prepare('SELECT * FROM soundboard_sounds WHERE id = ?').get(id)));
+});
+
+router.patch('/api/guilds/:id/soundboard/:soundId', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  const row = db.prepare('SELECT * FROM soundboard_sounds WHERE id = ? AND guild_id = ?').get(req.params.soundId, guild.id);
+  if (!row) throw httpError(404, 'Unknown Sound');
+  const allowed = row.uploader_id === req.user.id || canGuild(guild.id, req.user.id, PERMS.MANAGE_GUILD);
+  if (!allowed) throw httpError(403, 'Missing Permissions');
+  const body = req.body || {};
+  const name = body.name === undefined ? row.name : cleanText(body.name, { min: 1, max: 32, field: 'name' });
+  let volume = body.volume === undefined ? row.volume : Number(body.volume);
+  if (!Number.isFinite(volume) || volume < 0 || volume > 200) throw httpError(400, 'volume must be 0-200');
+  const relatedEmoji = body.relatedEmoji === undefined ? row.related_emoji : typeof body.relatedEmoji === 'string' ? body.relatedEmoji.trim().slice(0, 64) || null : null;
+  db.prepare('UPDATE soundboard_sounds SET name = ?, volume = ?, related_emoji = ? WHERE id = ?').run(name, Math.trunc(volume), relatedEmoji, row.id);
+  res.json(soundPublic(db.prepare('SELECT * FROM soundboard_sounds WHERE id = ?').get(row.id)));
 });
 
 router.delete('/api/guilds/:id/soundboard/:soundId', authRequired, (req, res) => {

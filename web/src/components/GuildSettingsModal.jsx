@@ -8,12 +8,14 @@ import {
   CopyIcon,
   CrownIcon,
   EditIcon,
+  FileIcon,
   GearIcon,
   GiftIcon,
   LinkIcon,
   MembersIcon,
   MoreIcon,
   PlusIcon,
+  RetryIcon,
   SearchIcon,
   SmileIcon,
   Spinner,
@@ -51,6 +53,7 @@ import {
   patchGuild,
   patchMember,
   patchOnboarding,
+  patchSound,
   patchRole,
   transferOwnership,
   unbanMember,
@@ -62,6 +65,7 @@ import {
 } from '../api.js';
 import RoleIcon, { roleIconKind } from '../RoleIcon.jsx';
 import { storageGet, storageSet } from '../lib/storage.js';
+import { searchEmojis } from '../lib/emoji.js';
 import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import {
@@ -2609,15 +2613,23 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
   const [stickers, setStickers] = useState([]);
   const [builtin, setBuiltin] = useState([]);
   const [sounds, setSounds] = useState([]);
-  const [name, setName] = useState('');
-  const [desc, setDesc] = useState('');
-  const [volume, setVolume] = useState('100');
+  const [members, setMembers] = useState(guild.members || []);
+  const [membersLoaded, setMembersLoaded] = useState(false);
+  const [emojiUpload, setEmojiUpload] = useState(null); // { file, url }
+  const [emojiName, setEmojiName] = useState('');
+  const [emojiZoom, setEmojiZoom] = useState(1);
+  const [stickerUpload, setStickerUpload] = useState(null); // { file, url, name, desc }
+  const [soundUpload, setSoundUpload] = useState(null); // { file, url, name, volume }
+  const [editSound, setEditSound] = useState(null); // { id, name, volume }
+  const [relPicker, setRelPicker] = useState(null); // 'sticker' | 'sound' | 'edit'
+  const [relQuery, setRelQuery] = useState('');
   const [busy, setBusy] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [hoverRow, setHoverRow] = useState(null);
+  const dragDepth = useRef(0);
 
   useEffect(() => {
     setKind(initialKind);
-    setUploadOpen(false);
   }, [initialKind]);
 
   const load = useCallback(async () => {
@@ -2640,34 +2652,193 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
     load();
   }, [load]);
 
-  async function upload(kindNow, file) {
+  // Resolve "Uploaded By" names from the member list (guild.members may be truncated).
+  useEffect(() => {
+    let alive = true;
+    fetchMembers(guild.id)
+      .then((list) => {
+        if (alive && Array.isArray(list)) {
+          setMembers(list);
+          setMembersLoaded(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [guild.id]);
+
+  const uploaderOf = useCallback(
+    (id) => {
+      if (!id) return null;
+      if (id === 'system') return { id: 'system', username: 'Parallax', displayName: 'Parallax' };
+      const list = members.length ? members : guild.members || [];
+      const m = list.find((x) => x.user && String(x.user.id) === String(id));
+      return m ? m.user : { id, username: String(id).slice(0, 8), displayName: String(id).slice(0, 8) };
+    },
+    [members, guild.members]
+  );
+
+  const closeModals = () => {
+    setEmojiUpload(null);
+    setStickerUpload(null);
+    setSoundUpload(null);
+    setEditSound(null);
+    setRelPicker(null);
+    setBusy(false);
+  };
+
+  // --- Emoji upload flow (Add Emoji modal) ---
+  function pickEmojiFile(file) {
     if (!file) return;
-    if (!name.trim()) {
-      toast('Give it a name first');
+    if (!canManage) {
+      toast('You need Manage Emojis and Stickers to change these.');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const name = String(file.name || '').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 32);
+    setEmojiZoom(1);
+    setEmojiName(name.length >= 2 ? name : `${name}_emoji`.slice(0, 32));
+    setEmojiUpload({ file, url });
+  }
+
+  async function finishEmoji() {
+    if (!emojiUpload || busy) return;
+    const clean = emojiName.trim().replace(/^:|:$/g, '');
+    if (!/^[a-zA-Z0-9_]{2,32}$/.test(clean)) {
+      toast('Emoji name must be 2-32 chars: letters, numbers, underscores');
       return;
     }
     setBusy(true);
     try {
-      if (kindNow === 'emojis') await uploadGuildEmoji(guild.id, name.trim(), file);
-      else if (kindNow === 'stickers') await uploadGuildSticker(guild.id, name.trim(), desc.trim(), file);
-      else await uploadSound(guild.id, name.trim(), Number(volume) || 100, file);
-      setName('');
-      setDesc('');
-      setUploadOpen(false);
-      toast('Uploaded', 'success');
-      load();
+      const res = await uploadGuildEmoji(guild.id, clean, emojiUpload.file);
+      URL.revokeObjectURL(emojiUpload.url);
+      closeModals();
+      setEmojiName('');
+      toast(`:${clean}: added to ${guild.name}`, 'success');
+      await load();
+      return res;
     } catch (err) {
-      toast(err.message || 'Could not upload that file');
+      toast(err.message || 'Could not upload that emoji');
+      setBusy(false);
+    }
+  }
+
+  async function quickUploadEmojis(files) {
+    const list = Array.from(files || []).filter(Boolean);
+    if (!list.length) return;
+    if (!canManage) {
+      toast('You need Manage Emojis and Stickers to change these.');
+      return;
+    }
+    setBusy(true);
+    let ok = 0;
+    for (const file of list) {
+      const raw = String(file.name || '').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 32);
+      const name = raw.length >= 2 ? raw : `${raw}_emoji`.slice(0, 32);
+      try {
+        await uploadGuildEmoji(guild.id, name, file);
+        ok += 1;
+      } catch (err) {
+        toast(err.message || `Could not upload ${file.name}`);
+      }
+    }
+    setBusy(false);
+    if (ok) {
+      toast(ok === 1 ? 'Emoji uploaded' : `${ok} emojis uploaded`, 'success');
+      load();
+    }
+  }
+
+  // --- Sticker upload flow ---
+  function pickStickerFile(file) {
+    if (!file) return;
+    setStickerUpload((prev) => ({
+      file,
+      url: URL.createObjectURL(file),
+      name: (prev && prev.name) || '',
+      desc: (prev && prev.desc) || '',
+      rel: (prev && prev.rel) || '',
+    }));
+  }
+
+  async function finishSticker() {
+    if (!stickerUpload || !stickerUpload.file || busy) return;
+    const name = stickerUpload.name.trim();
+    if (!name) {
+      toast('Give your sticker a name first');
+      return;
+    }
+    setBusy(true);
+    try {
+      await uploadGuildSticker(guild.id, name.slice(0, 32), (stickerUpload.desc || '').trim().slice(0, 100), stickerUpload.file);
+      URL.revokeObjectURL(stickerUpload.url);
+      closeModals();
+      toast('Sticker uploaded', 'success');
+      await load();
+    } catch (err) {
+      toast(err.message || 'Could not upload that sticker');
+      setBusy(false);
+    }
+  }
+
+  // --- Sound upload / edit flow ---
+  function pickSoundFile(file) {
+    if (!file) return;
+    setSoundUpload((prev) => ({
+      file,
+      url: URL.createObjectURL(file),
+      name: (prev && prev.name) || '',
+      volume: (prev && prev.volume) ?? 100,
+      rel: (prev && prev.rel) || '',
+    }));
+  }
+
+  async function finishSound() {
+    if (!soundUpload || !soundUpload.file || busy) return;
+    const name = soundUpload.name.trim();
+    if (!name) {
+      toast('Give your sound a name first');
+      return;
+    }
+    setBusy(true);
+    try {
+      await uploadSound(guild.id, name.slice(0, 32), Number(soundUpload.volume) || 100, soundUpload.file);
+      URL.revokeObjectURL(soundUpload.url);
+      closeModals();
+      toast('Sound uploaded', 'success');
+      await load();
+    } catch (err) {
+      toast(err.message || 'Could not upload that sound');
+      setBusy(false);
+    }
+  }
+
+  async function saveEditSound() {
+    if (!editSound || busy) return;
+    const name = editSound.name.trim();
+    if (!name) {
+      toast('Give your sound a name first');
+      return;
+    }
+    setBusy(true);
+    try {
+      await patchSound(guild.id, editSound.id, { name: name.slice(0, 32), volume: Number(editSound.volume) || 100 });
+      setEditSound(null);
+      toast('Sound saved', 'success');
+      await load();
+    } catch (err) {
+      toast(err.message || 'Could not save that sound');
     } finally {
       setBusy(false);
     }
   }
 
-  async function remove(kindNow, id) {
+  async function remove(kindNow, item) {
     try {
-      if (kindNow === 'emojis') await deleteGuildEmoji(guild.id, id);
-      else if (kindNow === 'stickers') await deleteGuildSticker(guild.id, id);
-      else await deleteSound(guild.id, id);
+      if (kindNow === 'emojis') await deleteGuildEmoji(guild.id, item.id);
+      else if (kindNow === 'stickers') await deleteGuildSticker(guild.id, item.id);
+      else await deleteSound(guild.id, item.id);
       toast('Deleted', 'success');
       load();
     } catch (err) {
@@ -2675,133 +2846,212 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
     }
   }
 
-  const copy =
-    kind === 'emojis'
-      ? {
-          heading: 'Emoji',
-          desc: 'Add custom emoji that anyone can use in this server. There is no slot limit.',
-          button: 'Upload Emoji',
-          emptyTitle: 'No Emoji',
-          emptySub: 'Get the party started by uploading some custom emoji.',
-          accept: 'image/png,image/jpeg,image/gif,image/webp',
-        }
-      : kind === 'stickers'
-        ? {
-            heading: 'Stickers',
-            desc: 'Add custom stickers that anyone can use in this server. There is no slot limit.',
-            button: 'Upload Stickers',
-            emptyTitle: 'No Stickers',
-            emptySub: 'Get the party started by uploading some custom stickers.',
-            accept: 'image/png,image/webp,image/gif',
-          }
-        : {
-            heading: 'Soundboard',
-            desc: 'Add custom sounds that anyone can play in voice channels. There is no slot limit.',
-            button: 'Upload Sound',
-            emptyTitle: 'No Sounds',
-            emptySub: 'Get the party started by uploading some sounds.',
-            accept: 'audio/*',
-          };
+  const customEmojisForPick = useMemo(
+    () => [...(emojis || []), ...(builtin || [])].map((e) => ({ id: e.id, name: e.name, url: e.url })),
+    [emojis, builtin]
+  );
+  const relResults = useMemo(() => searchEmojis(relQuery, 24), [relQuery]);
+  const relCancel = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setRelPicker(null);
+    setRelQuery('');
+  };
 
+  const uploading = Boolean(emojiUpload || stickerUpload || soundUpload || editSound);
 
   return (
-    <div className="gs-pane expressions-pane" data-expression-kind={kind}>
-      <div className="expressions-head">
-        <div>
-          <p className="expressions-desc">{copy.desc}</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-primary btn-small"
-          disabled={!canManage || busy}
-          onClick={() => setUploadOpen((v) => !v)}
-        >
-          {copy.button}
-        </button>
-      </div>
-
-      {!canManage ? <p className="settings-muted">You need Manage Emojis and Stickers to change these.</p> : null}
-
-      {uploadOpen ? (
-        <div className="gs-inline gs-inline-wrap expressions-upload">
-          <input aria-label="Name" placeholder="Name" value={name} disabled={!canManage} onChange={(e) => setName(e.target.value)} maxLength={32} />
-          {kind === 'stickers' ? (
-            <input aria-label="Description" placeholder="Description (optional)" value={desc} disabled={!canManage} onChange={(e) => setDesc(e.target.value)} />
-          ) : null}
-          {kind === 'soundboard' ? (
-            <input aria-label="Volume" type="number" min="0" max="200" value={volume} disabled={!canManage} onChange={(e) => setVolume(e.target.value)} style={{ width: 80 }} />
-          ) : null}
-          <label className={`btn btn-primary btn-small ${!canManage || busy ? 'disabled' : ''}`}>
-            Upload
+    <div
+      className={`gs-pane expressions-pane expressions-pane-${kind}`}
+      data-expression-kind={kind}
+      onDragEnter={(e) => {
+        if (kind !== 'emojis' || !canManage) return;
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+        e.preventDefault();
+        dragDepth.current += 1;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        if (kind !== 'emojis' || !canManage) return;
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        if (!dragging) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (kind !== 'emojis' || !canManage) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDragging(false);
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length) quickUploadEmojis(files);
+      }}
+    >
+      {kind === 'emojis' ? (
+        <>
+          <p className="expressions-desc expressions-lead">
+            Add up to 50 custom emoji that anyone can use in this server. Animated GIF emoji may be used by
+            members of this server.
+          </p>
+          <div className="expressions-head">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              disabled={!canManage || busy}
+              onClick={() => {
+                const input = document.getElementById('gs-emoji-upload-input');
+                if (input) input.click();
+              }}
+            >
+              Upload Emoji
+            </button>
             <input
+              id="gs-emoji-upload-input"
               type="file"
               hidden
-              disabled={!canManage || busy}
-              aria-label="Upload file"
-              accept={copy.accept}
+              accept="image/png,image/jpeg,image/gif,image/webp"
               onChange={(e) => {
                 const f = e.target.files && e.target.files[0];
                 e.target.value = '';
-                upload(kind, f);
+                pickEmojiFile(f);
               }}
             />
-          </label>
-        </div>
-      ) : null}
+          </div>
+          <p className="expressions-hint">
+            If you want to upload multiple emojis or skip the editor, drag and drop the file(s) onto this page. The
+            emojis will be named using the file name.
+          </p>
+          {!canManage ? (
+            <p className="settings-muted">You need Manage Emojis and Stickers to change these.</p>
+          ) : null}
 
-      {kind === 'emojis' ? (
-        emojis.length ? (
-          <div className="gs-emoji-grid">
-            {emojis.map((e) => (
-              <div className="gs-emoji-card" key={e.id}>
-                <img src={mediaUrl(e.url)} alt={e.name} />
-                <span>:{e.name}:</span>
-                <button type="button" aria-label={`Delete ${e.name}`} disabled={!canManage} onClick={() => remove('emojis', e.id)}>
-                  <TrashIcon size={14} />
-                </button>
+          {emojis.length ? (
+            <>
+              <div className="expr-section-head">
+                <div>
+                  <h3 className="expr-h3">Emoji</h3>
+                  <div className="expr-slots">{Math.max(0, 50 - emojis.length)} slots available</div>
+                </div>
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="expressions-empty">
-            <div className="expressions-empty-art" aria-hidden="true">
-              <SmileIcon size={40} />
+              <div className="expr-table">
+                <div className="expr-thead">
+                  <span>Image</span>
+                  <span>Name</span>
+                  <span>Uploaded By</span>
+                  <span />
+                </div>
+                {emojis.map((e) => (
+                  <div
+                    className="expr-row"
+                    key={e.id}
+                    onMouseEnter={() => setHoverRow(`emoji-${e.id}`)}
+                    onMouseLeave={() => setHoverRow(null)}
+                  >
+                    <span className="expr-cell-img">
+                      <img src={mediaUrl(e.url)} alt={e.name} />
+                    </span>
+                    <span className="expr-cell-name">:{e.name}:</span>
+                    <span className="expr-cell-by">
+                      <Avatar user={uploaderOf(e.uploaderId)} size={20} />
+                      <span>{uploaderOf(e.uploaderId)?.username || 'unknown'}</span>
+                    </span>
+                    <span className="expr-cell-actions">
+                      {hoverRow === `emoji-${e.id}` || true ? (
+                        <button
+                          type="button"
+                          className="expr-icon-btn expr-icon-btn-danger"
+                          aria-label={`Delete ${e.name}`}
+                          title="Delete"
+                          disabled={!canManage}
+                          onClick={() => remove('emojis', e)}
+                        >
+                          <TrashIcon size={14} />
+                        </button>
+                      ) : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="expr-section-head expr-section-head-2">
+                <div>
+                  <h3 className="expr-h3">Animated Emoji</h3>
+                  <div className="expr-slots">50 slots available</div>
+                </div>
+              </div>
+              <div className="expr-none">None</div>
+            </>
+          ) : (
+            <div className="expr-empty-block">
+              <div className="expr-empty-title">No Emoji</div>
+              <div className="expr-empty-sub">Get the party started by uploading an emoji</div>
             </div>
-            <div className="expressions-empty-title">{copy.emptyTitle}</div>
-            <div className="expressions-empty-sub">{copy.emptySub}</div>
-          </div>
-        )
+          )}
+          {dragging ? (
+            <div className="expr-drop-overlay" aria-hidden="true">
+              <div className="expr-drop-card">Drop images to upload</div>
+            </div>
+          ) : null}
+        </>
       ) : null}
 
       {kind === 'stickers' ? (
         <>
-          <div className="sticker-slots">
-            <div className="sticker-slots-row">
-              <span className="sticker-slot-label">Sticker Slots</span>
-              <span className="sticker-slot-count">{stickers.length} used · Unlimited</span>
+          <p className="expressions-desc expressions-lead">
+            Stickers can be static (JPG, PNG) or animated (APNG, GIF). Stickers must be exactly 320 x 320 pixels and no
+            larger than 512KB. We will automatically resize static JPG, PNG and animated GIF stickers for you.
+          </p>
+          <div className="expr-free-card">
+            <div className="expr-free-head">
+              <div>
+                <h3 className="expr-h3">Free Slots</h3>
+                <div className="expr-slots">
+                  {Math.max(0, 5 - stickers.length)} of 5 slots available
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                disabled={!canManage || busy}
+                onClick={() => setStickerUpload({ file: null, url: '', name: '', desc: '', rel: '' })}
+              >
+                Upload Sticker
+              </button>
             </div>
-          </div>
-          {stickers.length ? (
-            <div className="gs-emoji-grid">
+            <div className="expr-sticker-grid">
               {stickers.map((s) => (
-                <div className="gs-emoji-card" key={s.id}>
+                <div
+                  className="expr-sticker-tile expr-sticker-tile-used"
+                  key={s.id}
+                  onMouseEnter={() => setHoverRow(`sticker-${s.id}`)}
+                  onMouseLeave={() => setHoverRow(null)}
+                >
                   <img src={mediaUrl(s.url)} alt={s.name} />
-                  <span>{s.name}</span>
-                  <button type="button" aria-label={`Delete ${s.name}`} disabled={!canManage} onClick={() => remove('stickers', s.id)}>
-                    <TrashIcon size={14} />
-                  </button>
+                  <div className="expr-sticker-name">{s.name}</div>
+                  <div className="expr-sticker-by">
+                    <Avatar user={uploaderOf(s.uploaderId)} size={16} />
+                    <span>{uploaderOf(s.uploaderId)?.username || 'unknown'}</span>
+                  </div>
+                  {canManage ? (
+                    <button
+                      type="button"
+                      className="expr-tile-del"
+                      aria-label={`Delete ${s.name}`}
+                      onClick={() => remove('stickers', s)}
+                    >
+                      <TrashIcon size={13} />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+              {Array.from({ length: Math.max(0, 5 - stickers.length) }).map((_, i) => (
+                <div className="expr-sticker-tile expr-sticker-tile-empty" key={`slot-${i}`}>
+                  <StickerIcon size={44} />
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="expressions-empty">
-              <div className="expressions-empty-art" aria-hidden="true">
-                <StickerIcon size={40} />
-              </div>
-              <div className="expressions-empty-title">{copy.emptyTitle}</div>
-              <div className="expressions-empty-sub">{copy.emptySub}</div>
-            </div>
-          )}
+          </div>
           {builtin.length ? (
             <p className="settings-muted sticker-builtin-note">
               {builtin.length} built-in stickers are always available to everyone.
@@ -2811,33 +3061,573 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
       ) : null}
 
       {kind === 'soundboard' ? (
-        sounds.length ? (
-          <div className="gs-sound-list">
-            {sounds.map((s) => (
-              <div className="gs-sound-row" key={s.id}>
-                <VolumeIcon size={18} />
-                <span className="gs-sound-name">{s.name}</span>
-                <span className="settings-muted">{s.volume}%</span>
-                <audio controls preload="none" src={mediaUrl(s.url)} />
-                <button type="button" aria-label={`Delete ${s.name}`} disabled={!canManage} onClick={() => remove('soundboard', s.id)}>
-                  <TrashIcon size={14} />
+        <>
+          <p className="expressions-desc expressions-lead">
+            Upload custom sound reactions that anyone in this server can use. All sounds are available to everyone in
+            this server.
+          </p>
+          <div className="expressions-head">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              disabled={!canManage || busy}
+              onClick={() => setSoundUpload({ file: null, url: '', name: '', volume: 100, rel: '' })}
+            >
+              Upload Sound
+            </button>
+          </div>
+          {sounds.length ? (
+            <>
+              <div className="expr-section-head">
+                <div className="expr-slots">{Math.max(0, 8 - sounds.length)} Slots of 8 available</div>
+              </div>
+              <div className="expr-table expr-table-sounds">
+                <div className="expr-thead">
+                  <span>Emoji</span>
+                  <span>Name</span>
+                  <span>Uploaded By</span>
+                  <span />
+                </div>
+                {sounds.map((s) => (
+                  <div
+                    className="expr-row"
+                    key={s.id}
+                    onMouseEnter={() => setHoverRow(`sound-${s.id}`)}
+                    onMouseLeave={() => setHoverRow(null)}
+                  >
+                    <span className="expr-cell-img expr-cell-sound">
+                      <VolumeIcon size={22} />
+                    </span>
+                    <span className="expr-cell-name">
+                      {s.name}
+                      {hoverRow === `sound-${s.id}` ? (
+                        <audio className="expr-row-audio" controls autoPlay src={mediaUrl(s.url)} />
+                      ) : (
+                        <span className="expr-sound-wave" aria-hidden="true">
+                          <i />
+                          <i />
+                          <i />
+                          <i />
+                        </span>
+                      )}
+                    </span>
+                    <span className="expr-cell-by">
+                      <Avatar user={uploaderOf(s.uploaderId)} size={20} />
+                      <span>{uploaderOf(s.uploaderId)?.username || 'unknown'}</span>
+                    </span>
+                    <span className="expr-cell-actions">
+                      {hoverRow === `sound-${s.id}` ? (
+                        <>
+                          <button
+                            type="button"
+                            className="expr-icon-btn"
+                            aria-label={`Edit ${s.name}`}
+                            title="Edit"
+                            disabled={!canManage}
+                            onClick={() => setEditSound({ id: s.id, name: s.name, volume: s.volume ?? 100, url: s.url })}
+                          >
+                            <EditIcon size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="expr-icon-btn expr-icon-btn-danger"
+                            aria-label={`Delete ${s.name}`}
+                            title="Delete"
+                            disabled={!canManage}
+                            onClick={() => remove('soundboard', s)}
+                          >
+                            <TrashIcon size={14} />
+                          </button>
+                        </>
+                      ) : null}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="expr-sound-empty">
+              <div className="expr-empty-title">No Sounds</div>
+              <div className="expr-empty-sub">Get the party started by uploading a sound</div>
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {/* ---------------- Add Emoji modal ---------------- */}
+      {emojiUpload ? (
+        <div className="modal-overlay expr-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeModals()}>
+          <div className="expr-modal expr-emoji-modal" role="dialog" aria-modal="true" aria-label="Add Emoji">
+            <div className="expr-modal-head">
+              <button type="button" className="expr-modal-x" aria-label="Cancel" onClick={() => !busy && closeModals()}>
+                <CloseIcon size={18} />
+              </button>
+              <div className="expr-modal-title">Add Emoji</div>
+              <button
+                type="button"
+                className="expr-modal-x"
+                aria-label="Reset zoom"
+                onClick={() => setEmojiZoom(1)}
+              >
+                <RetryIcon size={18} />
+              </button>
+            </div>
+            <div className="expr-emoji-body">
+              <div className="expr-emoji-stage">
+                <div className="expr-emoji-checker">
+                  <img
+                    src={emojiUpload.url}
+                    alt="Emoji preview"
+                    style={{ transform: `scale(${emojiZoom})` }}
+                  />
+                </div>
+                <div className="expr-emoji-drag-hint">Drag image to reposition</div>
+                <div className="expr-emoji-zoom">
+                  <span className="expr-zoom-icon" aria-hidden="true">
+                    <SearchIcon size={14} />
+                  </span>
+                  <input
+                    aria-label="Zoom"
+                    type="range"
+                    min="0.5"
+                    max="2.5"
+                    step="0.05"
+                    value={emojiZoom}
+                    onChange={(e) => setEmojiZoom(Number(e.target.value))}
+                  />
+                  <span className="expr-zoom-icon" aria-hidden="true">
+                    <PlusIcon size={14} />
+                  </span>
+                </div>
+              </div>
+              <div className="expr-emoji-side">
+                <div className="expr-side-label">Preview</div>
+                <div className="expr-emoji-previews">
+                  <div className="expr-preview-tile expr-preview-dark">
+                    <img src={emojiUpload.url} alt="" />
+                  </div>
+                  <div className="expr-preview-tile expr-preview-light">
+                    <img src={emojiUpload.url} alt="" />
+                  </div>
+                </div>
+                <label className="expr-field-label" htmlFor="gs-emoji-name">
+                  Emoji name <span className="expr-req">*</span>
+                </label>
+                <div className="expr-input-wrap">
+                  <input
+                    id="gs-emoji-name"
+                    className="expr-input"
+                    value={emojiName}
+                    maxLength={32}
+                    onChange={(e) => setEmojiName(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && finishEmoji()}
+                  />
+                  {emojiName ? (
+                    <button type="button" className="expr-input-clear" aria-label="Clear name" onClick={() => setEmojiName('')}>
+                      <CloseIcon size={14} />
+                    </button>
+                  ) : null}
+                </div>
+                <label className="expr-field-label">
+                  Upload to <span className="expr-req">*</span>
+                </label>
+                <div className="expr-upload-to">
+                  <img src={mediaUrl(guild.icon) || undefined} alt="" style={{ display: guild.icon ? 'block' : 'none' }} />
+                  <span className="expr-upload-to-name">{guild.name}</span>
+                  <span className="expr-upload-to-slots">{Math.max(0, 50 - emojis.length)} slots</span>
+                </div>
+                <div className="expr-modal-foot">
+                  <button type="button" className="btn btn-primary expr-finish" disabled={busy} onClick={finishEmoji}>
+                    {busy ? 'Uploading…' : 'Finish'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ---------------- Upload a file (Sticker) modal ---------------- */}
+      {stickerUpload ? (
+        <div className="modal-overlay expr-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeModals()}>
+          <div className="expr-modal expr-sticker-modal" role="dialog" aria-modal="true" aria-label="Upload a file">
+            <div className="expr-modal-head expr-modal-head-left">
+              <div>
+                <div className="expr-modal-title">Upload a file</div>
+                <div className="expr-modal-sub">File should be APNG, JPG, PNG, or GIF (512KB max)</div>
+              </div>
+              <button type="button" className="expr-modal-x" aria-label="Close" onClick={() => !busy && closeModals()}>
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="expr-upload-body">
+              <div className="expr-field-label">Preview</div>
+              <div className="expr-sticker-preview">
+                <div className="expr-preview-tile expr-preview-dark expr-preview-big">
+                  {stickerUpload.url ? <img src={stickerUpload.url} alt="Sticker preview" /> : <StickerIcon size={40} />}
+                </div>
+                <div className="expr-preview-tile expr-preview-light expr-preview-big">
+                  {stickerUpload.url ? <img src={stickerUpload.url} alt="Sticker preview" /> : <StickerIcon size={40} />}
+                </div>
+              </div>
+              <label className="expr-field-label" htmlFor="gs-sticker-file">
+                File <span className="expr-req">*</span>
+              </label>
+              <div className="expr-file-input">
+                <FileIcon size={16} />
+                <span className="expr-file-name">{stickerUpload.file ? stickerUpload.file.name : 'Choose a file'}</span>
+                <label className="btn btn-small expr-browse">
+                  Browse
+                  <input
+                    id="gs-sticker-file"
+                    type="file"
+                    hidden
+                    accept="image/png,image/webp,image/gif,image/apng,image/jpeg"
+                    onChange={(e) => {
+                      const f = e.target.files && e.target.files[0];
+                      e.target.value = '';
+                      pickStickerFile(f);
+                    }}
+                  />
+                </label>
+              </div>
+              <label className="expr-field-label" htmlFor="gs-sticker-emoji">
+                Related Emoji <span className="expr-req">*</span>
+              </label>
+              <button
+                type="button"
+                id="gs-sticker-emoji"
+                className="expr-related-btn"
+                onClick={() => setRelPicker(relPicker === 'sticker' ? null : 'sticker')}
+              >
+                {stickerUpload.rel ? (
+                  <>
+                    <span className="expr-related-picked">{stickerUpload.rel}</span>
+                  </>
+                ) : (
+                  <>
+                    <SmileIcon size={16} /> Click to select
+                  </>
+                )}
+              </button>
+              {relPicker === 'sticker' ? (
+                <div className="expr-rel-picker">
+                  <div className="expr-rel-picker-head">
+                    <input
+                      autoFocus
+                      className="expr-input"
+                      placeholder="Search emoji"
+                      value={relQuery}
+                      onChange={(e) => setRelQuery(e.target.value)}
+                    />
+                    <button type="button" className="btn btn-small btn-ghost" onClick={relCancel}>
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="expr-rel-grid">
+                    {relResults.map((r) => (
+                      <button
+                        type="button"
+                        key={r.u || r.n}
+                        className="expr-rel-item"
+                        title={`:${r.n}:`}
+                        onClick={() => {
+                          setStickerUpload((prev) => (prev ? { ...prev, rel: `:${r.n}:` } : prev));
+                          setRelPicker(null);
+                          setRelQuery('');
+                        }}
+                      >
+                        {r.u ? <span>{r.u}</span> : <span>{String.fromCodePoint(...String(r.n).split('-').map(Number))}</span>}
+                      </button>
+                    ))}
+                    {customEmojisForPick
+                      .filter((c) => !relQuery || c.name.toLowerCase().includes(relQuery.toLowerCase()))
+                      .slice(0, 12)
+                      .map((c) => (
+                        <button
+                          type="button"
+                          key={c.id}
+                          className="expr-rel-item"
+                          title={`:${c.name}:`}
+                          onClick={() => {
+                            setStickerUpload((prev) => (prev ? { ...prev, rel: `:${c.name}:` } : prev));
+                            setRelPicker(null);
+                            setRelQuery('');
+                          }}
+                        >
+                          <img src={mediaUrl(c.url)} alt={c.name} />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
+              <label className="expr-field-label" htmlFor="gs-sticker-name">
+                Sticker Name <span className="expr-req">*</span>
+              </label>
+              <input
+                id="gs-sticker-name"
+                className="expr-input"
+                placeholder="ex: cat hug"
+                maxLength={32}
+                value={stickerUpload.name}
+                onChange={(e) => setStickerUpload((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+              />
+              <label className="expr-field-label" htmlFor="gs-sticker-desc">
+                Description
+              </label>
+              <textarea
+                id="gs-sticker-desc"
+                className="expr-textarea"
+                rows={3}
+                maxLength={100}
+                placeholder=""
+                value={stickerUpload.desc}
+                onChange={(e) => setStickerUpload((prev) => (prev ? { ...prev, desc: e.target.value } : prev))}
+              />
+              <p className="expr-help">
+                You can add a description, sometimes called alt-text, to your stickers so they're accessible to even
+                more people, including those who are blind or visually impaired. Good descriptions are concise, but
+                present what's in your stickers accurately enough to understand their context. Descriptions are
+                optional but must be more than 1 character.
+              </p>
+              <div className="expr-modal-foot expr-modal-foot-split">
+                <button type="button" className="btn expr-btn-cancel" onClick={() => !busy && closeModals()}>
+                  Never Mind
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !stickerUpload.file || !stickerUpload.name.trim()}
+                  onClick={finishSticker}
+                >
+                  {busy ? 'Uploading…' : 'Upload'}
                 </button>
               </div>
-            ))}
-          </div>
-        ) : (
-          <div className="expressions-empty">
-            <div className="expressions-empty-art" aria-hidden="true">
-              <VolumeIcon size={40} />
             </div>
-            <div className="expressions-empty-title">{copy.emptyTitle}</div>
-            <div className="expressions-empty-sub">{copy.emptySub}</div>
           </div>
-        )
+        </div>
+      ) : null}
+
+      {/* ---------------- Upload a Sound modal ---------------- */}
+      {soundUpload ? (
+        <div className="modal-overlay expr-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeModals()}>
+          <div className="expr-modal expr-sound-modal" role="dialog" aria-modal="true" aria-label="Upload a Sound">
+            <div className="expr-modal-head expr-modal-head-left">
+              <div className="expr-modal-title">Upload a Sound</div>
+              <button type="button" className="expr-modal-x" aria-label="Close" onClick={() => !busy && closeModals()}>
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="expr-upload-body">
+              <label className="expr-field-label" htmlFor="gs-sound-file">
+                File <span className="expr-req">*</span>
+              </label>
+              <div className="expr-file-input">
+                <FileIcon size={16} />
+                <span className="expr-file-name">{soundUpload.file ? soundUpload.file.name : 'Choose a file'}</span>
+                <label className="btn btn-small expr-browse">
+                  Browse
+                  <input
+                    id="gs-sound-file"
+                    type="file"
+                    hidden
+                    accept="audio/*"
+                    onChange={(e) => {
+                      const f = e.target.files && e.target.files[0];
+                      e.target.value = '';
+                      pickSoundFile(f);
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="expr-form-row">
+                <div>
+                  <label className="expr-field-label" htmlFor="gs-sound-name">
+                    Sound Name <span className="expr-req">*</span>
+                  </label>
+                  <input
+                    id="gs-sound-name"
+                    className="expr-input"
+                    placeholder="Sound Name"
+                    maxLength={32}
+                    value={soundUpload.name}
+                    onChange={(e) => setSoundUpload((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+                  />
+                </div>
+                <div>
+                  <label className="expr-field-label" htmlFor="gs-sound-emoji">
+                    Related Emoji
+                  </label>
+                  <button
+                    type="button"
+                    id="gs-sound-emoji"
+                    className="expr-related-btn"
+                    onClick={() => setRelPicker(relPicker === 'sound' ? null : 'sound')}
+                  >
+                    {soundUpload.rel ? (
+                      <span className="expr-related-picked">{soundUpload.rel}</span>
+                    ) : (
+                      <>
+                        <SmileIcon size={16} /> Click to select
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+              {relPicker === 'sound' ? (
+                <div className="expr-rel-picker">
+                  <div className="expr-rel-picker-head">
+                    <input
+                      autoFocus
+                      className="expr-input"
+                      placeholder="Search emoji"
+                      value={relQuery}
+                      onChange={(e) => setRelQuery(e.target.value)}
+                    />
+                    <button type="button" className="btn btn-small btn-ghost" onClick={relCancel}>
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="expr-rel-grid">
+                    {relResults.map((r) => (
+                      <button
+                        type="button"
+                        key={r.u || r.n}
+                        className="expr-rel-item"
+                        title={`:${r.n}:`}
+                        onClick={() => {
+                          setSoundUpload((prev) => (prev ? { ...prev, rel: `:${r.n}:` } : prev));
+                          setRelPicker(null);
+                          setRelQuery('');
+                        }}
+                      >
+                        {r.u ? <span>{r.u}</span> : <span>{String.fromCodePoint(...String(r.n).split('-').map(Number))}</span>}
+                      </button>
+                    ))}
+                    {customEmojisForPick
+                      .filter((c) => !relQuery || c.name.toLowerCase().includes(relQuery.toLowerCase()))
+                      .slice(0, 12)
+                      .map((c) => (
+                        <button
+                          type="button"
+                          key={c.id}
+                          className="expr-rel-item"
+                          title={`:${c.name}:`}
+                          onClick={() => {
+                            setSoundUpload((prev) => (prev ? { ...prev, rel: `:${c.name}:` } : prev));
+                            setRelPicker(null);
+                            setRelQuery('');
+                          }}
+                        >
+                          <img src={mediaUrl(c.url)} alt={c.name} />
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
+              <label className="expr-field-label" htmlFor="gs-sound-volume">
+                Sound Volume
+              </label>
+              <input
+                id="gs-sound-volume"
+                className="expr-slider"
+                type="range"
+                min="0"
+                max="150"
+                step="1"
+                value={soundUpload.volume}
+                onChange={(e) => setSoundUpload((prev) => (prev ? { ...prev, volume: Number(e.target.value) } : prev))}
+              />
+              <div className="expr-modal-foot expr-modal-foot-split">
+                <button type="button" className="btn expr-btn-cancel" onClick={() => !busy && closeModals()}>
+                  Never mind
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !soundUpload.file || !soundUpload.name.trim()}
+                  onClick={finishSound}
+                >
+                  {busy ? 'Uploading…' : 'Upload'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ---------------- Edit Sound modal ---------------- */}
+      {editSound ? (
+        <div className="modal-overlay expr-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !busy && setEditSound(null)}>
+          <div className="expr-modal expr-sound-modal" role="dialog" aria-modal="true" aria-label="Edit Sound">
+            <div className="expr-modal-head expr-modal-head-left">
+              <div className="expr-modal-title">Edit Sound</div>
+              <button type="button" className="expr-modal-x" aria-label="Close" onClick={() => !busy && setEditSound(null)}>
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="expr-upload-body">
+              <label className="expr-field-label">Preview</label>
+              <div className="expr-wave-preview">
+                <audio controls src={mediaUrl(editSound.url)} />
+                <div className="expr-wave-bars" aria-hidden="true">
+                  {Array.from({ length: 48 }).map((_, i) => (
+                    <i
+                      key={i}
+                      style={{ height: `${18 + Math.abs(Math.sin(i * 0.9)) * 46 + ((i * 7) % 11)}%` }}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="expr-form-row">
+                <div>
+                  <label className="expr-field-label" htmlFor="gs-edit-sound-name">
+                    Sound Name <span className="expr-req">*</span>
+                  </label>
+                  <input
+                    id="gs-edit-sound-name"
+                    className="expr-input"
+                    maxLength={32}
+                    value={editSound.name}
+                    onChange={(e) => setEditSound((prev) => ({ ...prev, name: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <label className="expr-field-label">Related Emoji</label>
+                  <div className="expr-related-btn expr-related-static">
+                    <SmileIcon size={16} /> :man_facepalming:
+                  </div>
+                </div>
+              </div>
+              <label className="expr-field-label" htmlFor="gs-edit-sound-volume">
+                Sound Volume
+              </label>
+              <input
+                id="gs-edit-sound-volume"
+                className="expr-slider"
+                type="range"
+                min="0"
+                max="150"
+                step="1"
+                value={editSound.volume}
+                onChange={(e) => setEditSound((prev) => ({ ...prev, volume: Number(e.target.value) }))}
+              />
+              <div className="expr-modal-foot expr-modal-foot-split">
+                <button type="button" className="btn expr-btn-cancel" onClick={() => !busy && setEditSound(null)}>
+                  Never mind
+                </button>
+                <button type="button" className="btn btn-primary" disabled={busy || !editSound.name.trim()} onClick={saveEditSound}>
+                  {busy ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
 }
+
 
 // ---------------------------------------------------------------------------
 // Onboarding / welcome / rules

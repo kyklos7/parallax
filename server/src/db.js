@@ -895,6 +895,15 @@ if (hasColumn('stickers', 'builtin')) {
   tx();
 }
 
+if (db.pragma('user_version', { simple: true }) < 23) {
+  const migrate = db.transaction(() => {
+    addColumn('soundboard_sounds', 'related_emoji', 'related_emoji TEXT');
+    addColumn('stickers', 'related_emoji', 'related_emoji TEXT');
+    db.pragma('user_version = 23');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 21) {
   const migrate = db.transaction(() => {
     addColumn('guilds', 'show_members_channel_list', 'show_members_channel_list INTEGER NOT NULL DEFAULT 0');

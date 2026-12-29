@@ -135,6 +135,7 @@ router.post('/api/guilds/:id/stickers', authRequired, uploadImage.single('file')
   const body = req.body || {};
   const name = cleanText(body.name, { min: 1, max: 32, field: 'name' });
   const description = typeof body.description === 'string' ? body.description.trim().slice(0, 100) : '';
+  const relatedEmoji = typeof body.relatedEmoji === 'string' ? body.relatedEmoji.trim().slice(0, 64) || null : null;
   let url = typeof body.url === 'string' && body.url.trim() ? body.url.trim().slice(0, 512) : null;
   if (url && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) throw httpError(400, 'Sticker URL must be an uploaded file');
   if (req.file) {
@@ -145,8 +146,8 @@ router.post('/api/guilds/:id/stickers', authRequired, uploadImage.single('file')
   const id = snowflake();
   const now = Date.now();
   db.prepare(
-    'INSERT INTO stickers (id, guild_id, name, description, url, uploader_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, guild.id, name, description, url, req.user.id, now);
+    'INSERT INTO stickers (id, guild_id, name, description, url, uploader_id, created_at, related_emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, guild.id, name, description, url, req.user.id, now, relatedEmoji);
   const row = db.prepare('SELECT * FROM stickers WHERE id = ?').get(id);
   res.status(201).json(stickerPublic(row));
 });

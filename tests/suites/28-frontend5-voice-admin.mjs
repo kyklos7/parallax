@@ -235,6 +235,62 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M5] Server Profile member-view modal opens from the profile popout in a server', async () => {
+    const owner = await registerUser(world, 'm5own', 'M5 Owner');
+    const guild = await createGuild(world, owner, 'M5 Guild');
+    const gen = await createChannel(world, owner.token, guild.id, { name: 'm5-general', type: 0 });
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.locator('.user-panel-main').first().click();
+      await p.page.locator('.context-menu-item', { hasText: /^Profile$/ }).first().click();
+      await p.page.waitForSelector('[data-testid="profile-edit-server-btn"]', { timeout: 10000 });
+      includes(await p.page.locator('[data-testid="profile-edit-server-btn"]').innerText(), 'Edit Server Profile', 'popout button label');
+      await p.page.click('[data-testid="profile-edit-server-btn"]');
+      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { timeout: 10000 });
+      const info = await p.page.evaluate(() => {
+        const dlg = document.querySelector('[data-testid="server-profile-dialog"]');
+        const r = dlg.getBoundingClientRect();
+        return {
+          title: dlg.querySelector('.epm-hero-title')?.innerText || '',
+          rail: !!dlg.querySelector('.spm-col-rail'),
+          preview: !!dlg.querySelector('[data-testid="server-profile-preview-card"]'),
+          displayName: !!dlg.querySelector('input[aria-label="Server Display Name"]'),
+          bio: !!dlg.querySelector('textarea[aria-label="Server Bio"]'),
+          avatarUpload: !!dlg.querySelector('input[aria-label="Upload server avatar"]'),
+          bannerUpload: !!dlg.querySelector('input[aria-label="Upload server banner"]'),
+          nameplates: dlg.querySelectorAll('.cos-np-preview').length,
+          inView: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+          w: Math.round(r.width),
+        };
+      });
+      eq(info.title, 'Edit Server Profile', 'modal title');
+      assert(info.rail, 'left cosmetics rail missing');
+      assert(info.preview, 'live preview card missing');
+      assert(info.displayName, 'Server Display Name field missing');
+      assert(info.bio, 'Server Bio field missing');
+      assert(info.avatarUpload && info.bannerUpload, 'server avatar/banner upload controls missing');
+      assert(info.nameplates >= 6, `cosmetic rail tiles missing: ${info.nameplates}`);
+      assert(info.inView, 'modal clipped off-screen');
+      // Save a server display name + bio and confirm it persists to the server profile.
+      await p.page.fill('input[aria-label="Server Display Name"]', `M5 Nick ${world.tag}`);
+      await p.page.fill('textarea[aria-label="Server Bio"]', `Server bio ${world.tag}`);
+      await p.page.click('[data-testid="spm-save"]');
+      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { state: 'detached', timeout: 10000 });
+      const saved = await api(world, `/api/guilds/${guild.id}/members/${owner.user.id}/profile`, { token: owner.token });
+      includes(JSON.stringify(saved.data), `Server bio ${world.tag}`, 'server bio persisted');
+      await p.page.waitForFunction(
+        (txt) => document.body.innerText.includes(txt),
+        `M5 Nick ${world.tag}`,
+        { timeout: 8000 }
+      ).catch(() => {});
+      return `modal ${info.w}px in-view; rail + preview + Display Name/avatar/banner/bio; saved server bio to API`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M3] Connections brand add-grid + connected cards; Authorized Apps search + app cards', async () => {
     const owner = await registerUser(world, 'm3own', 'M3 Owner');
     const p = await newPage(browser, { token: owner.token });

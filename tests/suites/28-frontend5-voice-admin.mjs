@@ -276,9 +276,9 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       includes(card, 'GitHub', 'connected card brand');
       includes(card, `m3user-${world.tag}`, 'connected card username');
       includes(card, 'Display on profile', 'connected card profile toggle');
-      includes(await p.page.locator('[data-testid="conn-count"]').innerText(), '1 connection', 'connection count');
+      includes((await p.page.locator('[data-testid="conn-count"]').innerText()).toLowerCase(), '1 connection', 'connection count');
       // Toggle visibility through the card switch, then delete via the card X.
-      await p.page.click('[data-testid="conn-card-github"] input[type="checkbox"]');
+      await p.page.click('[data-testid="conn-card-github"] .conn-card-toggle');
       await p.page.waitForFunction(
         () => /Hidden/.test(document.querySelector('[data-testid="conn-card-github"]')?.innerText || ''),
         null,
@@ -286,7 +286,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       );
       await p.page.click('[data-testid="conn-card-github"] .conn-card-remove');
       await p.page.waitForFunction(() => !document.querySelector('[data-testid="conn-card-github"]'), null, { timeout: 8000 });
-      includes(await p.page.locator('[data-testid="conn-count"]').innerText(), 'No connections yet', 'empty count after remove');
+      includes((await p.page.locator('[data-testid="conn-count"]').innerText()).toLowerCase(), 'no connections yet', 'empty count after remove');
 
       // Authorized Apps: search box + add form + empty state, and a card once one exists.
       const appRes = await api(world, '/api/oauth2/applications', {

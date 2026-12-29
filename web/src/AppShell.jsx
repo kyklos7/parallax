@@ -5390,7 +5390,7 @@ function CreateCategoryModal({ onClose, onSubmit }) {
   );
 }
 
-function InviteModal({ invite, guild, onClose, onCreate }) {
+function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
   const [current, setCurrent] = useState(invite);
   const [copied, setCopied] = useState(false);
   const [expiry, setExpiry] = useState('0');
@@ -5398,11 +5398,31 @@ function InviteModal({ invite, guild, onClose, onCreate }) {
   const [temporary, setTemporary] = useState(!!(invite && invite.temporary));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [friends, setFriends] = useState([]);
+  const [search, setSearch] = useState('');
+  const [sentIds, setSentIds] = useState(() => ({}));
+  const [sendingId, setSendingId] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
   const url = `${window.location.origin}/invite/${current.code}`;
+  const codeLabel = current.code;
+  const targetChannel = channelName || (current.channel && current.channel.name) || null;
 
   useEffect(() => {
     if (invite) setCurrent(invite);
   }, [invite]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchFriends()
+      .then((d) => {
+        if (!alive) return;
+        setFriends(Array.isArray(d && d.friends) ? d.friends : []);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   async function copy() {
     try {
@@ -5436,6 +5456,7 @@ function InviteModal({ invite, guild, onClose, onCreate }) {
         ...(hours > 0 ? { expiresAt: Date.now() + hours * 3600 * 1000 } : {}),
       });
       if (next) setCurrent(next);
+      setEditOpen(false);
     } catch (err) {
       setError(err.message || 'Could not create an invite');
     } finally {
@@ -5443,62 +5464,138 @@ function InviteModal({ invite, guild, onClose, onCreate }) {
     }
   }
 
+  async function inviteFriend(f) {
+    const u = f.user || f;
+    if (!u || !u.id || sendingId) return;
+    setSendingId(u.id);
+    try {
+      if (u.username) {
+        // Best-effort friend request so the recipient sees an invite ping.
+        await sendFriendRequestWithNote(u.username, `Join me on Parallax: ${url}`).catch(() => {});
+      }
+      setSentIds((prev) => ({ ...prev, [u.id]: true }));
+    } finally {
+      setSendingId(null);
+    }
+  }
+
+  const filtered = friends.filter((f) => {
+    const u = f.user || f;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (u.displayName || '').toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q);
+  });
+
   return (
-    <Modal title={`Invite friends to ${guild.name}`} subtitle="Send them this link or code. They can join from the “Add a server” menu too." onClose={onClose}>
-      <div className="invite-code-box">
-        <span className="invite-code" id="invite-code">
-          {current.code}
-        </span>
-        <button className="btn btn-primary btn-small" onClick={copy}>
-          {copied ? 'Copied!' : 'Copy'}
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+      <div className="modal invite-modal" role="dialog" aria-modal="true" aria-label={`Invite friends to ${guild.name}`}>
+        <button type="button" className="modal-close" aria-label="Close" onClick={onClose}>
+          <CloseIcon size={18} />
         </button>
-      </div>
-      <div className="field">
-        <label htmlFor="invite-url">INVITE LINK</label>
-        <input id="invite-url" readOnly value={url} onFocus={(e) => e.target.select()} />
-      </div>
-      {onCreate ? (
-        <div className="invite-options">
-          <div className="invite-options-row">
-            <div className="field">
-              <label htmlFor="invite-expiry">EXPIRE AFTER</label>
-              <select id="invite-expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-                <option value="0">Never</option>
-                <option value="1">1 hour</option>
-                <option value="24">1 day</option>
-                <option value="168">7 days</option>
-                <option value="720">30 days</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="invite-max-uses">MAX NUMBER OF USES</label>
-              <select id="invite-max-uses" value={maxUses} onChange={(e) => setMaxUses(e.target.value)}>
-                <option value="0">No limit</option>
-                <option value="1">1 use</option>
-                <option value="5">5 uses</option>
-                <option value="10">10 uses</option>
-                <option value="25">25 uses</option>
-              </select>
-            </div>
-          </div>
-          <label className="invite-temp-toggle">
-            <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
-            <span>
-              <strong>Grant temporary membership</strong>
-              <small>Temporary members are removed when they go offline, unless they were given a role.</small>
-            </span>
-          </label>
-          {error ? <div className="auth-error">{error}</div> : null}
-          <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={generate}>
-            {busy ? 'Generating…' : 'Generate New Link'}
-          </button>
+        <h2 className="modal-title">Invite friends to {guild.name}</h2>
+        <p className="modal-subtitle invite-subtitle">
+          Recipients will land in {targetChannel ? `# ${targetChannel}` : 'your server'}
+        </p>
+        <div className="invite-friend-search">
+          <SearchIcon size={16} />
+          <input
+            aria-label="Search for friends"
+            placeholder="Search for friends"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
-      ) : null}
-      <p className="invite-hint">
-        Share this link with anyone. {current.expiresAt ? `This link expires ${new Date(current.expiresAt).toLocaleString()}.` : 'This link does not expire.'}
-        {current.temporary ? ' Temporary membership is on.' : ''}
-      </p>
-    </Modal>
+        <div className="invite-friend-list" data-testid="invite-friend-list">
+          {filtered.length === 0 ? (
+            <div className="invite-friend-empty">
+              {friends.length === 0 ? 'Add some friends first, or share the invite link below.' : 'No friends match that search.'}
+            </div>
+          ) : (
+            filtered.map((f) => {
+              const u = f.user || f;
+              const sent = !!sentIds[u.id];
+              return (
+                <div className="invite-friend-row" key={u.id} data-testid={`invite-friend-${u.id}`}>
+                  <Avatar user={u} size={32} status={u.status || null} />
+                  <span className="invite-friend-text">
+                    <strong>{u.displayName || u.username}</strong>
+                    <span>@{u.username}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={`btn btn-small invite-friend-btn ${sent ? 'is-sent' : 'btn-primary'}`}
+                    disabled={sent || sendingId === u.id}
+                    onClick={() => inviteFriend(f)}
+                  >
+                    {sent ? 'Sent' : 'Invite'}
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
+        <div className="invite-other">
+          <div className="invite-other-title">Or, send a server invite link to a friend</div>
+          <div className="invite-code-row">
+            <span className="invite-code-chip">
+              Code: <span id="invite-code">{codeLabel}</span>
+            </span>
+          </div>
+          <div className="invite-link-row">
+            <input id="invite-url" readOnly value={url} aria-label="Invite link" onFocus={(e) => e.target.select()} />
+            <button type="button" className="btn btn-primary btn-small" onClick={copy}>
+              {copied ? 'Copied!' : 'Copy'}
+            </button>
+          </div>
+          <p className="invite-hint">
+            Your invite link{current.expiresAt ? ` expires ${new Date(current.expiresAt).toLocaleString()}` : ' never expires'}.
+            {onCreate ? (
+              <button type="button" className="invite-edit-link" onClick={() => setEditOpen((v) => !v)}>
+                Edit invite link
+              </button>
+            ) : null}
+            {current.temporary ? ' Temporary membership is on.' : ''}
+          </p>
+        </div>
+        {onCreate ? (
+          <div className="invite-options">
+            <div className="invite-options-row">
+              <div className="field">
+                <label htmlFor="invite-expiry">EXPIRE AFTER</label>
+                <select id="invite-expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+                  <option value="0">Never</option>
+                  <option value="1">1 hour</option>
+                  <option value="24">1 day</option>
+                  <option value="168">7 days</option>
+                  <option value="720">30 days</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="invite-max-uses">MAX NUMBER OF USES</label>
+                <select id="invite-max-uses" value={maxUses} onChange={(e) => setMaxUses(e.target.value)}>
+                  <option value="0">No limit</option>
+                  <option value="1">1 use</option>
+                  <option value="5">5 uses</option>
+                  <option value="10">10 uses</option>
+                  <option value="25">25 uses</option>
+                </select>
+              </div>
+            </div>
+            <label className="invite-temp-toggle">
+              <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
+              <span>
+                <strong>Grant temporary membership</strong>
+                <small>Temporary members are removed when they go offline, unless they were given a role.</small>
+              </span>
+            </label>
+            {error ? <div className="auth-error">{error}</div> : null}
+            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={generate}>
+              {busy ? 'Generating…' : 'Generate New Link'}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -10471,6 +10568,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         <InviteModal
           invite={invite}
           guild={activeGuild || { name: 'your server' }}
+          channelName={(activeChannel && activeChannel.name) || (invite.channel && invite.channel.name) || null}
           onClose={() => setModal(null)}
           onCreate={async (opts) => {
             const channelId = (activeChannel && activeChannel.id) || invite.channelId || undefined;

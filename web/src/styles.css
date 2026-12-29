@@ -12081,3 +12081,67 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .event-preview-name { margin-top: 8px; font-size: 15px; font-weight: 700; color: var(--text-strong, #f2f3f5); }
 .event-preview-desc { margin-top: 2px; font-size: 12px; color: var(--muted, #949ba4); }
 .event-preview-where { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border, rgba(255,255,255,.06)); font-size: 13px; color: var(--text-normal, #dbdee1); }
+
+/* P1-9 Invite flow */
+.invite-modal { width: 460px; max-width: calc(100vw - 32px); padding: 20px 18px 16px; }
+.invite-subtitle { margin: 2px 0 12px; font-size: 13px; color: var(--muted, #949ba4); }
+.invite-friend-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong, rgba(255,255,255,.1));
+  background: var(--lower, #1e1f22);
+  color: var(--muted, #949ba4);
+}
+.invite-friend-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text-normal, #dbdee1); font-size: 13px; outline: none; }
+.invite-friend-list { max-height: 260px; overflow-y: auto; margin-top: 8px; }
+.invite-friend-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; }
+.invite-friend-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.invite-friend-text strong { font-size: 13px; font-weight: 600; color: var(--text-strong, #f2f3f5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite-friend-text span { font-size: 11px; color: var(--muted, #949ba4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite-friend-btn { min-width: 64px; }
+.invite-friend-btn.is-sent { background: transparent; color: var(--muted, #949ba4); }
+.invite-friend-empty { padding: 18px 6px; font-size: 12px; color: var(--muted, #949ba4); text-align: center; }
+.invite-other { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border, rgba(255,255,255,.06)); }
+.invite-other-title { font-size: 13px; font-weight: 600; color: var(--text-strong, #f2f3f5); margin-bottom: 8px; }
+.invite-link-row { display: flex; gap: 8px; }
+.invite-link-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong, rgba(255,255,255,.1));
+  background: var(--lower, #1e1f22);
+  color: var(--text-normal, #dbdee1);
+  font-size: 13px;
+}
+.invite-edit-link { margin-left: 6px; border: 0; background: transparent; color: #5865f2; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.invite-code-row { margin-bottom: 6px; }
+.invite-code-chip { display: inline-flex; gap: 4px; padding: 2px 8px; border-radius: 6px; background: rgba(255,255,255,.06); font-size: 12px; color: var(--text-normal, #dbdee1); }
+
+/* P1-9 Server Settings > Invites active table */
+.gs-invites-table-head { margin-bottom: 8px; }
+.gs-invites-title { font-size: 20px; font-weight: 700; color: var(--text-strong, #f2f3f5); }
+.gs-invites-desc { margin-top: 2px; font-size: 13px; color: var(--muted, #949ba4); }
+.gs-invites-table { display: flex; flex-direction: column; }
+.gs-invites-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.6fr) minmax(90px, 1fr) 60px 120px minmax(80px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border, rgba(255,255,255,.06));
+  font-size: 13px;
+  color: var(--text-normal, #dbdee1);
+}
+.gs-invites-row-head { font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--muted, #949ba4); }
+.gs-invites-inviter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gs-invites-inviter-text { display: flex; flex-direction: column; min-width: 0; }
+.gs-invites-inviter-text strong { font-size: 13px; font-weight: 600; color: var(--text-strong, #f2f3f5); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-invites-inviter-text small { font-size: 11px; color: var(--muted, #949ba4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-invite-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.gs-invites-roles { color: var(--muted, #949ba4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-invites-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+@media (max-width: 760px) { .gs-invites-row { grid-template-columns: 1fr auto; } .gs-invites-row > :nth-child(2), .gs-invites-row > :nth-child(4), .gs-invites-row > :nth-child(5) { display: none; } }

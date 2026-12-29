@@ -2419,33 +2419,61 @@ function InvitesTab({ guild, toast }) {
       <div className="settings-row-hint">
         Temporary members are removed when they go offline, unless they were given a role.
       </div>
-      <div className="settings-subhead">Active invites</div>
+      <div className="gs-invites-table-head">
+        <div className="gs-invites-head-left">
+          <div className="gs-invites-title">Invites</div>
+          <div className="gs-invites-desc">Create an invite link anyone can use to join, or invite friends directly.</div>
+        </div>
+      </div>
+      <div className="settings-subhead">Active invite links</div>
       {state.loading ? (
         <Spinner size={22} />
       ) : list.length === 0 ? (
         <div className="gs-empty">No active invite links. Create one above to start inviting people.</div>
       ) : (
-        <div className="gs-table">
-          {list.map((inv) => (
-            <div className="gs-table-row" key={inv.code}>
-              <span className="gs-invite-code">{inv.code}</span>
-              <span className="gs-table-main">
-                <strong>{inv.channel ? `#${inv.channel.name}` : '—'}</strong>
-                <span className="settings-muted">
-                  {inv.uses || 0} / {inv.maxUses ? inv.maxUses : '∞'} uses ·{' '}
-                  {inv.expiresAt ? `expires ${fmtDate(inv.expiresAt)}` : 'never expires'}
-                  {inv.temporary ? ' · temporary' : ''}
+        <div className="gs-invites-table" data-testid="gs-invites-table">
+          <div className="gs-invites-row gs-invites-row-head">
+            <span>Inviter</span>
+            <span>Invite Code</span>
+            <span>Uses</span>
+            <span>Expires</span>
+            <span>Roles</span>
+            <span />
+          </div>
+          {list.map((inv) => {
+            const exp = inv.expiresAt ? Math.max(0, inv.expiresAt - Date.now()) : null;
+            const parts = exp != null
+              ? [
+                  String(Math.floor(exp / 86400000)).padStart(2, '0'),
+                  String(Math.floor((exp % 86400000) / 3600000)).padStart(2, '0'),
+                  String(Math.floor((exp % 3600000) / 60000)).padStart(2, '0'),
+                  String(Math.floor((exp % 60000) / 1000)).padStart(2, '0'),
+                ]
+              : null;
+            return (
+              <div className="gs-invites-row" key={inv.code}>
+                <span className="gs-invites-inviter">
+                  <Avatar user={inv.inviter || { id: inv.inviterId || inv.code, username: inv.inviter ? inv.inviter.username : '—' }} size={28} />
+                  <span className="gs-invites-inviter-text">
+                    <strong>{inv.inviter ? inv.inviter.displayName || inv.inviter.username : '—'}</strong>
+                    <small>{inv.channel ? `#${inv.channel.name}` : '—'}</small>
+                  </span>
                 </span>
-              </span>
-              <span className="settings-muted">{inv.inviter ? inv.inviter.username : ''}</span>
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => copy(inv.code)}>
-                <CopyIcon size={14} /> Copy
-              </button>
-              <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(inv)}>
-                Revoke
-              </button>
-            </div>
-          ))}
+                <span className="gs-invite-code">{inv.code}</span>
+                <span>{inv.uses || 0}</span>
+                <span>{parts ? `${parts[0]}:${parts[1]}:${parts[2]}:${parts[3]}` : 'Never'}</span>
+                <span className="gs-invites-roles">{inv.roles ? inv.roles.map((r) => r.name || r).join(', ') : '—'}</span>
+                <span className="gs-invites-row-actions">
+                  <button type="button" className="btn btn-ghost btn-small" onClick={() => copy(inv.code)} title="Copy invite link">
+                    <CopyIcon size={14} />
+                  </button>
+                  <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(inv)}>
+                    Revoke
+                  </button>
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

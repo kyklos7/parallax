@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
-import { CloseIcon, SearchIcon } from '../icons.jsx';
-import { fetchGuildThreads, searchAll, searchChannel, searchGuild } from '../api.js';
+import { CloseIcon, HashIcon, SearchIcon } from '../icons.jsx';
+import { fetchGuild, fetchGuildThreads, searchAll, searchChannel, searchGuild } from '../api.js';
 
 function toEpoch(value, endOfDay) {
   if (!value) return undefined;
@@ -36,7 +36,319 @@ function parseQuery(text) {
   return out;
 }
 
-export default function SearchPanel({ guild, channel, guilds, dms, user, onClose, onJump, toast }) {
+const HAS_OPTIONS = [
+  ['image', 'image'],
+  ['video', 'video'],
+  ['link', 'link'],
+  ['file', 'file'],
+  ['embed', 'embed'],
+  ['sound', 'sound'],
+  ['poll', 'poll'],
+  ['sticker', 'sticker'],
+  ['forward', 'forward'],
+];
+
+const AUTHOR_TYPES = [
+  ['', 'Any author type'],
+  ['user', 'User'],
+  ['bot', 'Bot'],
+  ['webhook', 'Webhook'],
+];
+
+const HAS_ROWS = [
+  { key: 'link', label: 'Link', desc: 'Messages that contain links' },
+  { key: 'embed', label: 'Embed', desc: 'Messages that contain embeds' },
+  { key: 'file', label: 'File', desc: 'Messages that contain files' },
+  { key: 'image', label: 'Image', desc: 'Messages that contain images' },
+  { key: 'video', label: 'Video', desc: 'Messages that contain videos' },
+  { key: 'sound', label: 'Sound', desc: 'Messages that contain audio' },
+  { key: 'poll', label: 'Poll', desc: 'Messages that contain polls' },
+  { key: 'sticker', label: 'Sticker', desc: 'Messages that contain stickers' },
+  { key: 'forward', label: 'Forward', desc: 'Messages that were forwarded' },
+];
+
+function FiltersDropdown({ guild, onPick, onMore, onClose }) {
+  const rows = [];
+  if (guild) {
+    rows.push({ icon: 'user', title: 'From a specific user', sub: 'from: user', action: () => onPick('from: ') });
+    rows.push({ icon: 'hash', title: 'Sent in a specific channel', sub: 'in: channel', action: () => onPick('in: ') });
+  }
+  rows.push({ icon: 'clip', title: 'Includes a specific type of data', sub: 'has: link, embed or file', action: () => onPick('has: ') });
+  if (guild) {
+    rows.push({ icon: 'at', title: 'Mentions a specific user', sub: 'mentions: user', action: () => onPick('mentions: ') });
+  }
+  rows.push({ icon: 'sliders', title: 'More filters', sub: 'dates, author type, and more', action: () => onMore() });
+  return (
+    <div className="search-filters-dropdown" data-testid="search-filters-dropdown" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="search-filters-dropdown-title">Filters</div>
+      {rows.map((r) => (
+        <button
+          key={r.title}
+          type="button"
+          className="search-filters-row"
+          data-testid={`search-filter-${r.sub.split(':')[0]}`}
+          onClick={() => {
+            r.action();
+            onClose?.();
+          }}
+        >
+          <span className="search-filters-row-icon" aria-hidden="true">
+            {r.icon === 'user' ? <span className="sfa-user" /> : null}
+            {r.icon === 'hash' ? <HashIcon size={16} /> : null}
+            {r.icon === 'clip' ? <span className="sfa-clip" /> : null}
+            {r.icon === 'at' ? <span className="sfa-at">@</span> : null}
+            {r.icon === 'sliders' ? <span className="sfa-sliders" /> : null}
+          </span>
+          <span className="search-filters-row-text">
+            <span className="search-filters-row-title">{r.title}</span>
+            <span className="search-filters-row-sub">{r.sub}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function FiltersPanel({
+  guild,
+  members,
+  channels,
+  threads,
+  fromId,
+  setFromId,
+  inId,
+  setInId,
+  mentionsId,
+  setMentionsId,
+  has,
+  setHas,
+  authorType,
+  setAuthorType,
+  pinned,
+  setPinned,
+  after,
+  setAfter,
+  before,
+  setBefore,
+  hasDate,
+  setHasDate,
+  onClear,
+  onCancel,
+  onApply,
+}) {
+  const [openMenu, setOpenMenu] = useState(null);
+  const [fromQuery, setFromQuery] = useState('');
+  const [inQuery, setInQuery] = useState('');
+  const [mentionsQuery, setMentionsQuery] = useState('');
+  const [authorQuery, setAuthorQuery] = useState('');
+
+  const fromLabel = members.find((m) => m.user && m.user.id === fromId)
+    ? (members.find((m) => m.user.id === fromId).nickname || members.find((m) => m.user.id === fromId).user.displayName || members.find((m) => m.user.id === fromId).user.username)
+    : '';
+  const inLabel = channels.find((c) => c.id === inId)
+    ? `#${channels.find((c) => c.id === inId).name}`
+    : threads.find((t) => t.id === inId)
+      ? `#${threads.find((t) => t.id === inId).name} (thread)`
+      : '';
+  const mentionsLabel = members.find((m) => m.user && m.user.id === mentionsId)
+    ? (members.find((m) => m.user.id === mentionsId).nickname || members.find((m) => m.user.id === mentionsId).user.displayName || members.find((m) => m.user.id === mentionsId).user.username)
+    : '';
+  const hasLabel = (HAS_ROWS.find((r) => r.key === has) || {}).label || '';
+
+  const userRows = (query, value, setValue, setOpen, emptyLabel) => {
+    const q = query.trim().toLowerCase();
+    const filtered = members.filter((m) => m.user && (!q || String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase().includes(q)));
+    return (
+      <div className="fp-menu" role="listbox">
+        <button type="button" className="fp-menu-row fp-menu-clear" onClick={() => { setValue(''); setOpen(null); }}>
+          {emptyLabel}
+        </button>
+        {filtered.slice(0, 30).map((m) => (
+          <button
+            type="button"
+            key={m.user.id}
+            className={`fp-menu-row ${value === m.user.id ? 'active' : ''}`}
+            onClick={() => { setValue(m.user.id); setOpen(null); }}
+          >
+            <Avatar user={m.user} size={20} />
+            <span>{m.nickname || m.user.displayName || m.user.username}</span>
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="filters-panel" role="dialog" aria-label="Filters" data-testid="filters-panel">
+      <div className="fp-head">
+        <h3>Filters</h3>
+        <button type="button" className="icon-btn" aria-label="Close filters" onClick={onCancel}>
+          <CloseIcon size={18} />
+        </button>
+      </div>
+      <div className="fp-body">
+        <div className="fp-field">
+          <div className="fp-label">From</div>
+          <div className="fp-desc">Sent by any of the selected users</div>
+          <div className="fp-control">
+            <input
+              aria-label="From user"
+              placeholder="ex. kyklos7"
+              value={openMenu === 'from' ? fromQuery : fromLabel}
+              onFocus={() => { setOpenMenu('from'); setFromQuery(''); }}
+              onChange={(e) => { setFromQuery(e.target.value); if (e.target.value && !fromId) setOpenMenu('from'); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && fromQuery.trim()) { const hit = members.find((m) => m.user && String(m.user.username).toLowerCase() === fromQuery.trim().toLowerCase()); if (hit) { setFromId(hit.user.id); setOpenMenu(null); } } }}
+            />
+            <span className="fp-caret" aria-hidden="true">
+              ▾
+            </span>
+            {openMenu === 'from' ? <div className="fp-menu-wrap">{userRows(fromQuery, fromId, setFromId, setOpenMenu, 'From anyone')}</div> : null}
+          </div>
+        </div>
+
+        <div className="fp-field">
+          <div className="fp-label">Has</div>
+          <div className="fp-desc">Includes any of the selected types of data</div>
+          <div className="fp-control">
+            <input
+              aria-label="Has"
+              placeholder="Any content"
+              value={openMenu === 'has' ? has : hasLabel}
+              readOnly
+              onFocus={() => setOpenMenu('has')}
+              onClick={() => setOpenMenu('has')}
+            />
+            <span className="fp-caret" aria-hidden="true">
+              ▾
+            </span>
+            {openMenu === 'has' ? (
+              <div className="fp-menu-wrap">
+                <div className="fp-menu" role="listbox">
+                  <button type="button" className="fp-menu-row fp-menu-clear" onClick={() => { setHas(''); setOpenMenu(null); }}>
+                    Any content
+                  </button>
+                  {HAS_ROWS.map((r) => (
+                    <button
+                      type="button"
+                      key={r.key}
+                      className={`fp-menu-row ${has === r.key ? 'active' : ''}`}
+                      onClick={() => { setHas(r.key); setOpenMenu(null); }}
+                    >
+                      <span className="fp-menu-row-main">
+                        <span className="fp-menu-row-label">{r.label}</span>
+                        <span className="fp-menu-row-desc">{r.desc}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="fp-field">
+          <div className="fp-label">Mentions</div>
+          <div className="fp-desc">Mentions any of the selected users</div>
+          <div className="fp-control">
+            <input
+              aria-label="Mentions user"
+              placeholder="ex. kyklos7"
+              value={openMenu === 'mentions' ? mentionsQuery : mentionsLabel}
+              onFocus={() => { setOpenMenu('mentions'); setMentionsQuery(''); }}
+              onChange={(e) => { setMentionsQuery(e.target.value); setOpenMenu('mentions'); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && mentionsQuery.trim()) { const hit = members.find((m) => m.user && String(m.user.username).toLowerCase() === mentionsQuery.trim().toLowerCase()); if (hit) { setMentionsId(hit.user.id); setOpenMenu(null); } } }}
+            />
+            <span className="fp-caret" aria-hidden="true">
+              ▾
+            </span>
+            {openMenu === 'mentions' ? <div className="fp-menu-wrap">{userRows(mentionsQuery, mentionsId, setMentionsId, setOpenMenu, 'Mentions anyone')}</div> : null}
+          </div>
+        </div>
+
+        <div className="fp-field">
+          <div className="fp-label">Date</div>
+          <div className="fp-desc">When the message was sent</div>
+          {!hasDate ? (
+            <button type="button" className="fp-date-add" onClick={() => { setHasDate(true); }}>
+              <span aria-hidden="true">+</span> Add date
+            </button>
+          ) : (
+            <>
+              <div className="fp-date-row">
+                <span>After</span>
+                <input type="date" aria-label="After date" value={after} onChange={(e) => setAfter(e.target.value)} />
+              </div>
+              <div className="fp-date-row">
+                <span>Before</span>
+                <input type="date" aria-label="Before date" value={before} onChange={(e) => setBefore(e.target.value)} />
+              </div>
+              <button type="button" className="fp-date-add fp-date-remove" onClick={() => { setHasDate(false); setAfter(''); setBefore(''); }}>
+                Remove date
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="fp-field">
+          <div className="fp-label">Author Type</div>
+          <div className="fp-desc">Sent by any of the selected types of author</div>
+          <div className="fp-control">
+            <input
+              aria-label="Author Type"
+              placeholder="ex. Bot"
+              value={openMenu === 'author' ? authorQuery : (AUTHOR_TYPES.find((a) => a[0] === authorType) || ['', ''])[1]}
+              onFocus={() => { setOpenMenu('author'); setAuthorQuery(''); }}
+              onChange={(e) => setAuthorQuery(e.target.value)}
+            />
+            <span className="fp-caret" aria-hidden="true">
+              ▾
+            </span>
+            {openMenu === 'author' ? (
+              <div className="fp-menu-wrap">
+                <div className="fp-menu" role="listbox">
+                  {AUTHOR_TYPES.filter((a) => !authorQuery.trim() || a[1].toLowerCase().includes(authorQuery.trim().toLowerCase())).map((a) => (
+                    <button
+                      type="button"
+                      key={a[0] || 'any'}
+                      className={`fp-menu-row ${authorType === a[0] ? 'active' : ''}`}
+                      onClick={() => { setAuthorType(a[0]); setOpenMenu(null); }}
+                    >
+                      {a[1]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="fp-field">
+          <div className="fp-label">Pinned</div>
+          <div className="fp-desc">If the message is pinned or not</div>
+          <label className="fp-check">
+            <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
+            <span>Pinned</span>
+          </label>
+        </div>
+      </div>
+      <div className="fp-foot">
+        <button type="button" className="fp-clear" onClick={onClear}>
+          Clear Filters
+        </button>
+        <div className="fp-foot-right">
+          <button type="button" className="fp-cancel" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="fp-apply" data-testid="filters-apply" onClick={onApply}>
+            Apply Filters
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function SearchPanel({ guild, channel, guilds, dms, user, onClose, onJump, toast, initialThread }) {
   const [text, setText] = useState('');
   const [scope, setScope] = useState(guild ? 'guild' : 'all');
   const [fromId, setFromId] = useState('');
@@ -47,12 +359,38 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
   const [sort, setSort] = useState('');
   const [after, setAfter] = useState('');
   const [before, setBefore] = useState('');
+  const [hasDate, setHasDate] = useState(false);
+  const [authorType, setAuthorType] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersPanel, setFiltersPanel] = useState(false);
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const [state, setState] = useState({ loading: false, error: '', results: [], total: 0, query: '' });
   const [threads, setThreads] = useState([]);
+  const [members, setMembers] = useState([]);
   const lastParamsRef = useRef(null);
+  const searchWrapRef = useRef(null);
+  const inputRef = useRef(null);
 
-  const members = guild?.members || [];
+  const membersSource = guild?.members || [];
   const channels = (guild?.channels || []).filter((c) => c.type !== 4);
+
+  useEffect(() => {
+    if (guild?.members && guild.members.length) {
+      setMembers(guild.members);
+      return;
+    }
+    if (!guild?.id) return;
+    fetchGuild(guild.id)
+      .then((detail) => setMembers(Array.isArray(detail?.members) ? detail.members : []))
+      .catch(() => {});
+  }, [guild?.id, guild?.members]);
+
+  useEffect(() => {
+    if (initialThread) {
+      setInId(initialThread.id || '');
+      setThreads((prev) => (prev.some((t) => t.id === initialThread.id) ? prev : [...prev, initialThread]));
+    }
+  }, [initialThread?.id]);
 
   useEffect(() => {
     if (!guild?.id) {
@@ -69,8 +407,70 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
       cancelled = true;
     };
   }, [guild?.id]);
+
+  // Close the Filters dropdown when clicking outside the search box.
+  useEffect(() => {
+    if (!filtersOpen) return undefined;
+    const onDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) setFiltersOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [filtersOpen]);
+
+  // Autocomplete tokens typed in the search box: has:, from:, mentions:, in:
+  const tokenState = useMemo(() => {
+    const raw = String(text || '');
+    const m = /(?:^|\s)(has|from|mentions|in):([^\s]*)$/i.exec(raw);
+    if (!m) return null;
+    const key = m[1].toLowerCase();
+    const value = m[2].toLowerCase();
+    return { key, value, start: raw.length - (key.length + 1 + value.length) };
+  }, [text]);
+
+  const tokenOptions = useMemo(() => {
+    if (!tokenState) return [];
+    if (tokenState.key === 'has') {
+      return HAS_OPTIONS
+        .filter(([k]) => !tokenState.value || k.includes(tokenState.value))
+        .map(([k, label]) => ({ value: k, label, sub: `Messages with ${label}s` }));
+    }
+    if (tokenState.key === 'from' || tokenState.key === 'mentions') {
+      return members
+        .filter((m) => m.user && (!tokenState.value || String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase().includes(tokenState.value)))
+        .slice(0, 8)
+        .map((m) => ({
+          value: m.user.username,
+          label: m.nickname || m.user.displayName || m.user.username,
+          user: m.user,
+          sub: m.user.username,
+        }));
+    }
+    if (tokenState.key === 'in') {
+      const chans = channels
+        .filter((c) => !tokenState.value || String(c.name || '').toLowerCase().includes(tokenState.value))
+        .map((c) => ({ value: c.name, label: `# ${c.name}`, sub: null }));
+      const ths = threads
+        .filter((t) => !tokenState.value || String(t.name || '').toLowerCase().includes(tokenState.value))
+        .map((t) => ({ value: t.name, label: `# ${t.name}`, sub: 'thread' }));
+      return [...chans, ...ths].slice(0, 10);
+    }
+    return [];
+  }, [tokenState, members, channels, threads]);
+
+  function pickToken(opt) {
+    if (!tokenState) return;
+    const before = text.slice(0, tokenState.start);
+    const insert = `${tokenState.key}:${opt.value} `;
+    setText(`${before}${insert}`);
+    setSuggestOpen(false);
+    requestAnimationFrame(() => {
+      if (inputRef.current) inputRef.current.focus();
+    });
+  }
+
   const memberName = (id) => {
-    const m = members.find((x) => x.user && x.user.id === id);
+    const m = membersSource.find((x) => x.user && x.user.id === id) || members.find((x) => x.user && x.user.id === id);
     if (m) return m.nickname || m.user.displayName || m.user.username;
     const dmUser = dms.flatMap((d) => d.recipients || []).find((u) => u.id === id);
     return dmUser ? dmUser.displayName || dmUser.username : id;
@@ -110,6 +510,7 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
 
   async function run(e) {
     e?.preventDefault?.();
+    setFiltersPanel(false);
     const parsed = parseQuery(text);
     const params = {};
     if (parsed.q) params.q = parsed.q;
@@ -131,6 +532,7 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
     const afterV = toEpoch(after || parsed.after, false);
     if (afterV) params.after = afterV;
     if (sort) params.sort = sort;
+    if (authorType) params.author_type = authorType;
     params.limit = 25;
     params.context = 'false';
 
@@ -185,6 +587,8 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
     else onJump?.(`/channels/@me/${channelId || message.channelId}/${message.id}`);
   }
 
+  const activeFilterCount = [fromId, inId, mentionsId, has, authorType].filter(Boolean).length + (pinned ? 1 : 0) + (after || before ? 1 : 0);
+
   return (
     <aside className="search-panel" aria-label="Search">
       <div className="search-panel-head">
@@ -201,89 +605,202 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
         </button>
       </div>
       <form className="search-form" onSubmit={run}>
-        <input
-          aria-label="Search messages"
-          autoFocus
-          placeholder="Search messages — try from:alice in:general has:link (in: matches threads too)"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        <div className="search-filters">
-          <select aria-label="Search scope" value={scope} onChange={(e) => setScope(e.target.value)}>
+        <div className="search-input-wrap" ref={searchWrapRef}>
+          <div className="search-input-row">
+            <SearchIcon size={16} className="search-input-icon" />
+            <input
+              ref={inputRef}
+              aria-label="Search messages"
+              autoFocus
+              placeholder="Search"
+              value={text}
+              onFocus={() => setSuggestOpen(true)}
+              onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
+              onChange={(e) => {
+                setText(e.target.value);
+                setSuggestOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSuggestOpen(false);
+                  setFiltersOpen(false);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className={`search-filters-toggle ${filtersOpen || filtersPanel ? 'active' : ''}`}
+              data-testid="search-filters-toggle"
+              aria-label="Filters"
+              title="Filters"
+              onClick={() => setFiltersOpen((v) => !v)}
+            >
+              <span className="sfa-sliders" aria-hidden="true" />
+              {activeFilterCount ? <span className="search-filters-count">{activeFilterCount}</span> : null}
+            </button>
+          </div>
+          {filtersOpen ? (
+            <FiltersDropdown
+              guild={guild}
+              onPick={(token) => {
+                setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}${token}`);
+                requestAnimationFrame(() => {
+                  if (inputRef.current) {
+                    inputRef.current.focus();
+                    const len = inputRef.current.value.length;
+                    try {
+                      inputRef.current.setSelectionRange(len, len);
+                    } catch (err) {}
+                  }
+                });
+              }}
+              onMore={() => {
+                setFiltersOpen(false);
+                setFiltersPanel(true);
+              }}
+              onClose={() => setFiltersOpen(false)}
+            />
+          ) : null}
+          {tokenState && tokenOptions.length && suggestOpen ? (
+            <div className="search-autocomplete" data-testid="search-autocomplete">
+              {tokenOptions.map((opt) => (
+                <button
+                  type="button"
+                  key={`${tokenState.key}-${opt.value}`}
+                  className="search-ac-row"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickToken(opt)}
+                >
+                  {opt.user ? <Avatar user={opt.user} size={20} /> : <HashIcon size={16} />}
+                  <span className="search-ac-label">{opt.label}</span>
+                  {opt.sub ? <span className="search-ac-sub">{opt.sub}</span> : null}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <div className="search-form-row">
+          <select aria-label="Search scope" className="search-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
             {guild ? <option value="guild">This server</option> : null}
             {guild && channel && channel.type !== 4 ? <option value="channel">This channel</option> : null}
             <option value="all">All messages</option>
           </select>
-          {guild ? (
-            <>
-              <select aria-label="From user" value={fromId} onChange={(e) => setFromId(e.target.value)}>
-                <option value="">From anyone</option>
-                {members.map((m) => m.user && (
-                  <option key={m.user.id} value={m.user.id}>
-                    from {m.nickname || m.user.displayName || m.user.username}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="In channel" value={inId} onChange={(e) => setInId(e.target.value)}>
-                <option value="">In any channel</option>
-                {channels.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    in #{c.name}
-                  </option>
-                ))}
-                {threads.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    in #{t.name} (thread)
-                  </option>
-                ))}
-              </select>
-              <select aria-label="Mentions user" value={mentionsId} onChange={(e) => setMentionsId(e.target.value)}>
-                <option value="">Mentions anyone</option>
-                {members.map((m) => m.user && (
-                  <option key={m.user.id} value={m.user.id}>
-                    mentions {m.nickname || m.user.displayName || m.user.username}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="Has" value={has} onChange={(e) => setHas(e.target.value)}>
-                <option value="">Has anything</option>
-                <option value="link">link</option>
-                <option value="file">file</option>
-                <option value="image">image</option>
-                <option value="video">video</option>
-                <option value="sound">sound</option>
-                <option value="embed">embed</option>
-                <option value="mention">mention</option>
-              </select>
-              <label className="search-check">
-                <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> Pinned
-              </label>
-              <select aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value)}>
-                <option value="">Best match</option>
-                <option value="recent">Recent</option>
-              </select>
-              <label className="search-date">
-                After
-                <input type="date" aria-label="After date" value={after} onChange={(e) => setAfter(e.target.value)} />
-              </label>
-              <label className="search-date">
-                Before
-                <input type="date" aria-label="Before date" value={before} onChange={(e) => setBefore(e.target.value)} />
-              </label>
-            </>
-          ) : null}
+          <button type="submit" className="btn btn-primary btn-small search-submit" disabled={state.loading}>
+            {state.loading ? 'Searching…' : 'Search'}
+          </button>
         </div>
-        <button type="submit" className="btn btn-primary btn-small" disabled={state.loading}>
-          {state.loading ? 'Searching…' : 'Search'}
-        </button>
+        {activeFilterCount || sort ? (
+          <div className="search-active-filters">
+            {fromId ? (
+              <span className="search-chip">
+                from:{memberName(fromId)}
+                <button type="button" aria-label="Remove from filter" onClick={() => setFromId('')}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            {inId ? (
+              <span className="search-chip">
+                in:{channelName(inId)}
+                <button type="button" aria-label="Remove in filter" onClick={() => setInId('')}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            {mentionsId ? (
+              <span className="search-chip">
+                mentions:{memberName(mentionsId)}
+                <button type="button" aria-label="Remove mentions filter" onClick={() => setMentionsId('')}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            {has ? (
+              <span className="search-chip">
+                has:{has}
+                <button type="button" aria-label="Remove has filter" onClick={() => setHas('')}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            {authorType ? (
+              <span className="search-chip">
+                author:{authorType}
+                <button type="button" aria-label="Remove author filter" onClick={() => setAuthorType('')}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            {pinned ? (
+              <span className="search-chip">
+                pinned
+                <button type="button" aria-label="Remove pinned filter" onClick={() => setPinned(false)}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            {after || before ? (
+              <span className="search-chip">
+                date
+                <button type="button" aria-label="Remove date filter" onClick={() => { setAfter(''); setBefore(''); setHasDate(false); }}>
+                  ×
+                </button>
+              </span>
+            ) : null}
+            <select aria-label="Sort" className="search-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="">Best match</option>
+              <option value="recent">Recent</option>
+            </select>
+          </div>
+        ) : null}
       </form>
+
+      {filtersPanel ? (
+        <FiltersPanel
+          guild={guild}
+          members={members.length ? members : membersSource}
+          channels={channels}
+          threads={threads}
+          fromId={fromId}
+          setFromId={setFromId}
+          inId={inId}
+          setInId={setInId}
+          mentionsId={mentionsId}
+          setMentionsId={setMentionsId}
+          has={has}
+          setHas={setHas}
+          authorType={authorType}
+          setAuthorType={setAuthorType}
+          pinned={pinned}
+          setPinned={setPinned}
+          after={after}
+          setAfter={setAfter}
+          before={before}
+          setBefore={setBefore}
+          hasDate={hasDate}
+          setHasDate={setHasDate}
+          onClear={() => {
+            setFromId('');
+            setInId('');
+            setMentionsId('');
+            setHas('');
+            setAuthorType('');
+            setPinned(false);
+            setAfter('');
+            setBefore('');
+            setHasDate(false);
+          }}
+          onCancel={() => setFiltersPanel(false)}
+          onApply={(e) => run(e)}
+        />
+      ) : null}
 
       <div className="search-results">
         {state.error ? <div className="auth-error">{state.error}</div> : null}
         {state.loading ? (
           <div className="gs-empty">Searching…</div>
         ) : state.query === '' && state.results.length === 0 ? (
-          <div className="gs-empty">Use filters like from:, in:, mentions:, has:, before:, after:, pinned:, links:, files:.</div>
+          <div className="gs-empty">Search messages or use filters like from:, in:, mentions:, has:, before:, after:, pinned:.</div>
         ) : state.results.length === 0 && !state.error ? (
           <div className="gs-empty">No messages found. Try a different term or filter.</div>
         ) : (

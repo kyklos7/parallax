@@ -58,7 +58,7 @@ function runSearch(req, { channelIds, fixedChannelId = null }) {
   const sort = typeof req.query.sort === 'string' ? req.query.sort : terms.length ? 'relevance' : 'recent';
   const scope = typeof req.query.scope === 'string' ? req.query.scope : null;
 
-  const filtersPresent = !!(q || from.length || inList.length || mentions.length || has || pinned || links || files || during || before || after);
+  const filtersPresent = !!(q || from.length || inList.length || mentions.length || has || pinned || links || files || during || before || after || (req.query.author_type && String(req.query.author_type).trim()));
   if (!filtersPresent) throw httpError(400, 'q or at least one filter is required');
 
   let allowed = channelIds;
@@ -143,7 +143,19 @@ function runSearch(req, { channelIds, fixedChannelId = null }) {
       where.push("EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id AND a.content_type LIKE 'audio/%')");
     } else if (has === 'mention') {
       where.push("m.content LIKE '%<@%'");
+    } else if (has === 'poll') {
+      where.push('EXISTS (SELECT 1 FROM polls p WHERE p.message_id = m.id)');
+    } else if (has === 'forward') {
+      where.push('m.forwarded_from IS NOT NULL');
     } else throw httpError(400, 'Invalid has value');
+  }
+  const authorType = typeof req.query.author_type === 'string' ? req.query.author_type.toLowerCase() : '';
+  if (authorType === 'bot') {
+    where.push('EXISTS (SELECT 1 FROM users u WHERE u.id = m.author_id AND u.is_bot = 1)');
+  } else if (authorType === 'webhook') {
+    where.push('m.webhook_id IS NOT NULL');
+  } else if (authorType === 'user') {
+    where.push("m.webhook_id IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id = m.author_id AND COALESCE(u.is_bot, 0) = 0)");
   }
   if (before !== null) {
     where.push('m.created_at < ?');

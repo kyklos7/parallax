@@ -10641,12 +10641,16 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       ) : null}
       {searchOpen ? (
         <SearchPanel
+          initialThread={threadSearchTarget && threadSearchTarget.thread ? threadSearchTarget.thread : null}
           guild={guildDetail || activeGuild || null}
           channel={activeChannel || activeDm || null}
           guilds={guilds}
           dms={dms}
           user={user}
-          onClose={() => setSearchOpen(false)}
+          onClose={() => {
+            setSearchOpen(false);
+            setThreadSearchTarget(null);
+          }}
           onJump={(to) => {
             setSearchOpen(false);
             navigate(to);

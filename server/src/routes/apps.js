@@ -31,6 +31,7 @@ function botPublic(row) {
     name: row.name,
     description: row.description || '',
     icon: row.icon || null,
+    category: row.category || '',
     ownerId: row.owner_id,
     createdAt: row.created_at,
     botUser: user ? userWithLivePresence(user) : null,
@@ -107,9 +108,11 @@ function validateOptions(options) {
 
 router.get('/api/apps', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+  const category = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
   const rows = db.prepare('SELECT * FROM bots ORDER BY created_at ASC').all();
   const list = rows
     .filter((b) => !q || b.name.toLowerCase().includes(q) || (b.description || '').toLowerCase().includes(q))
+    .filter((b) => !category || (b.category || '').toLowerCase() === category)
     .map((b) => {
       const commands = db
         .prepare('SELECT * FROM app_commands WHERE application_id = ? ORDER BY created_at ASC')
@@ -127,7 +130,12 @@ router.post('/api/apps', authRequired, (req, res) => {
   const name = cleanText(body.name, { min: 2, max: 50, field: 'name' });
   const description = typeof body.description === 'string' ? body.description.trim().slice(0, 400) : '';
   const icon = typeof body.icon === 'string' && body.icon.trim() ? body.icon.trim().slice(0, 512) : null;
+  const APP_CATEGORIES = ['Games', 'Entertainment', 'Moderation and Tools', 'Social', 'Utilities'];
   const appId = snowflake();
+  const requestedCategory = typeof body.category === 'string' ? body.category.trim() : '';
+  const category = APP_CATEGORIES.includes(requestedCategory)
+    ? requestedCategory
+    : APP_CATEGORIES[Math.abs(Number.parseInt(appId, 10) || 0) % APP_CATEGORIES.length];
   const userId = snowflake();
   const suffix = crypto.randomBytes(3).toString('hex');
   const slug = name.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 16) || 'app';
@@ -140,9 +148,9 @@ router.post('/api/apps', authRequired, (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
     ).run(userId, username, `bot_${appId}@bots.local`, hashPassword(crypto.randomBytes(16).toString('hex')), name, icon, now);
     db.prepare(
-      `INSERT INTO bots (id, user_id, owner_id, name, description, icon, token_hash, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(appId, userId, req.user.id, name, description, icon, hashToken(token), now);
+      `INSERT INTO bots (id, user_id, owner_id, name, description, icon, token_hash, created_at, category)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(appId, userId, req.user.id, name, description, icon, hashToken(token), now, category);
   });
   create();
   const bot = db.prepare('SELECT * FROM bots WHERE id = ?').get(appId);

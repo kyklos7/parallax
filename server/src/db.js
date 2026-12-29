@@ -908,6 +908,27 @@ if (db.pragma('user_version', { simple: true }) < 27) {
   migrate();
 }
 
+// v28: App directory categories — bots.category drives the Discover -> Apps tabs.
+if (db.pragma('user_version', { simple: true }) < 28) {
+  const migrate = db.transaction(() => {
+    addColumn('bots', 'category', "category TEXT NOT NULL DEFAULT ''");
+    // Deterministic backfill so existing directory rows spread across the five
+    // app categories (Featured is the unfiltered view).
+    db.exec(`
+      UPDATE bots SET category = CASE (CAST(id AS INTEGER) % 5)
+        WHEN 0 THEN 'Games'
+        WHEN 1 THEN 'Entertainment'
+        WHEN 2 THEN 'Moderation and Tools'
+        WHEN 3 THEN 'Social'
+        ELSE 'Utilities'
+      END
+      WHERE category IS NULL OR category = '';
+    `);
+    db.pragma('user_version = 28');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

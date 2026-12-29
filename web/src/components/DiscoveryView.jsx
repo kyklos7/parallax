@@ -72,12 +72,14 @@ export default function DiscoveryView({ navigate, user, toast }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, category, rail]);
 
-  // Apps side of Discovery: community bots from the app directory.
+  // Apps side of Discovery: community bots from the app directory, filtered by
+  // the selected category tab (Featured = unfiltered).
+  const appCategory = appsTab === 'Featured' ? '' : appsTab;
   useEffect(() => {
     if (rail !== 'apps') return undefined;
     let alive = true;
     setApps((prev) => ({ ...prev, loading: true, error: '' }));
-    fetchAppDirectory(q.trim() || undefined)
+    fetchAppDirectory(q.trim() || undefined, appCategory || undefined)
       .then((list) => {
         if (alive) setApps({ loading: false, list: Array.isArray(list) ? list : [], error: '' });
       })
@@ -87,7 +89,7 @@ export default function DiscoveryView({ navigate, user, toast }) {
     return () => {
       alive = false;
     };
-  }, [rail, q]);
+  }, [rail, q, appCategory]);
 
   function submitSearch(e) {
     e.preventDefault();

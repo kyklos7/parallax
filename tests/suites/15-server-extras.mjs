@@ -268,4 +268,44 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     assert(!mine2.data.some((b) => b.id === 'early_supporter'), 'badge still listed');
     return 'theme accent normalized; profile self ok/other 403; badge assign+remove';
   });
+
+  await t.check('[C23] app directory category tabs: category field exposed, ?category filters, create defaults', async () => {
+    const games = await api(world, '/api/apps', {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `qa-cat-games-${world.tag}`, description: 'category filter app', category: 'Games' },
+    });
+    eq(games.status, 201, 'create games app');
+    eq(games.data.app.category, 'Games', 'requested category stored');
+    const utility = await api(world, '/api/apps', {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `qa-cat-util-${world.tag}`, description: 'category default app' },
+    });
+    eq(utility.status, 201, 'create default-category app');
+    assert(
+      ['Games', 'Entertainment', 'Moderation and Tools', 'Social', 'Utilities'].includes(utility.data.app.category),
+      'default category is a known tab',
+    );
+
+    const all = await api(world, '/api/apps');
+    eq(all.status, 200, 'directory list');
+    assert(all.data.some((a) => a.id === games.data.app.id && a.category === 'Games'), 'directory exposes category');
+    const filtered = await api(world, '/api/apps?category=Games');
+    eq(filtered.status, 200, 'filtered directory');
+    assert(filtered.data.some((a) => a.id === games.data.app.id), 'Games filter includes games app');
+    assert(filtered.data.every((a) => a.category === 'Games'), 'Games filter only returns Games apps');
+    assert(!filtered.data.some((a) => a.id === utility.data.app.id), 'Games filter excludes other-category app');
+    const other = await api(world, `/api/apps?category=${encodeURIComponent(utility.data.app.category)}`);
+    assert(other.data.some((a) => a.id === utility.data.app.id), 'matching tab includes app');
+    assert(!other.data.some((a) => a.id === games.data.app.id), 'other tab excludes games app');
+    const counts = {};
+    for (const cat of ['Games', 'Entertainment', 'Moderation and Tools', 'Social', 'Utilities']) {
+      const res = await api(world, `/api/apps?category=${encodeURIComponent(cat)}`);
+      counts[cat] = res.data.length;
+      assert(res.data.every((a) => a.category === cat), `${cat} filter only returns that category`);
+    }
+    assert(new Set(Object.values(counts)).size > 1, 'tabs return different lists');
+    return `category exposed; ?category filters (${Object.entries(counts).map(([k, v]) => `${k}:${v}`).join(', ')}); create default assigned`;
+  });
 }

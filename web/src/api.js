@@ -640,7 +640,13 @@ export const fetchMyReports = () => api('/api/reports/mine');
 // Apps, installations, webhooks, interactions
 // ---------------------------------------------------------------------------
 
-export const fetchAppDirectory = (q) => api(`/api/apps${q ? `?q=${encodeURIComponent(q)}` : ''}`, { token: '' });
+export const fetchAppDirectory = (q, category) => {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (category) params.set('category', category);
+  const qs = params.toString();
+  return api(`/api/apps${qs ? `?${qs}` : ''}`, { token: '' });
+};
 export const createApp = (payload) => api('/api/apps', { method: 'POST', body: payload });
 export const fetchMyApps = () => api('/api/apps/@me');
 export const fetchGuildApps = (guildId) => api(`/api/guilds/${guildId}/apps`);

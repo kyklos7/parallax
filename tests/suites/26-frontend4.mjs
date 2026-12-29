@@ -42,7 +42,7 @@ async function waitAttachDone(page, name, timeout = 15000) {
 export default async function frontend4Suite({ world, browser, t }) {
   const uiReg = await registerUser(world, 'ui4base', 'UI4 Base');
 
-  await t.check('[F4] register UI sends DOB + terms and lands in no-guild state', async () => {
+  await t.check('[F4] register UI sends terms (no DOB) and lands in no-guild state', async () => {
     const username = `qa_ui4_${world.tag}`;
     const email = `${username}@example.com`;
     const p = await newPage(browser);

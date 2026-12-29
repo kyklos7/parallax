@@ -243,6 +243,12 @@ export const ChatBubbleIcon = ({ size = 20, ...p }) => (
   </Svg>
 );
 
+export const AppsGlyphIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 4h6.2v6.2H4V4Zm9.8 0H20v6.2h-6.2V4ZM4 13.8h6.2V20H4v-6.2Zm9.8 0H20V20h-6.2v-6.2Z" fill="currentColor" />
+  </Svg>
+);
+
 export const VideoIcon = ({ size = 20, ...p }) => (
   <Svg size={size} {...p}>
     <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h7A2.5 2.5 0 0 1 15 6.5v2l3.6-2.1A1.4 1.4 0 0 1 21 7.5v9a1.4 1.4 0 0 1-2.4 1.1L15 15.5v2A2.5 2.5 0 0 1 12.5 20h-7A2.5 2.5 0 0 1 3 17.5v-11Z" fill="currentColor" />

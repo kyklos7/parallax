@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { CheckIcon, CopyIcon, PasskeyIcon, QrGlyph } from '../icons.jsx';
+import { AppsGlyphIcon, CheckIcon, CopyIcon, PasskeyIcon, QrGlyph, SearchIcon } from '../icons.jsx';
 import {
   acceptMessageRequest,
   addAuthorizedApp,
@@ -40,6 +40,7 @@ import {
   unblockUser,
   updateProfile,
 } from '../api.js';
+import { mediaUrl } from '../api.js';
 import { CONNECTION_TYPES } from '../lib/constants.js';
 import { storageGet, storageSet } from '../lib/storage.js';
 
@@ -1139,6 +1140,30 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
 // Connections
 // ---------------------------------------------------------------------------
 
+// Brand add-grid (Discord: "Add a new connection" tiles). Each tile seeds the
+// form below and focuses the Display name field; the existing form remains the
+// way to enter the handle/URL (OAuth handshakes are not wired in Parallax).
+const CONNECTION_BRANDS = [
+  { type: 'github', label: 'GitHub', glyph: 'GH', color: '#24292f' },
+  { type: 'twitch', label: 'Twitch', glyph: 'TW', color: '#9146ff' },
+  { type: 'youtube', label: 'YouTube', glyph: 'YT', color: '#ff0000' },
+  { type: 'spotify', label: 'Spotify', glyph: 'SP', color: '#1db954' },
+  { type: 'steam', label: 'Steam', glyph: 'ST', color: '#1b2838' },
+  { type: 'x', label: 'X', glyph: 'X', color: '#111111' },
+  { type: 'reddit', label: 'Reddit', glyph: 'RD', color: '#ff4500' },
+  { type: 'tiktok', label: 'TikTok', glyph: 'TT', color: '#111111' },
+  { type: 'roblox', label: 'Roblox', glyph: 'RB', color: '#e2231a' },
+  { type: 'epic', label: 'Epic Games', glyph: 'EP', color: '#2f2d2e' },
+  { type: 'riot', label: 'Riot Games', glyph: 'RG', color: '#d32936' },
+  { type: 'blizzard', label: 'Blizzard', glyph: 'BZ', color: '#0067b3' },
+  { type: 'website', label: 'Website', glyph: 'WWW', color: '#4e5058' },
+  { type: 'other', label: 'Other', glyph: '+', color: '#4e5058' },
+];
+const BRAND_BY_TYPE = Object.fromEntries(CONNECTION_BRANDS.map((b) => [b.type, b]));
+function brandMeta(type) {
+  return BRAND_BY_TYPE[String(type || '').toLowerCase()] || { label: String(type || 'Other'), glyph: String(type || '?').slice(0, 2).toUpperCase(), color: '#4e5058' };
+}
+
 export function ConnectionsSection({ toast }) {
   const [list, setList] = useState([]);
   const [type, setType] = useState('github');
@@ -1146,6 +1171,7 @@ export function ConnectionsSection({ toast }) {
   const [username, setUsername] = useState('');
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
+  const nameRef = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -1158,6 +1184,16 @@ export function ConnectionsSection({ toast }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  function pickBrand(type) {
+    setType(type);
+    if (!name) setName(brandMeta(type).label);
+    try {
+      nameRef.current && nameRef.current.focus();
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function add(e) {
     e.preventDefault();
@@ -1195,48 +1231,115 @@ export function ConnectionsSection({ toast }) {
     }
   }
 
+  const visibleCount = list.filter((c) => c.visibility).length;
   return (
-    <div className="settings-section">
+    <div className="settings-section conn-section">
       <p className="settings-muted">
-        Link your accounts so people can find you on other platforms. Connections are shown on your profile.
+        These are accounts from other platforms. Connecting them lets people find you on other platforms.
+        Connections are shown on your profile.
       </p>
-      <form className="sec-block" onSubmit={add}>
-        <div className="gs-inline gs-inline-wrap">
+
+      <div className="conn-block">
+        <div className="conn-block-title">Add a new connection</div>
+        <div className="conn-brand-grid" role="list" aria-label="Add a new connection" data-testid="conn-brand-grid">
+          {CONNECTION_BRANDS.map((b) => (
+            <button
+              key={b.type}
+              type="button"
+              role="listitem"
+              className={`conn-brand-tile ${type === b.type ? 'active' : ''}`}
+              aria-label={`Connect ${b.label}`}
+              aria-pressed={type === b.type}
+              title={b.label}
+              data-testid={`conn-brand-${b.type}`}
+              onClick={() => pickBrand(b.type)}
+            >
+              <span className="conn-brand-glyph" style={{ background: b.color }} aria-hidden="true">
+                {b.glyph}
+              </span>
+              <span className="conn-brand-name">{b.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <form className="sec-block conn-form" onSubmit={add} data-testid="conn-add-form">
+        <div className="conn-form-head">
+          <span className="conn-brand-glyph conn-form-glyph" style={{ background: brandMeta(type).color }} aria-hidden="true">
+            {brandMeta(type).glyph}
+          </span>
+          <strong>{brandMeta(type).label}</strong>
           <select aria-label="Connection type" value={type} onChange={(e) => setType(e.target.value)}>
             {CONNECTION_TYPES.map((t) => (
               <option key={t} value={t}>
-                {t}
+                {BRAND_BY_TYPE[t] ? BRAND_BY_TYPE[t].label : t}
               </option>
             ))}
           </select>
-          <input aria-label="Connection name" placeholder="Display name" value={name} onChange={(e) => setName(e.target.value)} />
-          <input aria-label="Connection username" placeholder="Username" value={username} onChange={(e) => setUsername(e.target.value)} />
+        </div>
+        <div className="conn-form-row">
+          <input
+            ref={nameRef}
+            aria-label="Connection name"
+            placeholder="Display name"
+            value={name}
+            maxLength={80}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <input
+            aria-label="Connection username"
+            placeholder="Username"
+            value={username}
+            maxLength={80}
+            onChange={(e) => setUsername(e.target.value)}
+          />
           <input aria-label="Connection URL" placeholder="https://…" value={url} onChange={(e) => setUrl(e.target.value)} />
           <button type="submit" className="btn btn-primary btn-small" disabled={busy}>
             Add Connection
           </button>
         </div>
       </form>
-      {list.length === 0 ? <p className="settings-muted">No connections yet.</p> : null}
-      {list.map((c) => (
-        <div className="sec-row" key={c.id}>
-          <span className="sec-row-main">
-            <strong>
-              {c.name} {c.username ? <span className="settings-muted">@{c.username}</span> : null}
-            </strong>
-            <span className="settings-muted">
-              {c.type}
-              {c.url ? ` · ${c.url}` : ''}
+
+      <div className="conn-count" data-testid="conn-count">
+        {list.length === 0 ? 'No connections yet.' : `${list.length} connection${list.length === 1 ? '' : 's'} · ${visibleCount} shown on profile`}
+      </div>
+      {list.map((c) => {
+        const brand = brandMeta(c.type);
+        return (
+          <div className={`conn-card ${c.visibility ? '' : 'conn-card-hidden'}`} key={c.id} data-testid={`conn-card-${c.type}`}>
+            <span className="conn-brand-glyph conn-card-glyph" style={{ background: brand.color }} aria-hidden="true">
+              {brand.glyph}
             </span>
-          </span>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => toggleVisibility(c)}>
-            {c.visibility ? 'Visible on profile' : 'Hidden'}
-          </button>
-          <button type="button" className="btn btn-danger btn-small" onClick={() => remove(c)}>
-            Remove
-          </button>
-        </div>
-      ))}
+            <span className="conn-card-main">
+              <strong className="conn-card-name">{c.name}</strong>
+              <span className="conn-card-sub">
+                {brand.label}
+                {c.username ? ` · @${c.username}` : ''}
+                {c.url ? ` · ${c.url}` : ''}
+              </span>
+            </span>
+            <label className="conn-card-toggle" title={c.visibility ? 'Shown on profile' : 'Hidden from profile'}>
+              <input
+                type="checkbox"
+                aria-label={`Display ${c.name} on profile`}
+                checked={!!c.visibility}
+                onChange={() => toggleVisibility(c)}
+              />
+              <span className="conn-card-switch" aria-hidden="true" />
+              <span className="conn-card-toggle-label">{c.visibility ? 'Display on profile' : 'Hidden'}</span>
+            </label>
+            <button
+              type="button"
+              className="conn-card-remove"
+              aria-label={`Remove ${c.name}`}
+              title="Remove connection"
+              onClick={() => remove(c)}
+            >
+              ×
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1248,6 +1351,8 @@ export function ConnectionsSection({ toast }) {
 export function AppsSection({ toast }) {
   const [apps, setApps] = useState([]);
   const [appId, setAppId] = useState('');
+  const [query, setQuery] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -1296,34 +1401,97 @@ export function AppsSection({ toast }) {
     }
   }
 
+  const filtered = apps.filter((a) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const hay = `${a.app?.name || ''} ${a.applicationId || ''} ${(a.scopes || []).join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  });
   return (
-    <div className="settings-section">
+    <div className="settings-section apps-section">
       <p className="settings-muted">Apps and bots you have authorized can use your account within the scopes you granted.</p>
-      <form className="sec-block gs-inline" onSubmit={authorize}>
-        <input aria-label="Application ID" placeholder="Application ID" value={appId} onChange={(e) => setAppId(e.target.value)} />
-        <button type="submit" className="btn btn-primary btn-small" disabled={!appId.trim()}>
-          Authorize App
+      <div className="apps-toolbar">
+        <div className="apps-search">
+          <SearchIcon size={16} />
+          <input
+            aria-label="Search authorized apps"
+            placeholder="Search authorized apps"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-small"
+          data-testid="apps-add-toggle"
+          aria-expanded={showAdd}
+          onClick={() => setShowAdd((v) => !v)}
+        >
+          {showAdd ? 'Close' : 'Add Application'}
         </button>
-      </form>
-      {apps.length === 0 ? (
-        <p className="settings-muted">You haven't authorized any apps yet.</p>
-      ) : (
-        apps.map((a) => (
-          <div className="sec-row" key={a.id}>
-            <span className="sec-row-main">
-              <strong>{a.app?.name || a.applicationId}</strong>
-              <span className="settings-muted">
-                Scopes: {(a.scopes || []).join(', ') || 'identify'} · authorized {new Date(a.createdAt).toLocaleDateString()}
-              </span>
-            </span>
-            <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(a)}>
-              Revoke
+      </div>
+      {showAdd ? (
+        <form className="sec-block apps-add-form" onSubmit={authorize} data-testid="apps-add-form">
+          <div className="apps-add-title">Authorize a new app</div>
+          <div className="conn-form-row">
+            <input
+              aria-label="Application ID"
+              placeholder="Application ID"
+              value={appId}
+              onChange={(e) => setAppId(e.target.value)}
+            />
+            <button type="submit" className="btn btn-primary btn-small" disabled={!appId.trim()}>
+              Authorize App
             </button>
           </div>
-        ))
+        </form>
+      ) : null}
+      {apps.length === 0 ? (
+        <div className="apps-empty" data-testid="apps-empty">
+          <span className="apps-empty-glyph" aria-hidden="true">
+            <AppsGlyphIcon size={34} />
+          </span>
+          <strong>You haven&apos;t authorized any apps yet.</strong>
+          <span className="settings-muted">
+            When you authorize an app, it will show up here with the permissions you granted.
+          </span>
+        </div>
+      ) : filtered.length === 0 ? (
+        <p className="settings-muted">No authorized apps match “{query.trim()}”.</p>
+      ) : (
+        filtered.map((a) => {
+          const scopes = a.scopes && a.scopes.length ? a.scopes : ['identify'];
+          return (
+            <div className="app-card" key={a.id} data-testid="authorized-app-card">
+              <span className="app-card-icon" aria-hidden="true">
+                {a.app?.icon ? <img src={mediaUrl(a.app.icon)} alt="" /> : <AppsGlyphIcon size={22} />}
+              </span>
+              <span className="app-card-main">
+                <strong className="app-card-name">{a.app?.name || a.applicationId}</strong>
+                <span className="app-card-sub">
+                  {a.app?.description || 'Authorized application'}
+                  {a.app?.id ? ` · ID ${a.app.id}` : a.applicationId ? ` · ID ${a.applicationId}` : ''}
+                </span>
+                <span className="app-card-scopes">
+                  {scopes.map((sc) => (
+                    <span className="app-scope-pill" key={sc}>
+                      {sc}
+                    </span>
+                  ))}
+                </span>
+                <span className="app-card-meta">
+                  Authorized {a.createdAt ? new Date(a.createdAt).toLocaleDateString() : '—'}
+                </span>
+              </span>
+              <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(a)}>
+                Deauthorize
+              </button>
+            </div>
+          );
+        })
       )}
       {apps.length > 0 ? (
-        <button type="button" className="btn btn-ghost btn-small" onClick={revokeAll}>
+        <button type="button" className="btn btn-ghost btn-small apps-revoke-all" onClick={revokeAll}>
           Revoke All Apps
         </button>
       ) : null}

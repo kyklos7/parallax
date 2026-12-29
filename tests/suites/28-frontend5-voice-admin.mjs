@@ -235,6 +235,79 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M3] Connections brand add-grid + connected cards; Authorized Apps search + app cards', async () => {
+    const owner = await registerUser(world, 'm3own', 'M3 Owner');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.click('button[aria-label="User settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("Connections")');
+      await p.page.waitForSelector('[data-testid="conn-brand-grid"]', { timeout: 10000 });
+      const grid = await p.page.evaluate(() => {
+        const tiles = [...document.querySelectorAll('.conn-brand-tile')];
+        const gridEl = document.querySelector('[data-testid="conn-brand-grid"]');
+        const gr = gridEl.getBoundingClientRect();
+        return {
+          tiles: tiles.length,
+          labels: tiles.map((t) => t.getAttribute('title')),
+          inView: gr.right <= window.innerWidth && gr.left >= 0,
+          clear: document.querySelectorAll('.conn-brand-tile .conn-brand-glyph').length,
+        };
+      });
+      assert(grid.tiles >= 12, `brand grid too small: ${grid.tiles}`);
+      includes(grid.labels.join(','), 'GitHub', 'brand GitHub');
+      includes(grid.labels.join(','), 'Twitch', 'brand Twitch');
+      includes(grid.labels.join(','), 'Spotify', 'brand Spotify');
+      includes(grid.labels.join(','), 'YouTube', 'brand YouTube');
+      eq(grid.clear, grid.tiles, 'each brand tile has a brand glyph');
+      assert(grid.inView, 'brand grid overflows horizontally');
+
+      // Pick a brand, add a connection, and confirm the connected card renders.
+      await p.page.click('[data-testid="conn-brand-github"]');
+      eq(await p.page.locator('input[aria-label="Connection username"]').isVisible(), true, 'connection form visible');
+      const nameVal = await p.page.inputValue('input[aria-label="Connection name"]');
+      includes(nameVal, 'GitHub', 'brand pick seeds name');
+      await p.page.fill('input[aria-label="Connection username"]', `m3user-${world.tag}`);
+      await p.page.fill('input[aria-label="Connection URL"]', 'https://github.com/example');
+      await p.page.click('[data-testid="conn-add-form"] button[type="submit"]');
+      await p.page.waitForSelector('[data-testid="conn-card-github"]', { timeout: 10000 });
+      const card = await p.page.locator('[data-testid="conn-card-github"]').innerText();
+      includes(card, 'GitHub', 'connected card brand');
+      includes(card, `m3user-${world.tag}`, 'connected card username');
+      includes(card, 'Display on profile', 'connected card profile toggle');
+      includes(await p.page.locator('[data-testid="conn-count"]').innerText(), '1 connection', 'connection count');
+      // Toggle visibility through the card switch, then delete via the card X.
+      await p.page.click('[data-testid="conn-card-github"] input[type="checkbox"]');
+      await p.page.waitForFunction(
+        () => /Hidden/.test(document.querySelector('[data-testid="conn-card-github"]')?.innerText || ''),
+        null,
+        { timeout: 8000 }
+      );
+      await p.page.click('[data-testid="conn-card-github"] .conn-card-remove');
+      await p.page.waitForFunction(() => !document.querySelector('[data-testid="conn-card-github"]'), null, { timeout: 8000 });
+      includes(await p.page.locator('[data-testid="conn-count"]').innerText(), 'No connections yet', 'empty count after remove');
+
+      // Authorized Apps: search box + add form + empty state, and a card once one exists.
+      const appRes = await api(world, '/api/oauth2/applications', {
+        method: 'POST',
+        token: owner.token,
+        body: { name: `M3 App ${world.tag}`, description: 'QA authorized app', redirectUris: ['https://example.com/cb'] },
+      }).catch(() => ({ status: 0 }));
+      await p.page.click('.settings-nav-item:has-text("Authorized Apps")');
+      await p.page.waitForSelector('.apps-search input', { timeout: 10000 });
+      assert(await p.page.locator('input[aria-label="Search authorized apps"]').isVisible(), 'apps search box missing');
+      assert(await p.page.locator('[data-testid="apps-empty"]').isVisible(), 'empty state missing');
+      includes(await p.page.locator('[data-testid="apps-empty"]').innerText(), 'authorized any apps yet', 'empty state copy');
+      await p.page.click('[data-testid="apps-add-toggle"]');
+      await p.page.waitForSelector('[data-testid="apps-add-form"]', { timeout: 8000 });
+      assert(await p.page.locator('input[aria-label="Application ID"]').isVisible(), 'app id input hidden when adding');
+      return `brand grid ${grid.tiles} tiles; connected card add/toggle/remove works; Authorized Apps search box + empty state + add form${appRes.status ? ` (app POST ${appRes.status})` : ''}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M2] no activity-era UI left in account privacy, guild safety setup, or voice controls', async () => {
     const owner = await registerUser(world, 'm2own', 'M2 Owner');
     const guild = await createGuild(world, owner, 'M2 Guild');

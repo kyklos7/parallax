@@ -595,12 +595,11 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
 
         {step === 1 ? (
           <div className="cw-body">
-            <h3 className="sa-h3">Default Channels</h3>
+            <h3 className="sa-h3">Set up the basics</h3>
             <div className="cw-two-col">
               <div>
                 <p className="sa-sub">
-                  Set default channels every member will see in their channel list when they join. Members can add more
-                  channels using Customization Questions.
+                  Tell us which channel has your server rules and which channel we should send announcements to!
                 </p>
                 <div className="cw-channel-groups">
                   {[

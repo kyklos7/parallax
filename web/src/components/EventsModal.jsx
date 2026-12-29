@@ -465,7 +465,7 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
   );
 }
 
-export default function EventsModal({ guild, user, onClose, toast }) {
+export default function EventsModal({ guild, user, onClose, toast, onOpenRoles }) {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showPast, setShowPast] = useState(false);
@@ -610,7 +610,18 @@ export default function EventsModal({ guild, user, onClose, toast }) {
             <div className="events-empty-title">There are no upcoming events.</div>
             <p className="events-empty-sub">Schedule an event for any planned activity in your server.</p>
             <p className="events-empty-sub">
-              You can give other people permission to create events in <span className="events-empty-link">Server Settings &gt; Roles</span>.
+              You can give other people permission to create events in{' '}
+              <button
+                type="button"
+                className="events-empty-link"
+                onClick={() => {
+                  onClose?.();
+                  onOpenRoles?.();
+                }}
+              >
+                Server Settings &gt; Roles
+              </button>
+              .
             </p>
           </div>
         ) : (

@@ -11317,7 +11317,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         />
       ) : null}
       {eventsOpen && activeGuild ? (
-        <EventsModal guild={guildDetail || activeGuild} user={user} onClose={() => setEventsOpen(false)} toast={showToast} />
+        <EventsModal
+          guild={guildDetail || activeGuild}
+          user={user}
+          onClose={() => setEventsOpen(false)}
+          toast={showToast}
+          onOpenRoles={() => {
+            setEventsOpen(false);
+            setGuildSettingsInitialSection('roles');
+            setGuildSettingsOpen(true);
+          }}
+        />
       ) : null}
       {forwardTarget ? (
         <ForwardModal

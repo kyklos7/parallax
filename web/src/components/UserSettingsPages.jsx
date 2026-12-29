@@ -284,26 +284,26 @@ export function DataPrivacyPage({ user, toast }) {
           <div className="us-data-note">
             <span className="us-status-title">Use data to make Parallax work</span>
             <span className="us-status-sub">
-              Parallax needs to store and process some data in order to provide the basic service, such as your messages, what servers you're in and your Direct Messages.
+              Parallax needs to store and process some data in order to provide you the basic Parallax service, such as your messages, what servers you're in and your Direct Messages. By using Parallax, you allow Parallax to provide this basic service. You can stop this by Disabling or Deleting your account.
             </span>
           </div>
           <Toggle
             label="Use data to improve Parallax"
-            hint="Allow Parallax to use anonymized usage information to understand and improve the service."
+            hint="Allow Parallax to use and process my information to understand and improve Parallax's services."
             checked={prefs.improve !== false}
             onChange={(v) => setPrefs({ ...prefs, improve: v })}
             testId="data-privacy-improve"
           />
           <Toggle
             label="Use data to personalize my Parallax experience"
-            hint="Allows Parallax to use information, such as who you talk to and what you play, to personalize the service for you."
+            hint="Allows Parallax to use information, such as who you talk to and what you play, to personalize Parallax for you."
             checked={prefs.personalize !== false}
             onChange={(v) => setPrefs({ ...prefs, personalize: v })}
             testId="data-privacy-personalize"
           />
           <Toggle
             label="Show my message content from Discoverable channels on web pages"
-            hint="Allow message content that you send in Discoverable channels to appear on web pages."
+            hint="Allow message content that you send in Discoverable channels to appear on web pages. Admins of Discoverable servers control which channels are Discoverable. These messages will appear as you wrote them, but won't show your username."
             checked={prefs.discoverWeb === true}
             onChange={(v) => setPrefs({ ...prefs, discoverWeb: v })}
             testId="data-privacy-discoverWeb"
@@ -358,20 +358,20 @@ export function DataPrivacyPage({ user, toast }) {
           <h3 className="app-h1">Sponsored Content</h3>
           <Toggle
             label="Use my Parallax activity to personalize Sponsored Content"
-            hint="Allows Parallax to personalize Sponsored Content using your Parallax activity."
+            hint="Allows us to personalize Sponsored Content using your Parallax activity, such as the games you play. If you opt out you may still see Sponsored Content, but they won't be personalized."
             checked={sponsored.activity !== false}
             onChange={(v) => setSponsored({ ...sponsored, activity: v })}
           />
           <Toggle
             label="Use third-party data to personalize Sponsored Content"
-            hint="Allows Parallax to personalize Sponsored Content using data we receive from advertisers."
+            hint="Allows us to personalize Sponsored Content using data we receive from advertisers and third-party data providers. If you opt out, you may still see Sponsored Content, but they won't be personalized using data from third parties."
             checked={sponsored.thirdParty !== false}
             onChange={(v) => setSponsored({ ...sponsored, thirdParty: v })}
           />
           <div className="us-info-row">
             <span className="us-status-copy">
               <span className="us-status-title">Manage Sponsored Content</span>
-              <span className="us-status-sub">Control the topics you see Sponsored Content about.</span>
+              <span className="us-status-sub">Parallax allows you to control seeing Sponsored Content associated with certain topics. If you hide a topic below, then you will see no Sponsored Content from the topic.</span>
             </span>
             <input className="us-search-input" placeholder="Search..." aria-label="Search sponsored topics" />
           </div>
@@ -381,7 +381,7 @@ export function DataPrivacyPage({ user, toast }) {
       {tab === 'profile' ? (
         <div className="settings-section">
           <h3 className="app-h1">Profile Privacy</h3>
-          <p className="app-sub">Control who can see your profile info — like your bio and connected accounts.</p>
+          <p className="app-sub">Control who can see your profile info — like your bio and connected accounts. Learn more</p>
           <div className="settings-subhead">Share my full profile with</div>
           <Radio
             name="profile-privacy"

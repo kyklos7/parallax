@@ -3327,8 +3327,8 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
       {kind === 'emojis' ? (
         <>
           <p className="expressions-desc expressions-lead">
-            Add up to 50 custom emoji that anyone can use in this server. Animated GIF emoji may be used by
-            members of this server.
+            Add up to 50 custom emoji that anyone can use in this server. Animated GIF emoji may be used by members
+            of this server.
           </p>
           <div className="expressions-head">
             <button
@@ -3499,7 +3499,7 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
         <>
           <p className="expressions-desc expressions-lead">
             Upload custom sound reactions that anyone in this server can use. All sounds are available to everyone in
-            this server.
+            this server, so pick sounds you're comfortable with everyone hearing.
           </p>
           <div className="expressions-head">
             <button

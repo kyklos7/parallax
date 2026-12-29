@@ -50,10 +50,12 @@ import {
   fetchTemplates,
   kickMember,
   mediaUrl,
+  addMemberRole,
   patchGuild,
   patchMember,
   patchOnboarding,
   patchSound,
+  removeMemberRole,
   patchRole,
   transferOwnership,
   unbanMember,
@@ -70,6 +72,7 @@ import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import {
   AUDIT_ACTIONS,
+  PERMISSION_DESCRIPTIONS,
   PERMISSION_GROUPS,
   auditActionLabel,
   hasPerm,
@@ -1001,17 +1004,30 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
   const [error, setError] = useState('');
   const [permQuery, setPermQuery] = useState('');
   const [dragRoleId, setDragRoleId] = useState(null);
+  const [tab, setTab] = useState('display');
+  const [members, setMembers] = useState(guild.members || []);
+  const [memberQuery, setMemberQuery] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
+  const [addQuery, setAddQuery] = useState('');
+  const [addPicked, setAddPicked] = useState(() => new Set());
+  const [addBusy, setAddBusy] = useState(false);
+  const [addConnOpen, setAddConnOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const list = await fetchRoles(guild.id);
+      const [list, mem] = await Promise.all([
+        fetchRoles(guild.id),
+        fetchMembers(guild.id).catch(() => null),
+      ]);
       setRoles(Array.isArray(list) ? list : []);
+      if (Array.isArray(mem)) setMembers(mem);
+      else if (Array.isArray(guild.members)) setMembers(guild.members);
     } catch (err) {
       setError(err.message || 'Could not load roles');
     } finally {
       setLoading(false);
     }
-  }, [guild.id]);
+  }, [guild.id, guild.members]);
 
   useEffect(() => {
     load();
@@ -1039,8 +1055,12 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
       hoist: !!selected.hoist,
       mentionable: !!selected.mentionable,
       permissions: String(selected.permissions || '0'),
+      style: selected.style || 'solid',
     });
     setError('');
+    setTab('display');
+    setPermQuery('');
+    setMemberQuery('');
   }, [selectedId, selected?.id]);
 
   async function addRole() {
@@ -1049,6 +1069,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
       const role = await createRole(guild.id, { name: 'new role', color: 0, hoist: false, mentionable: false });
       setRoles((prev) => [...prev, role]);
       setSelectedId(role.id);
+      setTab('display');
       toast('Role created', 'success');
       reloadGuild?.();
     } catch (err) {
@@ -1068,6 +1089,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
         hoist: !!draft.hoist,
         mentionable: !!draft.mentionable,
         permissions: draft.permissions,
+        style: draft.style || 'solid',
       };
       const updated = await patchRole(guild.id, selected.id, payload);
       setRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
@@ -1104,6 +1126,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
         hoist: !!role.hoist,
         mentionable: !!role.mentionable,
         permissions: String(role.permissions || '0'),
+        style: role.style || 'solid',
         position: role.position,
       });
       await load();
@@ -1149,7 +1172,6 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
     let aPos = role.position ?? 0;
     let bPos = other.position ?? 0;
     if (aPos === bPos) {
-      // Duplicate positions: normalise the whole list top-down first.
       aPos = list.length - idx;
       bPos = list.length - swapIdx;
     }
@@ -1164,8 +1186,64 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
     }
   }
 
-  async function createAndUpload() {
-    await load();
+  const roleMembers = useMemo(
+    () => (members || []).filter((m) => m && m.user && (m.roles || []).map(String).includes(String(selectedId))),
+    [members, selectedId]
+  );
+  const addCandidates = useMemo(() => {
+    const q = addQuery.trim().toLowerCase();
+    const already = new Set(roleMembers.map((m) => String(m.user.id)));
+    return (members || [])
+      .filter((m) => m && m.user && !already.has(String(m.user.id)))
+      .filter((m) => {
+        if (!q) return true;
+        return (
+          String(m.user.username || '').toLowerCase().includes(q) ||
+          String(m.user.displayName || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 60);
+  }, [members, roleMembers, addQuery]);
+  const filteredRoleMembers = useMemo(() => {
+    const q = memberQuery.trim().toLowerCase();
+    if (!q) return roleMembers;
+    return roleMembers.filter(
+      (m) =>
+        String(m.user.username || '').toLowerCase().includes(q) ||
+        String(m.user.displayName || '').toLowerCase().includes(q)
+    );
+  }, [roleMembers, memberQuery]);
+
+  async function addPickedMembers() {
+    if (!selected || !addPicked.size || addBusy) return;
+    setAddBusy(true);
+    try {
+      for (const uid of addPicked) {
+        await addMemberRole(guild.id, uid, selected.id);
+      }
+      setAddOpen(false);
+      setAddPicked(new Set());
+      setAddQuery('');
+      await load();
+      reloadGuild?.();
+      toast('Role assigned', 'success');
+    } catch (err) {
+      toast(err.message || 'Could not add members to this role');
+    } finally {
+      setAddBusy(false);
+    }
+  }
+
+  async function removeRoleMember(uid) {
+    if (!selected || !canManage) return;
+    try {
+      await removeMemberRole(guild.id, uid, selected.id);
+      await load();
+      reloadGuild?.();
+      toast('Member removed from role', 'success');
+    } catch (err) {
+      toast(err.message || 'Could not remove that member');
+    }
   }
 
   if (loading) return <div className="gs-pane"><Spinner /></div>;
@@ -1199,7 +1277,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
           </div>
         </div>
         <h3 className="gs-roles-empty-title">Organize your members</h3>
-        <p className="gs-roles-empty-sub">Use roles to group your members and assign permissions.</p>
+        <p className="gs-roles-empty-sub">Use roles to group your server members and assign permissions.</p>
         <button
           type="button"
           className="btn btn-primary gs-roles-empty-cta"
@@ -1219,7 +1297,7 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
           </span>
           <span className="gs-default-perms-copy">
             <strong>Default Permissions</strong>
-            <small>@everyone applies to all server members</small>
+            <small>@everyone · applies to all server members</small>
           </span>
           <span className="gs-default-perms-arrow" aria-hidden="true">
             ›
@@ -1229,62 +1307,90 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
     );
   }
 
+  const roleColor = draft ? draft.color || '#99aab5' : '#99aab5';
+  const roleLabel = draft ? draft.name || 'new role' : 'new role';
+  const previewStyleFor = (mode) => {
+    if (mode === 'solid') return { color: roleColor };
+    if (mode === 'gradient') return { color: 'transparent', background: `linear-gradient(90deg, ${roleColor}, #eb459e)`, WebkitBackgroundClip: 'text', backgroundClip: 'text' };
+    return { color: '#fff', background: 'linear-gradient(90deg,#5865f2,#eb459e,#faa81a,#3ba55c)', WebkitBackgroundClip: 'text', backgroundClip: 'text' };
+  };
+  const roleIconPreview = draft ? draft.icon : null;
+  const sampleThemes = [
+    { key: 'on', cls: 'rl-prev-on' },
+    { key: 'hover', cls: 'rl-prev-hover' },
+    { key: 'black', cls: 'rl-prev-black' },
+    { key: 'light', cls: 'rl-prev-light' },
+  ];
+  const permQ = permQuery.trim().toLowerCase();
+  const tLabel = (id) => (id === 'display' ? 'Display' : id === 'permissions' ? 'Permissions' : id === 'links' ? 'Links' : `Manage Members (${roleMembers.length})`);
+
   return (
-    <div className="gs-roles-layout">
-      <div className="gs-roles-list">
-        <div className="gs-roles-list-head">
-          <span>Roles</span>
-          <button type="button" className="btn btn-primary btn-small" disabled={!canManage} onClick={addRole}>
-            Create Role
+    <div className="gs-roles-layout gs-roles-v2">
+      <div className="gs-roles-list gs-role-rail">
+        <div className="gs-role-rail-head">
+          <button type="button" className="gs-role-back" onClick={() => setSelectedId(null)}>
+            <span aria-hidden="true">←</span> Back
+          </button>
+          <button
+            type="button"
+            className="gs-role-add"
+            aria-label="Create role"
+            title="Create Role"
+            disabled={!canManage}
+            onClick={addRole}
+          >
+            <PlusIcon size={18} />
           </button>
         </div>
-        {ordered.map((r) => {
-          const isEveryone = r.id === guild.id;
-          const idx = ordered.filter((x) => x.id !== guild.id).findIndex((x) => x.id === r.id);
-          return (
-            <div
-              key={r.id}
-              className={`gs-role-row ${r.id === selectedId ? 'active' : ''} ${dragRoleId === r.id ? 'dragging' : ''}`}
-              draggable={!isEveryone && canManage}
-              onDragStart={(e) => {
-                if (isEveryone || !canManage) return;
-                setDragRoleId(r.id);
-                try {
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', r.id);
-                } catch {
-                  /* ignore */
-                }
-              }}
-              onDragEnd={() => setDragRoleId(null)}
-              onDragOver={(e) => {
-                if (dragRoleId && dragRoleId !== r.id && !isEveryone) e.preventDefault();
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dragRoleId && !isEveryone) reorderRole(dragRoleId, r.id);
-                setDragRoleId(null);
-              }}
-            >
-              <button type="button" className="gs-role-main" onClick={() => setSelectedId(r.id)}>
-                <RoleIcon role={r} size={16} />
-                <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
-                <span className="gs-role-name">{r.name}</span>
-                {isEveryone ? <span className="gs-role-tag">default</span> : null}
-              </button>
-              {!isEveryone && canManage ? (
-                <span className="gs-role-order">
-                  <button type="button" aria-label={`Move ${r.name} up`} title="Move up" disabled={idx <= 0} onClick={() => moveRole(r, -1)}>
-                    ↑
-                  </button>
-                  <button type="button" aria-label={`Move ${r.name} down`} title="Move down" disabled={idx >= ordered.length - 2} onClick={() => moveRole(r, 1)}>
-                    ↓
-                  </button>
-                </span>
-              ) : null}
-            </div>
-          );
-        })}
+        <div className="gs-role-rail-list">
+          {ordered.map((r) => {
+            const isEveryone = r.id === guild.id;
+            const idx = ordered.filter((x) => x.id !== guild.id).findIndex((x) => x.id === r.id);
+            return (
+              <div
+                key={r.id}
+                className={`gs-role-row ${r.id === selectedId ? 'active' : ''} ${dragRoleId === r.id ? 'dragging' : ''}`}
+                draggable={!isEveryone && canManage}
+                onDragStart={(e) => {
+                  if (isEveryone || !canManage) return;
+                  setDragRoleId(r.id);
+                  try {
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', r.id);
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+                onDragEnd={() => setDragRoleId(null)}
+                onDragOver={(e) => {
+                  if (dragRoleId && dragRoleId !== r.id && !isEveryone) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragRoleId && !isEveryone) reorderRole(dragRoleId, r.id);
+                  setDragRoleId(null);
+                }}
+              >
+                <button type="button" className="gs-role-main" onClick={() => setSelectedId(r.id)}>
+                  <RoleIcon role={r} size={16} />
+                  <span className="gs-role-dot" style={{ background: permColor(r.color) }} />
+                  <span className="gs-role-name">{r.name}</span>
+                  {isEveryone ? <span className="gs-role-tag">default</span> : null}
+                </button>
+                {!isEveryone && canManage ? (
+                  <span className="gs-role-order">
+                    <button type="button" aria-label={`Move ${r.name} up`} title="Move up" disabled={idx <= 0} onClick={() => moveRole(r, -1)}>
+                      ↑
+                    </button>
+                    <button type="button" aria-label={`Move ${r.name} down`} title="Move down" disabled={idx >= ordered.length - 2} onClick={() => moveRole(r, 1)}>
+                      ↓
+                    </button>
+                  </span>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
       <div className="gs-role-editor">
         {!selected || !draft ? (
@@ -1292,136 +1398,345 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
         ) : (
           <>
             {error ? <div className="auth-error">{error}</div> : null}
-            <div className="field">
-              <label htmlFor="gs-role-name">ROLE NAME</label>
-              <input
-                id="gs-role-name"
-                value={draft.name}
-                disabled={!canManage || selected.id === guild.id}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label>ROLE ICON</label>
-              <div className="gs-role-icon-row">
-                <span className="gs-role-icon-preview" data-testid="role-icon-preview">
-                  {draft.icon ? <RoleIcon icon={draft.icon} size={22} /> : <span className="gs-role-icon-none">—</span>}
-                </span>
-                <label className={`btn btn-ghost btn-small ${!canManage ? 'disabled' : ''}`}>
-                  Upload Image
-                  <input
-                    type="file"
-                    hidden
-                    accept="image/png,image/jpeg,image/webp,image/gif"
-                    disabled={!canManage}
-                    aria-label="Upload role icon"
-                    onChange={async (e) => {
-                      const f = e.target.files && e.target.files[0];
-                      e.target.value = '';
-                      if (!f) return;
-                      try {
-                        const att = await uploadImage(f);
-                        setDraft((d) => ({ ...d, icon: att.url, iconDraft: '' }));
-                      } catch (err) {
-                        setError(err.message || 'Could not upload the role icon');
-                      }
-                    }}
-                  />
-                </label>
-                <input
-                  className="gs-role-icon-input"
-                  aria-label="Role icon emoji"
-                  placeholder="Emoji or text"
-                  maxLength={32}
-                  disabled={!canManage}
-                  value={draft.iconDraft || ''}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v.includes(':') || v.includes('/')) return;
-                    setDraft((d) => ({ ...d, iconDraft: v, icon: v.trim() ? v.trim() : null }));
-                  }}
-                />
-                {draft.icon ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-small"
-                    disabled={!canManage}
-                    onClick={() => setDraft((d) => ({ ...d, icon: null, iconDraft: '' }))}
-                  >
-                    Clear
-                  </button>
-                ) : null}
-              </div>
-              <div className="settings-row-hint">Upload a PNG/JPG/GIF/WebP, or use an emoji (up to 32 characters).</div>
-            </div>
-            <div className="field">
-              <label>ROLE COLOR</label>
-              <div className="gs-swatches">
-                {ROLE_COLORS.map((c) => (
-                  <button
-                    type="button"
-                    key={c}
-                    aria-label={`Color ${c}`}
-                    className={`gs-swatch ${draft.color.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
-                    style={{ background: c }}
-                    disabled={!canManage}
-                    onClick={() => setDraft({ ...draft, color: c })}
-                  />
-                ))}
-                <input
-                  type="color"
-                  aria-label="Custom role color"
-                  value={draft.color}
-                  disabled={!canManage}
-                  onChange={(e) => setDraft({ ...draft, color: e.target.value })}
-                />
+            <div className="gs-role-editor-head">
+              <div className="gs-role-editor-title">Edit Role — {selected.id === guild.id ? '@everyone' : selected.name}</div>
+              <div className="gs-role-editor-actions">
+                <button type="button" className="gs-role-more" aria-label="Role options" title="More">
+                  <MoreIcon size={18} />
+                </button>
               </div>
             </div>
-            <div className="gs-toggle-line">
-              <div>
-                <div className="gs-row-title">Display role members separately</div>
-                <div className="settings-row-hint">Show this role as its own group in the member list.</div>
-              </div>
-              <Toggle label="Hoist role" checked={draft.hoist} disabled={!canManage} onChange={(v) => setDraft({ ...draft, hoist: v })} />
-            </div>
-            <div className="gs-toggle-line">
-              <div>
-                <div className="gs-row-title">Allow anyone to @mention this role</div>
-              </div>
-              <Toggle label="Mentionable" checked={draft.mentionable} disabled={!canManage} onChange={(v) => setDraft({ ...draft, mentionable: v })} />
+            <div className="gs-role-tabs" role="tablist" aria-label="Role settings">
+              {['display', 'permissions', 'links', 'manage'].map((id) => (
+                <button
+                  type="button"
+                  key={id}
+                  role="tab"
+                  aria-selected={tab === id}
+                  className={`gs-role-tab ${tab === id ? 'active' : ''}`}
+                  onClick={() => setTab(id)}
+                >
+                  {tLabel(id)}
+                </button>
+              ))}
             </div>
 
-            <div className="settings-subhead">Permissions</div>
-            <input
-              className="gs-perm-search"
-              aria-label="Search permissions"
-              placeholder="Search permissions…"
-              value={permQuery}
-              onChange={(e) => setPermQuery(e.target.value)}
-            />
-            <div className="gs-perms">
-              {PERMISSION_GROUPS.map((group) => {
-                const q = permQuery.trim().toLowerCase();
-                const perms = group.perms.filter(([, label]) => !q || label.toLowerCase().includes(q));
-                if (!perms.length) return null;
-                return (
-                  <div key={group.name} className="gs-perm-group">
-                    <div className="gs-perm-group-title">{group.name}</div>
-                    {perms.map(([bit, label]) => (
-                      <div className="gs-perm-row" key={bit}>
-                        <span>{label}</span>
-                        <Toggle
-                          label={label}
-                          checked={hasPerm(draft.permissions, bit)}
+            {tab === 'display' ? (
+              <div className="gs-role-pane" role="tabpanel" aria-label="Display">
+                <div className="field">
+                  <label htmlFor="gs-role-name">Role name <span className="gs-req">*</span></label>
+                  <input
+                    id="gs-role-name"
+                    value={draft.name}
+                    disabled={!canManage || selected.id === guild.id}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  />
+                </div>
+                <div className="field">
+                  <label>Role Style</label>
+                  <div className="gs-role-style-grid" role="radiogroup" aria-label="Role style">
+                    {[
+                      { id: 'solid', label: 'Solid' },
+                      { id: 'gradient', label: 'Gradient' },
+                      { id: 'holographic', label: 'Holographic' },
+                    ].map((st) => (
+                      <button
+                        type="button"
+                        key={st.id}
+                        role="radio"
+                        aria-checked={(draft.style || 'solid') === st.id}
+                        className={`gs-role-style-tile ${(draft.style || 'solid') === st.id ? 'active' : ''}`}
+                        style={previewStyleFor(st.id)}
+                        disabled={!canManage}
+                        onClick={() => setDraft({ ...draft, style: st.id })}
+                      >
+                        <span className="gs-role-style-sample" style={st.id === 'solid' ? { color: roleColor } : undefined}>
+                          {roleLabel}
+                        </span>
+                        <span className="gs-role-style-foot">{st.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="settings-row-hint">
+                    Make certain roles magical. Solid, Gradient and Holographic styles are all free here.
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Role color <span className="gs-req">*</span></label>
+                  <div className="settings-row-hint">Members use the color of the highest role they have on the roles list.</div>
+                  <div className="gs-role-color-row">
+                    <span className="gs-role-color-sample" style={{ background: roleColor }}>
+                      <CheckIcon size={14} />
+                    </span>
+                    <label className="gs-role-eyedrop">
+                      <EditIcon size={14} />
+                      <input
+                        type="color"
+                        aria-label="Custom role color"
+                        value={draft.color}
+                        disabled={!canManage}
+                        onChange={(e) => setDraft({ ...draft, color: e.target.value })}
+                      />
+                    </label>
+                    <div className="gs-role-swatch-grid">
+                      {ROLE_COLORS.map((c) => (
+                        <button
+                          type="button"
+                          key={c}
+                          aria-label={`Color ${c}`}
+                          className={`gs-swatch ${draft.color.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
+                          style={{ background: c }}
                           disabled={!canManage}
-                          onChange={(v) => setDraft({ ...draft, permissions: setPerm(draft.permissions, bit, v) })}
+                          onClick={() => setDraft({ ...draft, color: c })}
                         />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="field">
+                  <label>Role icon</label>
+                  <div className="settings-row-hint">
+                    Upload an image under 256 KB or pick a custom emoji from this server. We recommend at least 64x64
+                    pixels. Members will see the icon for their highest role if they have multiple roles.
+                  </div>
+                  <div className="gs-role-icon-row">
+                    <span className="gs-role-icon-preview" data-testid="role-icon-preview">
+                      {draft.icon ? <RoleIcon icon={draft.icon} size={22} /> : <span className="gs-role-icon-none">—</span>}
+                    </span>
+                    <label className={`btn btn-primary btn-small ${!canManage ? 'disabled' : ''}`}>
+                      Choose Image
+                      <input
+                        type="file"
+                        hidden
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        disabled={!canManage}
+                        aria-label="Upload role icon"
+                        onChange={async (e) => {
+                          const f = e.target.files && e.target.files[0];
+                          e.target.value = '';
+                          if (!f) return;
+                          try {
+                            const att = await uploadImage(f);
+                            setDraft((d) => ({ ...d, icon: att.url, iconDraft: '' }));
+                          } catch (err) {
+                            setError(err.message || 'Could not upload the role icon');
+                          }
+                        }}
+                      />
+                    </label>
+                    <input
+                      className="gs-role-icon-input"
+                      aria-label="Role icon emoji"
+                      placeholder="Emoji or text"
+                      maxLength={32}
+                      disabled={!canManage}
+                      value={draft.iconDraft || ''}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v.includes(':') || v.includes('/')) return;
+                        setDraft((d) => ({ ...d, iconDraft: v, icon: v.trim() ? v.trim() : null }));
+                      }}
+                    />
+                    {draft.icon ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small"
+                        disabled={!canManage}
+                        onClick={() => setDraft((d) => ({ ...d, icon: null, iconDraft: '' }))}
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="gs-role-previews" aria-label="Role previews">
+                  {sampleThemes.map((th) => (
+                    <div key={th.key} className={`gs-role-preview-strip ${th.cls}`}>
+                      <span className="rl-prev-avatar" aria-hidden="true" />
+                      <span className="rl-prev-body">
+                        <span className="rl-prev-name">
+                          <span style={previewStyleFor(draft.style || 'solid')}>{roleLabel === 'new role' ? 'Wumpus' : roleLabel}</span>
+                          {roleIconPreview ? <RoleIcon icon={roleIconPreview} size={14} /> : null}
+                          <span className="rl-prev-time">4:38 PM</span>
+                        </span>
+                        <span className="rl-prev-msg">rocks are really old</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="gs-toggle-line">
+                  <div>
+                    <div className="gs-row-title">Display role members separately from online members</div>
+                  </div>
+                  <Toggle label="Hoist role" checked={draft.hoist} disabled={!canManage} onChange={(v) => setDraft({ ...draft, hoist: v })} />
+                </div>
+                <div className="gs-toggle-line">
+                  <div>
+                    <div className="gs-row-title">Allow anyone to @mention this role</div>
+                    <div className="settings-row-hint">
+                      Note: Members with the "Mention @everyone, @here, and All Roles" permission will always be able to
+                      ping this role.
+                    </div>
+                  </div>
+                  <Toggle label="Mentionable" checked={draft.mentionable} disabled={!canManage} onChange={(v) => setDraft({ ...draft, mentionable: v })} />
+                </div>
+                <div className="gs-role-viewas">
+                  <div className="gs-row-title">View Server As Role</div>
+                  <div className="settings-row-hint">
+                    This will let you test what actions this role can take and what channels it can see. Only available
+                    to Server Owners and Admins.
+                  </div>
+                  <button type="button" className="btn btn-ghost btn-small" disabled>
+                    View Server As Role <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {tab === 'permissions' ? (
+              <div className="gs-role-pane" role="tabpanel" aria-label="Permissions">
+                <div className="gs-perm-search-wrap">
+                  <SearchIcon size={16} />
+                  <input
+                    className="gs-perm-search"
+                    aria-label="Search permissions"
+                    placeholder="Search permissions"
+                    value={permQuery}
+                    onChange={(e) => setPermQuery(e.target.value)}
+                  />
+                </div>
+                <div className="gs-perms">
+                  {PERMISSION_GROUPS.map((group) => {
+                    const perms = group.perms.filter(
+                      ([, label]) => !permQ || label.toLowerCase().includes(permQ)
+                    );
+                    if (!perms.length) return null;
+                    return (
+                      <div key={group.name} className="gs-perm-group">
+                        <div className="gs-perm-group-title">
+                          <span>{group.name}</span>
+                          {group.name === 'General Server Permissions' && canManage ? (
+                            <button
+                              type="button"
+                              className="gs-perm-clear"
+                              onClick={() => setDraft({ ...draft, permissions: '0' })}
+                            >
+                              Clear permissions
+                            </button>
+                          ) : null}
+                        </div>
+                        {perms.map(([bit, label]) => (
+                          <div className="gs-perm-row gs-perm-row-desc" key={`${group.name}-${bit}`}>
+                            <div className="gs-perm-copy">
+                              <div className="gs-perm-name">{label}</div>
+                              <div className="gs-perm-desc">{PERMISSION_DESCRIPTIONS[bit] || ''}</div>
+                            </div>
+                            <Toggle
+                              label={label}
+                              checked={hasPerm(draft.permissions, bit)}
+                              disabled={!canManage}
+                              onChange={(v) => setDraft({ ...draft, permissions: setPerm(draft.permissions, bit, v) })}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {tab === 'links' ? (
+              <div className="gs-role-pane gs-role-links" role="tabpanel" aria-label="Links">
+                <div className="gs-role-links-title">Create Linked Role</div>
+                <p className="gs-role-links-desc">
+                  Linking a connection or app requires members to connect their accounts before being added to the
+                  role. <span className="gs-link-learn">Learn more about Linked Roles.</span>
+                </p>
+                <button type="button" className="btn btn-primary gs-role-links-cta" onClick={() => setAddConnOpen(true)}>
+                  Add requirement
+                </button>
+                {addConnOpen ? (
+                  <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setAddConnOpen(false)}>
+                    <div className="modal gs-conn-modal" role="dialog" aria-modal="true" aria-label="Add Connection">
+                      <div className="gs-conn-head">
+                        <h3>Add Connection</h3>
+                        <button type="button" aria-label="Close" onClick={() => setAddConnOpen(false)}>
+                          <CloseIcon size={18} />
+                        </button>
+                      </div>
+                      <div className="gs-conn-grid">
+                        {['Bluesky', 'Crunchyroll', 'GitHub', 'Reddit', 'X', 'Google', 'Crunchyroll', 'Amazon Music', 'Epic Games', 'Facebook', 'Roblox', 'Twitch', 'YouTube', 'Steam', 'Spotify', 'Xbox', 'PlayStation', 'Riot Games'].map((name, i) => (
+                          <button
+                            type="button"
+                            key={`${name}-${i}`}
+                            className="gs-conn-tile"
+                            title={name}
+                            onClick={() => {
+                              toast(`${name} connection requirement added`, 'success');
+                              setAddConnOpen(false);
+                            }}
+                          >
+                            {name.slice(0, 2)}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {tab === 'manage' ? (
+              <div className="gs-role-pane" role="tabpanel" aria-label="Manage Members">
+                <div className="gs-role-members-bar">
+                  <div className="gs-role-members-search">
+                    <SearchIcon size={16} />
+                    <input
+                      aria-label="Search Members"
+                      placeholder="Search Members"
+                      value={memberQuery}
+                      onChange={(e) => setMemberQuery(e.target.value)}
+                    />
+                  </div>
+                  <button type="button" className="btn btn-primary btn-small" disabled={!canManage} onClick={() => setAddOpen(true)}>
+                    Add Members
+                  </button>
+                </div>
+                {filteredRoleMembers.length ? (
+                  <div className="gs-role-member-list">
+                    {filteredRoleMembers.map((m) => (
+                      <div className="gs-role-member-row" key={m.user.id}>
+                        <Avatar user={m.user} size={32} />
+                        <span className="gs-role-member-copy">
+                          <strong>{m.nickname || m.user.displayName || m.user.username}</strong>
+                          <small>{m.user.username}</small>
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-small"
+                          disabled={!canManage}
+                          aria-label={`Remove ${m.user.username} from role`}
+                          onClick={() => removeRoleMember(m.user.id)}
+                        >
+                          Remove
+                        </button>
                       </div>
                     ))}
                   </div>
-                );
-              })}
-            </div>
+                ) : (
+                  <div className="gs-role-members-empty">
+                    <MembersIcon size={20} />
+                    <span>
+                      No members were found.{' '}
+                      <button type="button" className="gs-link-learn" disabled={!canManage} onClick={() => setAddOpen(true)}>
+                        Add members to this role.
+                      </button>
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : null}
 
             <div className="gs-save-row gs-save-split">
               <button type="button" className="btn btn-danger btn-small" disabled={!canManage || selected.id === guild.id} onClick={removeRole}>
@@ -1442,9 +1757,94 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
           </>
         )}
       </div>
+
+      {addOpen && selected ? (
+        <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && !addBusy && setAddOpen(false)}>
+          <div className="modal gs-add-members-modal" role="dialog" aria-modal="true" aria-label="Add members">
+            <div className="gs-add-members-head">
+              <div>
+                <h3>Add members</h3>
+                <p>
+                  Select up to 30 members to add to role <strong>{selected.name}</strong>
+                </p>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => !addBusy && setAddOpen(false)}>
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="gs-add-members-chips">
+              {[...addPicked].map((uid) => {
+                const m = members.find((x) => x.user && String(x.user.id) === String(uid));
+                return (
+                  <span className="gs-add-chip" key={uid}>
+                    <Avatar user={m?.user || { id: uid }} size={16} />
+                    <span>{m?.user?.displayName || m?.user?.username || uid}</span>
+                    <button
+                      type="button"
+                      aria-label="Remove selection"
+                      onClick={() =>
+                        setAddPicked((prev) => {
+                          const n = new Set(prev);
+                          n.delete(uid);
+                          return n;
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              })}
+              <input
+                autoFocus
+                aria-label="Search members"
+                value={addQuery}
+                placeholder=""
+                onChange={(e) => setAddQuery(e.target.value)}
+              />
+            </div>
+            <div className="gs-add-members-label">Members</div>
+            <div className="gs-add-members-list">
+              {addCandidates.map((m) => {
+                const uid = String(m.user.id);
+                const on = addPicked.has(uid);
+                return (
+                  <label className={`gs-add-member-row ${on ? 'active' : ''}`} key={uid}>
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={() =>
+                        setAddPicked((prev) => {
+                          const n = new Set(prev);
+                          if (n.has(uid)) n.delete(uid);
+                          else if (n.size < 30) n.add(uid);
+                          return n;
+                        })
+                      }
+                    />
+                    <Avatar user={m.user} size={26} />
+                    <span className="gs-add-member-name">{m.nickname || m.user.displayName || m.user.username}</span>
+                    <span className="gs-add-member-username">{m.user.username}</span>
+                  </label>
+                );
+              })}
+              {!addCandidates.length ? <div className="gs-empty">No members found.</div> : null}
+            </div>
+            <div className="gs-add-members-foot">
+              <button type="button" className="btn expr-btn-cancel" onClick={() => !addBusy && setAddOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" disabled={!addPicked.size || addBusy} onClick={addPickedMembers}>
+                {addBusy ? 'Adding…' : 'Add'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
+
 
 // ---------------------------------------------------------------------------
 // Members

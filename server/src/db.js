@@ -899,6 +899,7 @@ if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('soundboard_sounds', 'related_emoji', 'related_emoji TEXT');
     addColumn('stickers', 'related_emoji', 'related_emoji TEXT');
+    addColumn('roles', 'style', "style TEXT NOT NULL DEFAULT 'solid'");
     db.pragma('user_version = 23');
   });
   migrate();

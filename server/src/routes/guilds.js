@@ -559,6 +559,7 @@ router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
   const color = normalizeColor(body.color, 0);
   const hoist = body.hoist ? 1 : 0;
   const mentionable = body.mentionable ? 1 : 0;
+  const style = ['solid', 'gradient', 'holographic'].includes(body.style) ? body.style : 'solid';
   const maxPos = db.prepare('SELECT COALESCE(MAX(position), 0) AS m FROM roles WHERE guild_id = ?').get(guild.id).m;
   const actorIsOwner = guild.owner_id === req.user.id;
   const actorAdmin = actorIsOwner || (guildBasePermissions(guild.id, req.user.id) & PERMS.ADMINISTRATOR) !== 0n;
@@ -568,9 +569,9 @@ router.post('/api/guilds/:id/roles', authRequired, (req, res) => {
   const id = snowflake();
   const now = Date.now();
   db.prepare(
-    `INSERT INTO roles (id, guild_id, name, icon, permissions, color, hoist, mentionable, position, managed, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
-  ).run(id, guild.id, name, icon, permissions, color, hoist, mentionable, position, now);
+    `INSERT INTO roles (id, guild_id, name, icon, permissions, color, hoist, mentionable, position, style, managed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`
+  ).run(id, guild.id, name, icon, permissions, color, hoist, mentionable, position, style, now);
   const role = rolePublic(getRoleRow(id));
   writeAudit(guild.id, req.user.id, 'ROLE_CREATE', id, 'role', { name: { after: name }, icon: { after: icon }, permissions: { after: permissions }, color: { after: color } });
   broadcastGuild(guild.id, { type: 'ROLE_CREATE', data: role });
@@ -623,6 +624,12 @@ router.patch('/api/guilds/:id/roles/:roleId', authRequired, (req, res) => {
     sets.push('hoist = ?');
     args.push(body.hoist ? 1 : 0);
     changes.hoist = { after: !!body.hoist };
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'style')) {
+    const style = ['solid', 'gradient', 'holographic'].includes(body.style) ? body.style : 'solid';
+    sets.push('style = ?');
+    args.push(style);
+    changes.style = { after: style };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'mentionable')) {
     sets.push('mentionable = ?');

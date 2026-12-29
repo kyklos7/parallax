@@ -227,7 +227,9 @@ router.get('/api/users/@me/events/upcoming', authRequired, (req, res) => {
 
 router.post('/api/guilds/:id/events', authRequired, (req, res) => {
   const guild = requireGuildMember(req.params.id, req.user.id);
-  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_EVENTS);
+  if (!canGuild(guild.id, req.user.id, PERMS.CREATE_EVENTS) && !canGuild(guild.id, req.user.id, PERMS.MANAGE_EVENTS)) {
+    throw httpError(403, 'Missing Permissions');
+  }
   const body = req.body || {};
   const fields = validateBody(guild.id, body, null, req.user.id);
   const id = snowflake();

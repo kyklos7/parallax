@@ -251,6 +251,10 @@ export const patchRole = (guildId, roleId, payload) =>
   api(`/api/guilds/${guildId}/roles/${roleId}`, { method: 'PATCH', body: payload });
 export const deleteRole = (guildId, roleId) =>
   api(`/api/guilds/${guildId}/roles/${roleId}`, { method: 'DELETE' });
+export const addMemberRole = (guildId, userId, roleId) =>
+  api(`/api/guilds/${guildId}/members/${userId}/roles/${roleId}`, { method: 'PUT' });
+export const removeMemberRole = (guildId, userId, roleId) =>
+  api(`/api/guilds/${guildId}/members/${userId}/roles/${roleId}`, { method: 'DELETE' });
 
 export const fetchMembers = (guildId) => api(`/api/guilds/${guildId}/members?limit=100`);
 export const patchMember = (guildId, userId, payload) =>

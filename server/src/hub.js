@@ -851,7 +851,8 @@ export function initHub(server) {
           channel.guild_id &&
           (!isMember(channel.guild_id, user.id) ||
             !canChannel(channel, user.id, PERMS.VIEW_CHANNEL) ||
-            !canChannel(channel, user.id, PERMS.CONNECT))
+            !canChannel(channel, user.id, PERMS.CONNECT) ||
+            !canChannel(channel, user.id, PERMS.USE_SOUNDBOARD))
         ) {
           sendErr('Missing Access');
           return;

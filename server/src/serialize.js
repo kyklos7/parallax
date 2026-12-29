@@ -142,6 +142,7 @@ export function rolePublic(row) {
     hoist: !!row.hoist,
     mentionable: !!row.mentionable,
     position: row.position ?? 0,
+    style: row.style || 'solid',
     managed: !!row.managed,
     createdAt: row.created_at ?? null,
   };

@@ -111,7 +111,9 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   const body = req.body || {};
   if (channel.slowmode && channel.slowmode > 0 && channel.guild_id) {
     const bypass =
-      canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES) || canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS);
+      canChannel(channel, req.user.id, PERMS.BYPASS_SLOWMODE) ||
+      canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES) ||
+      canChannel(channel, req.user.id, PERMS.MANAGE_CHANNELS);
     if (!bypass) {
       const last = db
         .prepare('SELECT created_at FROM messages WHERE channel_id = ? AND author_id = ? ORDER BY created_at DESC LIMIT 1')
@@ -394,7 +396,9 @@ router.get('/api/channels/:id/pins', authRequired, (req, res) => {
 function pinToggle(req, res, pin) {
   const channel = requireChannelAccess(req.params.id, req.user.id);
   if (!channel.guild_id) throw httpError(400, 'Pins are only available in server channels');
-  requireChannelPerm(channel, req.user.id, PERMS.MANAGE_MESSAGES, 'Missing Permissions');
+  if (!canChannel(channel, req.user.id, PERMS.PIN_MESSAGES) && !canChannel(channel, req.user.id, PERMS.MANAGE_MESSAGES)) {
+    throw httpError(403, 'Missing Permissions');
+  }
   const row = getMessageRow(req.params.messageId);
   if (!row || row.channel_id !== channel.id) throw httpError(404, 'Unknown Message');
   let changed = 0;

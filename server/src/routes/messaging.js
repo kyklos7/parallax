@@ -107,6 +107,9 @@ router.post('/api/channels/:id/polls', authRequired, (req, res) => {
   const channel = requireChannelAccess(req.params.id, req.user.id);
   assertRulesAccepted(channel, req.user);
   if (channel.guild_id) requireChannelPerm(channel, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');
+  if (channel.guild_id && !canChannel(channel, req.user.id, PERMS.CREATE_POLLS)) {
+    throw httpError(403, 'Missing Permissions');
+  }
   const body = req.body || {};
   const question = cleanText(body.question, { min: 1, max: 300, field: 'question' });
   const rawAnswers = Array.isArray(body.answers) ? body.answers : [];

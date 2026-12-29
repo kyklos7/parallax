@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api, qaMailbox } from '../lib/helpers.mjs';
+import { api, newPage } from '../lib/helpers.mjs';
 import { registerUser } from '../lib/p2.mjs';
 
 /**
@@ -12,7 +12,7 @@ import { registerUser } from '../lib/p2.mjs';
  * use, status endpoint, link/unlink auth and guards, and 503 when unconfigured
  * (detected dynamically so the suite stays green on a dev machine without keys).
  */
-export default async function authGoogleSuite({ world, browser: _browser, t }) {
+export default async function authGoogleSuite({ world, browser, t }) {
   const user = await registerUser(world, 'goog', 'Google Suite');
   const originHeaders = { Origin: world.web };
 
@@ -114,5 +114,29 @@ export default async function authGoogleSuite({ world, browser: _browser, t }) {
       assert(Array.isArray(reserved.data.messages), 'messages array');
     }
     return 'mailbox guarded and reserved-only';
+  });
+
+  await t.check('UI: Google button shows only when configured; /verify-email page renders', async () => {
+    const st = await api(world, '/api/auth/google/status', { headers: originHeaders });
+    const p = await newPage(browser, {});
+    try {
+      await p.page.goto(`${world.web}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('#login', { timeout: 15000 });
+      await p.page.waitForTimeout(1500);
+      const loginBtn = await p.page.locator('.auth-google').count();
+      eq(loginBtn, st.data.configured ? 1 : 0, 'login Google button matches configured');
+      await p.page.goto(`${world.web}/register`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('#email', { timeout: 15000 });
+      await p.page.waitForTimeout(1500);
+      const regBtn = await p.page.locator('.auth-google').count();
+      eq(regBtn, st.data.configured ? 1 : 0, 'register Google button matches configured');
+      await p.page.goto(`${world.web}/verify-email`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForTimeout(1200);
+      includes(String(await p.page.locator('h1').first().innerText()), 'Verify your email', 'verify page heading');
+      assert((await p.page.locator('input').count()) >= 1, 'verify page has an input');
+    } finally {
+      await p.ctx.close().catch(() => {});
+    }
+    return `configured=${st.data.configured}: login/register button ${st.data.configured ? 'shown' : 'hidden'}, /verify-email renders`;
   });
 }

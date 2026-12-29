@@ -16,6 +16,8 @@ import {
   MembersIcon,
   MicIcon,
   PinIcon,
+  InboxIcon,
+  LockGlyph,
   SearchIcon,
   SmileIcon,
   VideoIcon,
@@ -27,6 +29,7 @@ import NotificationsSettingsSection from './NotificationsSettings.jsx';
 import BadgesSection from './BadgesSection.jsx';
 import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
+import { AccountPage, AccountStatusBlock, FamilyCenterBlock, DataPrivacyPage, MessagingPermissionsPage } from './UserSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
@@ -47,6 +50,8 @@ const SECTIONS = [
   { id: 'account', label: 'My Account', group: 'My Account', icon: <MembersIcon size={18} /> },
   { id: 'profiles', label: 'Profiles', group: 'My Account', icon: <EditIcon size={18} /> },
   { id: 'privacy', label: 'Privacy & Safety', group: 'My Account', icon: <PinIcon size={18} /> },
+  { id: 'data-privacy', label: 'Data & Privacy', group: 'My Account', icon: <LockGlyph size={16} /> },
+  { id: 'messaging-permissions', label: 'Messaging Permissions', group: 'My Account', icon: <InboxIcon size={18} /> },
   { id: 'apps', label: 'Authorized Apps', group: 'My Account', icon: <LinkIcon size={18} /> },
   { id: 'devices', label: 'Devices', group: 'My Account', icon: <HeadphonesIcon size={18} /> },
   { id: 'connections', label: 'Connections', group: 'My Account', icon: <GiftIcon size={18} /> },
@@ -562,16 +567,18 @@ export default function SettingsModal({
   let content;
   if (section === 'account') {
     content = (
-      <>
-        <div className="settings-profile-hero">
-          <Avatar user={user} size={80} status="online" />
-          <div className="settings-profile-hero-copy">
-            <div className="settings-profile-name">{user.displayName || user.username}</div>
-            <div className="settings-profile-username">@{user.username}</div>
-            {user.email ? <div className="settings-profile-username">{user.email}</div> : null}
-          </div>
-        </div>
-        <div className="settings-subhead">Password and Account Security</div>
+      <AccountPage
+        user={user}
+        toast={onLogoutLegacyToast}
+        statusBlock={<AccountStatusBlock />}
+        familyBlock={
+          <FamilyCenterBlock
+            user={user}
+            toast={onLogoutLegacyToast}
+            onLogout={onLogout}
+          />
+        }
+      >
         <SecuritySection
           user={user}
           onLogout={onLogout}
@@ -583,8 +590,12 @@ export default function SettingsModal({
             Log Out
           </button>
         </div>
-      </>
+      </AccountPage>
     );
+  } else if (section === 'data-privacy') {
+    content = <DataPrivacyPage user={user} toast={onLogoutLegacyToast} />;
+  } else if (section === 'messaging-permissions') {
+    content = <MessagingPermissionsPage user={user} toast={onLogoutLegacyToast} />;
   } else if (section === 'privacy') {
     content = (
       <>

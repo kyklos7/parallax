@@ -2393,6 +2393,80 @@ function buildDraftHighlightParts(draft, members, roles, guild) {
   return parts;
 }
 
+function ServerPrivacyModal({ guild, onClose }) {
+  const storageKey = `parallax_server_privacy_${guild.id}`;
+  const [prefs, setPrefs] = useState(() => {
+    try {
+      return { dms: true, requests: true, activity: true, joining: true, ...(JSON.parse(localStorage.getItem(storageKey) || '{}') || {}) };
+    } catch (err) {
+      return { dms: true, requests: true, activity: true, joining: true };
+    }
+  });
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose && onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const set = (patch) => {
+    const next = { ...prefs, ...patch };
+    setPrefs(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch (err) {
+      /* ignore */
+    }
+  };
+  const rows = [
+    ['dms', 'Direct Messages', 'Allow DMs from other members in this server'],
+    ['requests', 'Message requests', 'Filter messages from server members you may not know. Learn more'],
+    ['activity', 'Share my activity', 'Share activity information from games and connected apps I use, including when and how I engage.'],
+    ['joining', 'Activity joining', 'Allow users to join your activity in this server. Learn more'],
+  ];
+  return (
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose && onClose()}>
+      <div className="modal server-privacy-modal" role="dialog" aria-modal="true" aria-label={`Privacy Settings — ${guild.name}`} data-testid="server-privacy-modal">
+        <div className="sp-head">
+          <h2>Privacy Settings—{guild.name}</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <CloseIcon size={18} />
+          </button>
+        </div>
+        <div className="sp-body">
+          {rows.map(([key, label, hint]) => (
+            <div className={`sp-row ${key === 'requests' ? 'sp-disabled' : ''}`} key={key}>
+              <div className="sp-copy">
+                <div className="sp-label">{label}</div>
+                <div className="sp-hint">{hint}</div>
+              </div>
+              <label className="sp-toggle">
+                <input
+                  type="checkbox"
+                  aria-label={label}
+                  data-testid={`server-privacy-${key}`}
+                  checked={!!prefs[key]}
+                  disabled={key === 'requests'}
+                  onChange={(e) => set(key, e.target.checked)}
+                />
+                <span className="sp-switch">
+                  <span />
+                </span>
+              </label>
+            </div>
+          ))}
+          <p className="sp-note">
+            Learn about enhanced safety measures in <a href="#community">Community Servers</a> here.
+          </p>
+          <button type="button" className="sp-done" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Chat({
   guild,
   channel,
@@ -5934,6 +6008,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [searchOpen, setSearchOpen] = useState(false);
   const [threadPanel, setThreadPanel] = useState(null);
   const [threadSearchTarget, setThreadSearchTarget] = useState(null);
+  const [serverPrivacyOpen, setServerPrivacyOpen] = useState(false);
   const [threadsInboxOpen, setThreadsInboxOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [forwardTarget, setForwardTarget] = useState(null);
@@ -10083,7 +10158,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   setMenuOpen(false);
                   setNotifModal({ scope: 'guild', target: activeGuild, anchor: { x: Math.max(8, window.innerWidth - 380), y: 120 } });
                 }}
-                onOpenPrivacy={() => openSettings('privacy')}
+                onOpenPrivacy={() => setServerPrivacyOpen(true)}
                 onEditServerProfile={() => openSettings('profiles')}
                 onCopyServerInfo={() => copyToClipboard(`${activeGuild.name} · ${activeGuild.id}`)}
                 onMarkRead={() => markGuildRead(activeGuild)}
@@ -10927,6 +11002,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             </div>
           </aside>
         </div>
+      ) : null}
+      {serverPrivacyOpen && activeGuild ? (
+        <ServerPrivacyModal guild={activeGuild} onClose={() => setServerPrivacyOpen(false)} />
       ) : null}
       {quickOpen ? (
         <QuickSwitcher

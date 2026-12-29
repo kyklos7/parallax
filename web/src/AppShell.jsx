@@ -5285,7 +5285,7 @@ function CreateChannelModal({
 
   if (step === 2) {
     return (
-      <Modal title="Add members or roles" onClose={onClose} className="create-channel-modal">
+      <Modal title={null} hideClose onClose={onClose} className="create-channel-modal">
         <form onSubmit={submitStepTwo}>
           <div className="discord-modal-head">
             <h2 className="discord-modal-title">Add members or roles</h2>
@@ -5378,7 +5378,7 @@ function CreateChannelModal({
   }
 
   return (
-    <Modal title={null} onClose={onClose} className="create-channel-modal">
+    <Modal title={null} hideClose onClose={onClose} className="create-channel-modal">
       <form onSubmit={submitStepOne}>
         <div className="discord-modal-head">
           <h2 className="discord-modal-title">Create Channel</h2>
@@ -5508,7 +5508,7 @@ function CreateCategoryModal({ onClose, onSubmit }) {
   }
 
   return (
-    <Modal title={null} onClose={onClose} className="create-channel-modal">
+    <Modal title={null} hideClose onClose={onClose} className="create-channel-modal">
       <form onSubmit={submit}>
         <div className="discord-modal-head">
           <h2 className="discord-modal-title">Create Category</h2>

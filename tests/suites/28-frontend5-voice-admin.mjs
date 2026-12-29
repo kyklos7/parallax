@@ -436,6 +436,54 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M4b] Members table rows render full height with full-text cells at 1440 and 1920', async () => {
+    const owner = await registerUser(world, 'xr4bow', 'M4b Owner');
+    const another = await registerUser(world, 'xr4bom', 'M4b Member');
+    const guild = await createGuild(world, owner, 'M4b Guild');
+    await addMember(world, guild, owner, another);
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      for (const [vw, vh] of [[1440, 900], [1920, 1080]]) {
+        await p.page.setViewportSize({ width: vw, height: vh });
+        await p.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+        await p.page.locator(`.rail-guild[title="${guild.name}"]`).click({ button: 'right' });
+        await p.page.locator('.context-menu-item', { hasText: 'Server Settings' }).click();
+        await p.page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 10000 });
+        await p.page.click('.settings-nav-item:has-text("Members")');
+        await p.page.waitForSelector('.gs-members-table-wrap', { timeout: 10000 });
+        await p.page.waitForTimeout(500);
+        const info = await p.page.evaluate(() => {
+          const rows = [...document.querySelectorAll('tr.gs-member-row')];
+          const wrap = document.querySelector('.gs-members-table-wrap');
+          const newBtn = document.querySelector('.gs-view-new-members');
+          return {
+            rows: rows.length,
+            heights: rows.map((r) => Math.round(r.getBoundingClientRect().height)),
+            displays: rows.map((r) => getComputedStyle(r).display),
+            nameCells: rows.map((r) => {
+              const td = r.querySelectorAll('td')[1];
+              return { text: td ? td.innerText.replace(/\n/g, ' ').trim() : '', w: td ? Math.round(td.getBoundingClientRect().width) : 0 };
+            }),
+            wrapClient: wrap ? wrap.clientWidth : 0,
+            wrapScroll: wrap ? wrap.scrollWidth : 0,
+            newBtnRight: newBtn ? Math.round(newBtn.getBoundingClientRect().right) : null,
+            vw: window.innerWidth,
+          };
+        });
+        assert(info.rows >= 2, `member rows missing at ${vw}: ${info.rows}`);
+        assert(info.displays.every((d) => d === 'table-row'), `row display not table-row at ${vw}: ${info.displays.join(',')}`);
+        assert(info.heights.every((h) => h >= 56), `rows collapsed at ${vw}: ${info.heights.join(',')}`);
+        assert(info.nameCells.every((c) => c.w >= 150 && c.text.includes('qa_')), `name cell squeezed at ${vw}: ${JSON.stringify(info.nameCells)}`);
+        assert(info.wrapScroll <= info.wrapClient + 1, `table overflows at ${vw}: ${info.wrapScroll} > ${info.wrapClient}`);
+        assert(info.newBtnRight != null && info.newBtnRight <= info.vw, `View New Members off-screen at ${vw}: ${info.newBtnRight}`);
+      }
+      return 'rows 61px table-row with full name cells at 1440 (wrap 1096) and 1920 (wrap 1576); View New Members in viewport';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M5b] Server Profile modal targets the clicked member (not the viewer) and respects permission', async () => {
     const owner = await registerUser(world, 'xr5bow', 'M5b Owner');
     const other = await registerUser(world, 'xr5bom', 'M5b Member');

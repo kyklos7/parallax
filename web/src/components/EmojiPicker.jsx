@@ -93,6 +93,25 @@ const GIF_PACKS = [
   { id: 'good-night', label: 'good night', query: 'good night' },
 ];
 
+const GIF_FAV_KEY = 'parallax_gif_favorites';
+
+function loadGifFavorites() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GIF_FAV_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((g) => g && (g.url || g.previewUrl)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveGifFavorites(list) {
+  try {
+    localStorage.setItem(GIF_FAV_KEY, JSON.stringify(list.slice(0, 60)));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
 export default function EmojiPicker({
   onPick,
   onPickSticker,
@@ -128,7 +147,8 @@ export default function EmojiPicker({
   const [gifLoadingMore, setGifLoadingMore] = useState(false);
   const [gifReload, setGifReload] = useState(0);
   const [gifPack, setGifPack] = useState(null); // active pack id or null
-  const [gifFavoritesOpen, setGifFavoritesOpen] = useState(false);
+  const [gifFavorites, setGifFavorites] = useState(() => loadGifFavorites());
+  const [gifFavoritesOpen, setGifFavoritesOpen] = useState(true);
   const [gifPackThumbs, setGifPackThumbs] = useState({});
   const gifReqRef = useRef(0);
   const gifPackObj = gifPack ? GIF_PACKS.find((p) => p.id === gifPack) || null : null;
@@ -243,6 +263,33 @@ export default function EmojiPicker({
     }
   }
 
+  const isGifFav = (item) =>
+    gifFavorites.some((f) => (f.id && item && f.id === item.id) || (!item?.id && f.slug && item && f.slug === item.slug));
+
+  function toggleGifFavorite(item) {
+    if (!item) return;
+    setGifFavorites((prev) => {
+      const key = item.id || item.slug || item.url;
+      const exists = prev.some((f) => (f.id || f.slug || f.url) === key);
+      const next = exists
+        ? prev.filter((f) => (f.id || f.slug || f.url) !== key)
+        : [
+            {
+              id: item.id || '',
+              slug: item.slug || '',
+              title: item.title || 'GIF',
+              url: item.url || '',
+              previewUrl: item.previewUrl || item.url || '',
+              width: item.width || 0,
+              height: item.height || 0,
+            },
+            ...prev,
+          ];
+      saveGifFavorites(next);
+      return next;
+    });
+  }
+
   function handleGifClick(item, url, shiftKey) {
     if (!url) return;
     if (shiftKey) {
@@ -269,10 +316,16 @@ export default function EmojiPicker({
 
   // Built-in packs first (in their seeded order), then the server's own uploads.
   const stickerGroups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const matches = (s) => {
+      if (!q) return true;
+      const pack = String(s.pack || s.description || '');
+      return `${s.name || ''} ${pack}`.toLowerCase().includes(q);
+    };
     const groups = [];
     const byTitle = new Map();
-    for (const s of builtinStickers || []) {
-      const title = s.description || 'Stickers';
+    for (const s of (builtinStickers || []).filter(matches)) {
+      const title = s.pack || s.description || 'Stickers';
       if (!byTitle.has(title)) {
         const group = { title, items: [], builtin: true };
         byTitle.set(title, group);
@@ -280,9 +333,15 @@ export default function EmojiPicker({
       }
       byTitle.get(title).items.push(s);
     }
-    if (stickers.length) groups.push({ title: 'Server Stickers', items: stickers, builtin: false });
+    const serverStickers = (stickers || []).filter(matches);
+    if (serverStickers.length) groups.push({ title: 'Server Stickers', items: serverStickers, builtin: false });
     return groups;
-  }, [builtinStickers, stickers]);
+  }, [builtinStickers, stickers, query]);
+
+  const stickerCount = useMemo(
+    () => stickerGroups.reduce((n, g) => n + g.items.length, 0),
+    [stickerGroups]
+  );
 
   useEffect(() => {
     const onDown = (e) => {
@@ -411,8 +470,16 @@ export default function EmojiPicker({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={tab === 'gif' ? 'Search KLIPY' : reactionMode ? 'Find the perfect reaction' : 'Search emoji'}
-            aria-label={tab === 'gif' ? 'Search GIFs' : 'Search emoji'}
+            placeholder={
+              tab === 'gif'
+                ? 'Search KLIPY'
+                : tab === 'stickers'
+                  ? 'Search stickers'
+                  : reactionMode
+                    ? 'Find the perfect reaction'
+                    : 'Search emoji'
+            }
+            aria-label={tab === 'gif' ? 'Search GIFs' : tab === 'stickers' ? 'Search stickers' : 'Search emoji'}
             autoFocus
           />
           {query ? (
@@ -556,6 +623,7 @@ export default function EmojiPicker({
           )
         ) : tab === 'stickers' ? (
           builtinStickers.length || stickers.length ? (
+            stickerCount ? (
             <>
               {stickerGroups.map((group) => (
                 <React.Fragment key={group.title}>
@@ -582,6 +650,11 @@ export default function EmojiPicker({
                 </React.Fragment>
               ))}
             </>
+            ) : (
+              <div className="emoji-empty" data-testid="sticker-search-empty">
+                No stickers matched “{query.trim()}”.
+              </div>
+            )
           ) : (
             <div className="emoji-empty">
               No stickers in your servers yet. Server admins can upload them in Server Settings → Expressions.
@@ -611,12 +684,60 @@ export default function EmojiPicker({
                 >
                   <span className="gif-strip-star" aria-hidden="true">★</span>
                   <span className="gif-strip-label">Favorites</span>
+                  <span className="gif-favorites-count" aria-hidden="true">
+                    {gifFavorites.length ? gifFavorites.length : ''}
+                  </span>
                   <span className="gif-strip-chevron" aria-hidden="true">{gifFavoritesOpen ? '▾' : '▸'}</span>
                 </button>
                 {gifFavoritesOpen ? (
-                  <div className="gif-favorites-panel" data-testid="gif-favorites-panel">
-                    <span className="gif-favorites-empty">GIFs you favorite with ★ show up here.</span>
-                  </div>
+                  gifFavorites.length ? (
+                    <div className="gif-grid gif-favorites-grid" data-testid="gif-favorites-grid">
+                      {gifFavorites.map((item, idx) => (
+                        <div className="gif-cell-wrap" key={`${item.id || item.slug || idx}`}>
+                          <button
+                            type="button"
+                            className="gif-cell"
+                            title={item.title || 'GIF'}
+                            aria-label={item.title || 'GIF'}
+                            data-testid="gif-fav-item"
+                            data-gif-slug={item.slug || ''}
+                            onClick={(e) => handleGifClick(item, item.url, e.shiftKey)}
+                          >
+                            {item.previewUrl || item.url ? (
+                              <GifThumb previewUrl={item.previewUrl} fallbackUrl={item.url} title={item.title} />
+                            ) : (
+                              <span className="gif-fallback">GIF</span>
+                            )}
+                          </button>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            className="gif-fav-star on"
+                            aria-label={`Remove ${item.title || 'GIF'} from favorites`}
+                            title="Remove from favorites"
+                            data-testid="gif-fav-star"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleGifFavorite(item);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                toggleGifFavorite(item);
+                              }
+                            }}
+                          >
+                            ★
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="gif-favorites-panel" data-testid="gif-favorites-panel">
+                      <span className="gif-favorites-empty">GIFs you favorite with ★ show up here.</span>
+                    </div>
+                  )
                 ) : null}
               </div>
             ) : null}
@@ -667,27 +788,51 @@ export default function EmojiPicker({
                   {gifItems.map((item, idx) => {
                     const preview = (item && (item.previewUrl || item.url)) || '';
                     const sendUrl = (item && item.url) || '';
+                    const fav = isGifFav(item);
                     return (
-                      <button
-                        key={`${(item && (item.id || item.slug)) || 'gif'}-${idx}`}
-                        type="button"
-                        className="gif-cell"
-                        title={(item && item.title) || 'GIF'}
-                        aria-label={(item && item.title) || 'GIF'}
-                        data-testid="gif-item"
-                        data-gif-slug={(item && item.slug) || ''}
-                        onClick={(e) => handleGifClick(item, sendUrl, e.shiftKey)}
-                      >
-                        {preview ? (
-                          <GifThumb
-                            previewUrl={item && item.previewUrl}
-                            fallbackUrl={item && item.url}
-                            title={item && item.title}
-                          />
-                        ) : (
-                          <span className="gif-fallback">GIF</span>
-                        )}
-                      </button>
+                      <div className="gif-cell-wrap" key={`${(item && (item.id || item.slug)) || 'gif'}-${idx}`}>
+                        <button
+                          type="button"
+                          className="gif-cell"
+                          title={(item && item.title) || 'GIF'}
+                          aria-label={(item && item.title) || 'GIF'}
+                          data-testid="gif-item"
+                          data-gif-slug={(item && item.slug) || ''}
+                          onClick={(e) => handleGifClick(item, sendUrl, e.shiftKey)}
+                        >
+                          {preview ? (
+                            <GifThumb
+                              previewUrl={item && item.previewUrl}
+                              fallbackUrl={item && item.url}
+                              title={item && item.title}
+                            />
+                          ) : (
+                            <span className="gif-fallback">GIF</span>
+                          )}
+                        </button>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          className={`gif-fav-star ${fav ? 'on' : ''}`}
+                          aria-label={fav ? `Remove ${(item && item.title) || 'GIF'} from favorites` : `Add ${(item && item.title) || 'GIF'} to favorites`}
+                          aria-pressed={fav}
+                          title={fav ? 'Remove from favorites' : 'Add to favorites'}
+                          data-testid="gif-fav-star"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleGifFavorite(item);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              toggleGifFavorite(item);
+                            }
+                          }}
+                        >
+                          {fav ? '★' : '☆'}
+                        </span>
+                      </div>
                     );
                   })}
                 </div>

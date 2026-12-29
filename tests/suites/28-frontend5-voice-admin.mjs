@@ -475,11 +475,6 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       includes((await p.page.locator('[data-testid="conn-count"]').innerText()).toLowerCase(), 'no connections yet', 'empty count after remove');
 
       // Authorized Apps: search box + add form + empty state, and a card once one exists.
-      const appRes = await api(world, '/api/oauth2/applications', {
-        method: 'POST',
-        token: owner.token,
-        body: { name: `M3 App ${world.tag}`, description: 'QA authorized app', redirectUris: ['https://example.com/cb'] },
-      }).catch(() => ({ status: 0 }));
       await p.page.click('.settings-nav-item:has-text("Authorized Apps")');
       await p.page.waitForSelector('.apps-search input', { timeout: 10000 });
       assert(await p.page.locator('input[aria-label="Search authorized apps"]').isVisible(), 'apps search box missing');
@@ -488,7 +483,29 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.click('[data-testid="apps-add-toggle"]');
       await p.page.waitForSelector('[data-testid="apps-add-form"]', { timeout: 8000 });
       assert(await p.page.locator('input[aria-label="Application ID"]').isVisible(), 'app id input hidden when adding');
-      return `brand grid ${grid.tiles} tiles; connected card add/toggle/remove works; Authorized Apps search box + empty state + add form${appRes.status ? ` (app POST ${appRes.status})` : ''}`;
+      // Create a real app, authorize it through the form, and check the card + search.
+      const appRes = await api(world, '/api/apps', {
+        method: 'POST',
+        token: owner.token,
+        body: { name: `M3 App ${world.tag}`, description: 'QA authorized app' },
+      });
+      eq(appRes.status, 201, 'app create');
+      await p.page.fill('input[aria-label="Application ID"]', appRes.data.app.id);
+      await p.page.click('[data-testid="apps-add-form"] button[type="submit"]');
+      await p.page.waitForSelector('[data-testid="authorized-app-card"]', { timeout: 10000 });
+      const appCard = await p.page.locator('[data-testid="authorized-app-card"]').innerText();
+      includes(appCard, `M3 App ${world.tag}`, 'app card name');
+      includes(appCard, 'QA authorized app', 'app card description');
+      includes(appCard, 'identify', 'app card scope pill');
+      assert(await p.page.locator('[data-testid="authorized-app-card"] .app-scope-pill').count() >= 1, 'scope pills missing');
+      await p.page.fill('input[aria-label="Search authorized apps"]', 'no-such-app-xyz');
+      await p.page.waitForFunction(() => !document.querySelector('[data-testid="authorized-app-card"]'), null, { timeout: 5000 });
+      includes(await p.page.locator('.settings-section').innerText(), 'No authorized apps match', 'search empty copy');
+      await p.page.fill('input[aria-label="Search authorized apps"]', world.tag);
+      await p.page.waitForSelector('[data-testid="authorized-app-card"]', { timeout: 5000 });
+      await p.page.locator('[data-testid="authorized-app-card"] button', { hasText: 'Deauthorize' }).click();
+      await p.page.waitForSelector('[data-testid="apps-empty"]', { timeout: 8000 });
+      return `brand grid ${grid.tiles} tiles; connected card add/toggle/remove works; Authorized Apps search + empty state + real app card with scope pill, search filter, Deauthorize`;
     } finally {
       await p.ctx.close();
     }

@@ -2216,7 +2216,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                     </th>
                     <th>
                       <button type="button" className="gs-th-btn" onClick={() => clickHeader('discord')}>
-                        Joined Discord <SortGlyph col="discord" />
+                        Joined Parallax <SortGlyph col="discord" />
                       </button>
                     </th>
                     <th>
@@ -2440,7 +2440,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
               {[
                 ['name', 'Name'],
                 ['joined', 'Member Since'],
-                ['discord', 'Joined Discord'],
+                ['discord', 'Joined Parallax'],
                 ['method', 'Join Method'],
                 ['roles', 'Roles'],
                 ['signals', 'Signals'],

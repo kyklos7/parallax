@@ -349,10 +349,10 @@ function useAsyncSafe(fn, deps) {
 
 const WIZARD_STEPS = [
   { id: 'safety', label: '1. Safety Check' },
-  { id: 'channels', label: '2. Default Channels' },
+  { id: 'channels', label: '2. Set up the basics' },
   { id: 'questions', label: '3. Customization Questions' },
   { id: 'guide', label: '4. Server Guide' },
-  { id: 'review', label: '5. Review' },
+  { id: 'review', label: '5. One last step' },
 ];
 
 export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
@@ -521,7 +521,7 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           </div>
           <div className="cm-modal-foot">
             <button type="button" className="cm-modal-back" onClick={() => setStage('marketing')}>
-              Back
+              Cancel
             </button>
             <button
               type="button"
@@ -533,7 +533,7 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
                 setStep(0);
               }}
             >
-              Enable
+              Get Started
             </button>
           </div>
         </div>
@@ -875,8 +875,8 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           <div className="cw-body">
             <div className="cw-review-head">
               <div>
-                <div className="sa-row-title">You&apos;re ready to enable</div>
-                <div className="sa-sub">Push the big blue button to turn on your new member experience!</div>
+                <div className="sa-row-title">One last step</div>
+                <div className="sa-sub">Follow the rules, then finish setup to turn on your new member experience.</div>
               </div>
               <div className="cw-review-actions">
                 <button type="button" className="btn btn-ghost btn-small" disabled>
@@ -933,6 +933,7 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
                 <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I agree and understand
               </label>
             </div>
+
           </div>
         ) : null}
 

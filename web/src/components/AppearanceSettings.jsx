@@ -565,7 +565,7 @@ export default function AppearanceSection({
           />
           <Toggle
             label="Show Favorites server"
-            hint="Your Favorites stay saved, even if you toggle this off."
+            hint="Your Favorites stay saved, even if you toggle this off. Learn more."
             checked={!!draft.showFavoritesServer}
             onChange={(v) => set({ showFavoritesServer: v })}
           />

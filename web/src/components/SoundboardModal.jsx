@@ -128,8 +128,8 @@ export default function SoundboardModal({ guildId, channelId, sendGateway, onClo
           <button
             type="button"
             className={`sb-rail-btn ${rail === 'discord' ? 'active' : ''}`}
-            title="Discord sounds"
-            aria-label="Discord sounds"
+            title="Parallax sounds"
+            aria-label="Parallax sounds"
             onClick={() => setRail('discord')}
           >
             🎮
@@ -167,11 +167,11 @@ export default function SoundboardModal({ guildId, channelId, sendGateway, onClo
             {rail === 'discord' ? (
               <div className="sb-section">
                 <div className="sb-section-head">
-                  <span>🎮 Discord Sounds</span>
+                  <span>🎮 Parallax Sounds</span>
                 </div>
                 <div className="sb-grid">
                   {discordSounds.map((s) => (
-                    <button type="button" key={s.id} className="sb-btn soundboard-btn" onClick={() => toast?.('Discord built-in sounds are not available in Parallax')}>
+                    <button type="button" key={s.id} className="sb-btn soundboard-btn" onClick={() => toast?.('Built-in sounds are not available in Parallax yet')}>
                       <span className="sb-btn-emoji">{s.emoji}</span>
                       <span>{s.name}</span>
                     </button>
@@ -243,13 +243,13 @@ export default function SoundboardModal({ guildId, channelId, sendGateway, onClo
 
                 <div className="sb-section">
                   <button type="button" className="sb-section-head sb-section-toggle" onClick={() => toggleCollection('discord')}>
-                    <span>🎮 Discord Sounds</span>
+                    <span>🎮 Parallax Sounds</span>
                     <span className={`sb-caret ${collections.discord ? 'open' : ''}`}>⌄</span>
                   </button>
                   {collections.discord ? (
                     <div className="sb-grid">
                       {discordSounds.map((s) => (
-                        <button type="button" key={s.id} className="sb-btn soundboard-btn" onClick={() => toast?.('Discord built-in sounds are not available in Parallax')}>
+                        <button type="button" key={s.id} className="sb-btn soundboard-btn" onClick={() => toast?.('Built-in sounds are not available in Parallax yet')}>
                           <span className="sb-btn-emoji">{s.emoji}</span>
                           <span>{s.name}</span>
                         </button>

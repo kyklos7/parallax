@@ -375,7 +375,7 @@ export default function VoiceVideoSettings({
               {
                 id: 'isolation',
                 label: 'Voice Isolation',
-                hint: 'Just your beautiful voice: let Discord cut through the noise',
+                hint: 'Just your beautiful voice: let Parallax cut through the noise',
               },
               {
                 id: 'studio',
@@ -919,7 +919,7 @@ export default function VoiceVideoSettings({
         <h2 className="vv-title">Advanced</h2>
         <VvExpand
           label={prefs.advanced.showDiagnostics ? 'Hide Diagnostic Settings' : 'Show Diagnostic Settings'}
-          hint="Settings that collect technical data for Discord Support to analyze, such as debug logging and audio recording"
+          hint="Settings that collect technical data for Parallax Support to analyze, such as debug logging and audio recording"
           expanded={!!prefs.advanced.showDiagnostics}
           testId="vv-diagnostics-toggle"
           onToggle={() => patchNested('advanced', { showDiagnostics: !prefs.advanced.showDiagnostics })}

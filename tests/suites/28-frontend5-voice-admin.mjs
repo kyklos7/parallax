@@ -235,6 +235,36 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M7] System > Default Keybinds has Navigation, Drag and Drop, Chat, Voice and Video, Miscellaneous groups', async () => {
+    const owner = await registerUser(world, 'm7own', 'M7 Owner');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.click('button[aria-label="User settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("System")');
+      await p.page.waitForTimeout(400);
+      await p.page.locator('button', { hasText: /^Default Keybinds$/ }).first().click();
+      await p.page.waitForSelector('.kb-group-title', { timeout: 10000 });
+      const info = await p.page.evaluate(() => ({
+        groups: [...document.querySelectorAll('.kb-group-title')].map((n) => n.innerText.trim()),
+        rows: document.querySelectorAll('.kb-row-default').length,
+        chips: document.querySelectorAll('.kb-row-default .kb-chip').length,
+        first: document.querySelector('.kb-row-default .kb-row-action')?.innerText || '',
+        hasDualChips: !!document.querySelector('.kb-chip-row + .kb-chip-row'),
+      }));
+      for (const g of ['Messages', 'Navigation', 'Drag and Drop', 'Chat', 'Voice and Video', 'Miscellaneous']) {
+        assert(info.groups.includes(g), `missing "${g}" group (${info.groups.join(', ')})`);
+      }
+      assert(info.rows >= 45, `too few keybind rows: ${info.rows}`);
+      assert(info.chips >= info.rows, `rows missing key chips: ${info.chips}/${info.rows}`);
+      assert(info.hasDualChips, 'no dual key-chip rows (e.g. Navigate between servers)');
+      return `${info.groups.length} groups (${info.groups.join(', ')}), ${info.rows} rows, ${info.chips} key chips, dual-chip rows present`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M6] Search Filters is a centered modal with Clear Filters / Cancel / Apply Filters and In field', async () => {
     const owner = await registerUser(world, 'm6own', 'M6 Owner');
     const guild = await createGuild(world, owner, 'M6 Guild');

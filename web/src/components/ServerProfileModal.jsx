@@ -81,7 +81,11 @@ export default function ServerProfileModal({
     }
     fetchGuildMemberProfile(guild.id, subject.id)
       .then((p) => {
-        if (!alive || dirtyRef.current) return;
+        if (!alive) return;
+        if (dirtyRef.current) {
+          setLoaded(true);
+          return;
+        }
         setDraft((prev) => ({
           ...prev,
           nickname: (subjectMember && subjectMember.nickname) || '',

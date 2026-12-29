@@ -146,6 +146,7 @@ export function StageView({
   headerExtra,
   canPrioritySpeaker = false,
   hideNames = false,
+  onOpenSettings,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -357,6 +358,7 @@ export function StageView({
             compact
             onDisconnect={onDisconnect}
             canPrioritySpeaker={canPrioritySpeaker}
+            onOpenSettings={onOpenSettings}
           />
         </div>
       ) : null}

@@ -10,6 +10,8 @@ export {
 
 export { useVoice, useVoiceDevices } from './useVoice.js';
 
+export { default as ScreenPicker } from './ScreenPicker.jsx';
+
 export {
   VoiceCallView,
   VoiceStrip,

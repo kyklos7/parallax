@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVoice, useVoiceDevices } from './useVoice.js';
 import { playSound } from '../lib/sounds.js';
 import { mediaUrl } from '../api.js';
+import DefaultScreenPicker from './ScreenPicker.jsx';
 
 // ---------------------------------------------------------------------------
 // shared helpers
@@ -262,6 +263,88 @@ export const ShieldIcon = ({ size, ...p }) => (
   </Svg>
 );
 
+export const ChevronIcon = ({ size = 14, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M6 9l6 6 6-6" />
+  </Svg>
+);
+
+export const MoreDotsIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const SoundWaveIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" />
+  </Svg>
+);
+
+export const SparklesIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z" />
+    <path d="M18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+  </Svg>
+);
+
+export const InviteIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3 20a6 6 0 0 1 12 0" />
+    <path d="M19 8v6M16 11h6" />
+  </Svg>
+);
+
+export const GearIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 2.5l1.2 2.2a7.6 7.6 0 0 1 2.3.9l2.4-.6 1.5 2.6-1.8 1.7c.1.5.1 1 .1 1.4s0 1-.1 1.4l1.8 1.7-1.5 2.6-2.4-.6a7.6 7.6 0 0 1-2.3.9L12 21.5l-1.2-2.2a7.6 7.6 0 0 1-2.3-.9l-2.4.6-1.5-2.6 1.8-1.7a8 8 0 0 1 0-2.8l-1.8-1.7 1.5-2.6 2.4.6a7.6 7.6 0 0 1 2.3-.9z" />
+  </Svg>
+);
+
+export const XboxIcon = ({ size = 18, ...p }) => (
+  <Svg size={size} {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M6.5 6.8c2.2 2 5.1 6.2 6.1 10.9M17.5 6.8c-2.2 2-5.1 6.2-6.1 10.9" />
+  </Svg>
+);
+
+export const CheckIcon = ({ size = 14, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 12.5l5 5L20 6.5" />
+  </Svg>
+);
+
+export const PhoneIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M6.6 3.5l2.8 3.6-1.7 2.2a13 13 0 0 0 6.9 6.9l2.2-1.7 3.6 2.8-1.5 2.6c-.5.9-1.5 1.3-2.5 1.1C9.9 19.7 4.3 14.1 3 6.3c-.2-1 .2-2 1.1-2.5z" />
+  </Svg>
+);
+
+export const MonitorIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="2" y="4" width="20" height="13" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+  </Svg>
+);
+
+export const WindowIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="M2 9h20" />
+  </Svg>
+);
+
+export const WebcamIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <circle cx="12" cy="10" r="3.4" />
+    <path d="M4 20a8 8 0 0 1 16 0" />
+  </Svg>
+);
+
 // ---------------------------------------------------------------------------
 // avatars + media surfaces
 // ---------------------------------------------------------------------------
@@ -482,6 +565,497 @@ export function VoiceTile({
 // controls
 // ---------------------------------------------------------------------------
 
+function useStoredNumber(key, initial) {
+  const [value, setValue] = useState(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? initial : Number(raw);
+    } catch {
+      return initial;
+    }
+  });
+  const set = (next) => {
+    setValue(next);
+    try {
+      localStorage.setItem(key, String(next));
+    } catch {
+      /* ignore */
+    }
+  };
+  return [value, set];
+}
+
+function useStoredBool(key, initial) {
+  const [value, setValue] = useState(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw == null ? initial : raw === '1' || raw === 'true';
+    } catch {
+      return initial;
+    }
+  });
+  const set = (next) => {
+    setValue(next);
+    try {
+      localStorage.setItem(key, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
+  return [value, set];
+}
+
+function InputLevelBars({ client, active }) {
+  const [level, setLevel] = useState(0);
+  useEffect(() => {
+    if (!active) return undefined;
+    let alive = true;
+    let raf = 0;
+    let stream = null;
+    let ctx = null;
+    let analyser = null;
+    let buf = null;
+    const tick = () => {
+      if (!alive) return;
+      let rms = 0;
+      if (client && typeof client._localRms === 'function' && client._analyser) {
+        rms = client._localRms() || 0;
+      } else if (analyser && buf) {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i += 1) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        rms = Math.sqrt(sum / buf.length);
+      }
+      setLevel(Math.min(100, Math.max(0, Math.round(Math.sqrt(rms) * 420))));
+      raf = window.requestAnimationFrame(tick);
+    };
+    (async () => {
+      try {
+        if (client && client._analyser) {
+          tick();
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!alive) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        ctx = new AC();
+        const src = ctx.createMediaStreamSource(stream);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 512;
+        buf = new Uint8Array(analyser.fftSize);
+        src.connect(analyser);
+        tick();
+      } catch {
+        setLevel(0);
+      }
+    })();
+    return () => {
+      alive = false;
+      window.cancelAnimationFrame(raf);
+      if (stream) {
+        try {
+          stream.getTracks().forEach((t) => t.stop());
+        } catch {
+          /* ignore */
+        }
+      }
+      if (ctx) {
+        try {
+          ctx.close();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+  }, [client, active]);
+  const bars = 24;
+  const lit = Math.round((level / 100) * bars);
+  return (
+    <div className="vcb-level" data-testid="input-level-meter" role="meter" aria-label="Input Level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={level}>
+      {Array.from({ length: bars }).map((_, i) => (
+        <span key={i} className={`vcb-level-bar ${i < lit ? 'lit' : ''}`} />
+      ))}
+    </div>
+  );
+}
+
+function MicVolumeSync({ kind, value }) {
+  useEffect(() => {
+    try {
+      localStorage.setItem(kind === 'input' ? 'voice_input_volume' : 'voice_output_volume', String(value));
+    } catch {
+      /* ignore */
+    }
+  }, [kind, value]);
+  return null;
+}
+
+function MicPopover({ client, snap, onClose, onOpenSettings, compact }) {
+  const { devices, audioInputId, audioOutputId, canSelectOutput, refreshDevices, setAudioInput, setAudioOutput, setProcessing } =
+    useVoiceDevices(client);
+  const [sub, setSub] = useState(null); // 'input' | 'profile' | 'output'
+  const [inputVol, setInputVol] = useStoredNumber('voice_input_volume', 100);
+  const [outputVol, setOutputVol] = useStoredNumber('voice_output_volume', 100);
+  const [profile, setProfile] = useState(() => {
+    try {
+      return localStorage.getItem('voice_input_profile') || 'isolation';
+    } catch {
+      return 'isolation';
+    }
+  });
+  useEffect(() => {
+    refreshDevices?.();
+  }, [refreshDevices]);
+  const inputs = (devices && devices.audioinput) || [];
+  const outputs = (devices && devices.audiooutput) || [];
+  const inputLabel = (inputs.find((d) => d.deviceId === (audioInputId || '')) || inputs[0] || {}).label || 'Default';
+  const outputLabel = (outputs.find((d) => d.deviceId === (audioOutputId || '')) || outputs[0] || {}).label || 'Default';
+  const profileLabel = { isolation: 'Voice Isolation', studio: 'Studio', custom: 'Custom' }[profile] || 'Voice Isolation';
+  async function chooseProfile(id) {
+    setProfile(id);
+    try {
+      localStorage.setItem('voice_input_profile', id);
+    } catch {
+      /* ignore */
+    }
+    const map = {
+      isolation: { echoCancellation: true, noiseSuppression: true, autoGainControl: false },
+      studio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+      custom: null,
+    };
+    if (map[id] && typeof setProcessing === 'function') {
+      try {
+        await setProcessing(map[id]);
+      } catch {
+        /* ignore */
+      }
+    }
+    setSub(null);
+  }
+
+  return (
+    <div className={`vcb-pop vcb-mic-pop ${compact ? 'vcb-pop-compact' : ''}`} role="dialog" aria-label="Voice controls" data-testid="voice-mic-popover">
+      {sub === 'input' ? (
+        <>
+          <button type="button" className="vcb-pop-back" onClick={() => setSub(null)}>‹ Input Device</button>
+          {inputs.length ? (
+            inputs.map((d) => (
+              <button
+                type="button"
+                key={d.deviceId || d.label}
+                className={`vcb-pop-option ${d.deviceId === (audioInputId || '') ? 'active' : ''}`}
+                onClick={() => {
+                  setAudioInput(d.deviceId);
+                  setSub(null);
+                }}
+              >
+                <span>{d.label || 'Microphone'}</span>
+                {d.deviceId === (audioInputId || '') ? <CheckIcon size={14} /> : null}
+              </button>
+            ))
+          ) : (
+            <div className="vcb-pop-empty">No input devices found</div>
+          )}
+        </>
+      ) : sub === 'profile' ? (
+        <>
+          <button type="button" className="vcb-pop-back" onClick={() => setSub(null)}>‹ Input Profile</button>
+          {[
+            { id: 'isolation', label: 'Voice Isolation', hint: 'Suppresses background noise and echo.' },
+            { id: 'studio', label: 'Studio', hint: 'Clean mic for music and streaming.' },
+            { id: 'custom', label: 'Custom', hint: 'Use the Voice Settings processing toggles.' },
+          ].map((opt) => (
+            <button
+              type="button"
+              key={opt.id}
+              className={`vcb-pop-option vcb-pop-option-copy ${profile === opt.id ? 'active' : ''}`}
+              data-testid={`input-profile-${opt.id}`}
+              onClick={() => chooseProfile(opt.id)}
+            >
+              <span>
+                <strong>{opt.label}</strong>
+                <small>{opt.hint}</small>
+              </span>
+              {profile === opt.id ? <CheckIcon size={14} /> : null}
+            </button>
+          ))}
+        </>
+      ) : sub === 'output' ? (
+        <>
+          <button type="button" className="vcb-pop-back" onClick={() => setSub(null)}>‹ Output Device</button>
+          {!canSelectOutput ? <div className="vcb-pop-empty">Your browser cannot switch output devices.</div> : null}
+          {outputs.length ? (
+            outputs.map((d) => (
+              <button
+                type="button"
+                key={d.deviceId || d.label}
+                className={`vcb-pop-option ${d.deviceId === (audioOutputId || '') ? 'active' : ''}`}
+                disabled={!canSelectOutput}
+                onClick={() => {
+                  setAudioOutput(d.deviceId);
+                  setSub(null);
+                }}
+              >
+                <span>{d.label || 'Speakers'}</span>
+                {d.deviceId === (audioOutputId || '') ? <CheckIcon size={14} /> : null}
+              </button>
+            ))
+          ) : (
+            <div className="vcb-pop-empty">No output devices found</div>
+          )}
+        </>
+      ) : (
+        <>
+          <button type="button" className="vcb-pop-row" onClick={() => setSub('input')}>
+            <span>
+              <strong>Input Device</strong>
+              <small>{inputLabel}</small>
+            </span>
+            <span className="vcb-caret">›</span>
+          </button>
+          <button type="button" className="vcb-pop-row" onClick={() => setSub('profile')}>
+            <span>
+              <strong>Input Profile</strong>
+              <small>{profileLabel}</small>
+            </span>
+            <span className="vcb-caret">›</span>
+          </button>
+          <button type="button" className="vcb-pop-row" onClick={() => setSub('output')}>
+            <span>
+              <strong>Output Device</strong>
+              <small>{outputLabel}</small>
+            </span>
+            <span className="vcb-caret">›</span>
+          </button>
+          <div className="vcb-pop-divider" />
+          <label className="vcb-pop-range">
+            <span>Input Volume</span>
+            <input
+              type="range"
+              min="0"
+              max="200"
+              step="5"
+              value={inputVol}
+              aria-label="Input Volume"
+              style={{ '--fill': `${Math.min(100, inputVol / 2)}%` }}
+              onChange={(e) => setInputVol(Number(e.target.value))}
+            />
+          </label>
+          <div className="vcb-pop-range vcb-pop-level">
+            <span>Input Level</span>
+            <InputLevelBars client={client} active={!snap.selfMute} />
+          </div>
+          <label className="vcb-pop-range">
+            <span>Output Volume</span>
+            <input
+              type="range"
+              min="0"
+              max="200"
+              step="5"
+              value={outputVol}
+              aria-label="Output Volume"
+              style={{ '--fill': `${Math.min(100, outputVol / 2)}%` }}
+              onChange={(e) => setOutputVol(Number(e.target.value))}
+            />
+          </label>
+          <div className="vcb-pop-divider" />
+          <label className="vcb-pop-check">
+            <span>Deafen</span>
+            <input
+              type="checkbox"
+              checked={!!snap.selfDeaf}
+              onChange={() => client && client.toggleDeaf && client.toggleDeaf()}
+            />
+          </label>
+          <button
+            type="button"
+            className="vcb-pop-row vcb-pop-settings"
+            onClick={() => {
+              onClose?.();
+              onOpenSettings?.();
+            }}
+          >
+            <GearIcon size={16} />
+            <span>Voice Settings</span>
+          </button>
+        </>
+      )}
+      <MicVolumeSync kind="input" value={inputVol} />
+      <MicVolumeSync kind="output" value={outputVol} />
+    </div>
+  );
+}
+
+function CameraPopover({ client, snap, onClose, onOpenSettings }) {
+  const { devices, videoInputId, setVideoInput, refreshDevices } = useVoiceDevices(client);
+  const [previewing, setPreviewing] = useState(false);
+  useEffect(() => {
+    refreshDevices?.();
+  }, [refreshDevices]);
+  useEffect(() => {
+    if (!previewing) return undefined;
+    client?.startPreview?.();
+    return () => {
+      client?.stopPreview?.();
+    };
+  }, [previewing, client]);
+  const cams = (devices && devices.videoinput) || [];
+  const camLabel = (cams.find((d) => d.deviceId === (videoInputId || '')) || cams[0] || {}).label || 'Default Camera';
+  return (
+    <div className="vcb-pop vcb-camera-pop" role="dialog" aria-label="Camera" data-testid="voice-camera-popover">
+      <div className="vcb-pop-row vcb-pop-row-static">
+        <span>
+          <strong>Camera</strong>
+          <small>{camLabel}</small>
+        </span>
+        <span className="vcb-caret">›</span>
+      </div>
+      {cams.length > 1 ? (
+        <div className="vcb-pop-cams">
+          {cams.map((d) => (
+            <button
+              type="button"
+              key={d.deviceId || d.label}
+              className={`vcb-pop-option ${d.deviceId === (videoInputId || '') ? 'active' : ''}`}
+              onClick={() => setVideoInput(d.deviceId)}
+            >
+              <span>{d.label || 'Camera'}</span>
+              {d.deviceId === (videoInputId || '') ? <CheckIcon size={14} /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className={`vcb-pop-row ${previewing ? 'active' : ''}`}
+        onClick={() => setPreviewing((v) => !v)}
+      >
+        <EyeIcon size={18} />
+        <span>Preview Camera</span>
+      </button>
+      {previewing ? (
+        <div className="vcb-cam-preview">
+          {snap.previewStream ? (
+            <VideoSurface stream={snap.previewStream} muted mirror className="vcb-cam-preview-video" />
+          ) : (
+            <span className="vcb-cam-preview-empty">Waiting for camera…</span>
+          )}
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className="vcb-pop-row"
+        onClick={() => {
+          onClose?.();
+          onOpenSettings?.();
+        }}
+      >
+        <GearIcon size={18} />
+        <span>Video Settings</span>
+      </button>
+    </div>
+  );
+}
+
+function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings, onInvite, compact }) {
+  const [regionOpen, setRegionOpen] = useState(false);
+  return (
+    <div className={`vcb-pop vcb-more-pop ${compact ? 'vcb-pop-compact' : ''}`} role="dialog" aria-label="More call options" data-testid="voice-more-popover">
+      {regionOpen ? (
+        <>
+          <button type="button" className="vcb-pop-back" onClick={() => setRegionOpen(false)}>‹ Region</button>
+          <div className="vcb-pop-option active">
+            <span>
+              <strong>Automatic</strong>
+              <small>Best region picked for everyone</small>
+            </span>
+            <CheckIcon size={14} />
+          </div>
+        </>
+      ) : (
+        <>
+          {onInvite ? (
+            <>
+              <button type="button" className="vcb-pop-row" onClick={() => { onClose?.(); onInvite(); }}>
+                <InviteIcon size={18} />
+                <span>Invite to Voice</span>
+              </button>
+              <div className="vcb-pop-divider" />
+            </>
+          ) : null}
+          <label className="vcb-pop-check">
+            <span>Grid View</span>
+            <input
+              type="checkbox"
+              checked={callPrefs.gridView !== false}
+              onChange={(e) => patchCallPrefs({ gridView: e.target.checked })}
+            />
+          </label>
+          <label className="vcb-pop-check">
+            <span>Show My Own Camera</span>
+            <input
+              type="checkbox"
+              checked={callPrefs.showOwnCamera !== false}
+              onChange={(e) => patchCallPrefs({ showOwnCamera: e.target.checked })}
+            />
+          </label>
+          <label className="vcb-pop-check">
+            <span>Show Non-Video Participants</span>
+            <input
+              type="checkbox"
+              checked={callPrefs.showNonVideo !== false}
+              onChange={(e) => patchCallPrefs({ showNonVideo: e.target.checked })}
+            />
+          </label>
+          <label className="vcb-pop-check">
+            <span>Show New Message Previews</span>
+            <input
+              type="checkbox"
+              checked={callPrefs.showPreviews !== false}
+              onChange={(e) => patchCallPrefs({ showPreviews: e.target.checked })}
+            />
+          </label>
+          <div className="vcb-pop-divider" />
+          <button
+            type="button"
+            className="vcb-pop-row"
+            onClick={() => {
+              onClose?.();
+              onOpenSettings?.();
+            }}
+          >
+            <XboxIcon size={18} />
+            <span>Transfer to Xbox</span>
+          </button>
+          <div className="vcb-pop-divider" />
+          <button
+            type="button"
+            className="vcb-pop-row"
+            onClick={() => {
+              onClose?.();
+              onOpenSettings?.();
+            }}
+          >
+            <GearIcon size={18} />
+            <span>Voice &amp; Video Settings</span>
+          </button>
+          <button type="button" className="vcb-pop-row" onClick={() => setRegionOpen(true)}>
+            <span>
+              <strong>Region</strong>
+              <small>Automatic</small>
+            </span>
+            <span className="vcb-caret">›</span>
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function VoiceControls({
   client,
   snapshot,
@@ -489,9 +1063,34 @@ export function VoiceControls({
   onDisconnect,
   className = '',
   canPrioritySpeaker = false,
+  onOpenSettings,
+  onOpenScreenPicker,
+  onInvite,
+  callPrefs = {},
+  patchCallPrefs,
+  hideInvite = false,
 }) {
   const live = useVoice(client);
   const snap = snapshot || live;
+  const [popover, setPopover] = useState(null); // 'mic' | 'camera' | 'more'
+  const wrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!popover) return undefined;
+    const onDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setPopover(null);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setPopover(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [popover]);
+
   const leave = () => {
     try {
       client && client.leave && client.leave();
@@ -503,71 +1102,133 @@ export function VoiceControls({
   const toggleMute = () => client && client.toggleMute && client.toggleMute();
   const toggleDeaf = () => client && client.toggleDeaf && client.toggleDeaf();
   const toggleVideo = () => client && client.setVideo && client.setVideo(!snap.video);
-  const toggleScreen = () => client && client.toggleScreenShare && client.toggleScreenShare();
+  const toggleScreen = () => {
+    if (!client) return;
+    if (snap.streaming) client.stopScreenShare && client.stopScreenShare();
+    else if (onOpenScreenPicker) onOpenScreenPicker();
+    else client.toggleScreenShare && client.toggleScreenShare();
+  };
+  const togglePop = (name) => setPopover((v) => (v === name ? null : name));
+  const iconSize = compact ? 18 : 22;
 
   return (
-    <div className={`voice-controls ${compact ? 'voice-controls-compact' : ''} ${className}`} role="group" aria-label="Call controls">
-      <button
-        type="button"
-        className={`voice-btn ${snap.selfMute ? 'voice-btn-off' : ''}`}
-        data-testid="voice-mute"
-        aria-pressed={!!snap.selfMute}
-        aria-label={snap.selfMute ? 'Unmute microphone' : 'Mute microphone'}
-        title={snap.selfMute ? 'Unmute (M)' : 'Mute (M)'}
-        onClick={toggleMute}
-      >
-        {snap.selfMute ? <MicOffIcon size={compact ? 18 : 22} /> : <MicIcon size={compact ? 18 : 22} />}
-      </button>
-      <button
-        type="button"
-        className={`voice-btn ${snap.selfDeaf ? 'voice-btn-off' : ''}`}
-        data-testid="voice-deaf"
-        aria-pressed={!!snap.selfDeaf}
-        aria-label={snap.selfDeaf ? 'Undeafen' : 'Deafen'}
-        title={snap.selfDeaf ? 'Undeafen (D)' : 'Deafen (D)'}
-        onClick={toggleDeaf}
-      >
-        {snap.selfDeaf ? <HeadphonesOffIcon size={compact ? 18 : 22} /> : <HeadphonesIcon size={compact ? 18 : 22} />}
-      </button>
-      <button
-        type="button"
-        className={`voice-btn ${snap.video ? 'voice-btn-on' : 'voice-btn-off'}`}
-        data-testid="voice-video"
-        aria-pressed={!!snap.video}
-        aria-label={snap.video ? 'Turn off camera' : 'Turn on camera'}
-        title={snap.video ? 'Stop camera' : 'Start camera'}
-        onClick={toggleVideo}
-      >
-        {snap.video ? <CameraIcon size={compact ? 18 : 22} /> : <CameraOffIcon size={compact ? 18 : 22} />}
-      </button>
-      <button
-        type="button"
-        className={`voice-btn ${snap.streaming ? 'voice-btn-share-active' : ''} ${
-          snap.screenShareStarting ? 'voice-btn-busy' : ''
-        }`}
-        data-testid="voice-screen"
-        aria-pressed={!!snap.streaming}
-        aria-label={snap.streaming ? 'Stop screen share' : 'Share your screen'}
-        title={snap.streaming ? 'Stop sharing' : 'Share your screen'}
-        onClick={toggleScreen}
-        disabled={!!snap.screenShareStarting}
-      >
-        <ScreenIcon size={compact ? 18 : 22} />
-      </button>
-      {canPrioritySpeaker ? (
+    <div className={`voice-controls ${compact ? 'voice-controls-compact' : ''} ${className}`} role="group" aria-label="Call controls" ref={wrapRef}>
+      {/* mic group */}
+      <div className="vcb-group">
         <button
           type="button"
-          className={`voice-btn voice-btn-priority ${snap.prioritySpeaker ? 'voice-btn-on' : ''}`}
-          data-testid="voice-priority-speaker"
-          aria-pressed={!!snap.prioritySpeaker}
-          aria-label={snap.prioritySpeaker ? 'Turn off Priority Speaker' : 'Turn on Priority Speaker'}
-          title={snap.prioritySpeaker ? 'Priority Speaker On' : 'Priority Speaker'}
-          onClick={() => client && client.setPrioritySpeaker && client.setPrioritySpeaker(!snap.prioritySpeaker)}
+          className={`voice-btn voice-btn-split vcb-mic-main ${snap.selfMute ? 'voice-btn-off' : ''}`}
+          data-testid="voice-mute"
+          aria-pressed={!!snap.selfMute}
+          aria-label={snap.selfMute ? 'Unmute microphone' : 'Mute microphone'}
+          title={snap.selfMute ? 'Unmute (M)' : 'Mute (M)'}
+          onClick={toggleMute}
         >
-          <PrioritySpeakerIcon size={compact ? 18 : 22} />
+          {snap.selfMute ? <MicOffIcon size={iconSize} /> : <MicIcon size={iconSize} />}
         </button>
+        <button
+          type="button"
+          className={`vcb-chevron ${popover === 'mic' ? 'open' : ''}`}
+          aria-label="Voice controls"
+          title="Input device"
+          aria-expanded={popover === 'mic'}
+          data-testid="voice-mic-popover-toggle"
+          onClick={() => togglePop('mic')}
+        >
+          <ChevronIcon size={13} />
+        </button>
+        {popover === 'mic' ? (
+          <MicPopover client={client} snap={snap} compact={compact} onClose={() => setPopover(null)} onOpenSettings={onOpenSettings} />
+        ) : null}
+      </div>
+
+      {/* camera group */}
+      <div className="vcb-group vcb-optional">
+        <button
+          type="button"
+          className={`voice-btn voice-btn-split vcb-cam-main ${snap.video ? 'voice-btn-on' : 'voice-btn-off'}`}
+          data-testid="voice-video"
+          aria-pressed={!!snap.video}
+          aria-label={snap.video ? 'Turn off camera' : 'Turn on camera'}
+          title={snap.video ? 'Stop camera' : 'Start camera'}
+          onClick={toggleVideo}
+        >
+          {snap.video ? <CameraIcon size={iconSize} /> : <CameraOffIcon size={iconSize} />}
+        </button>
+        <button
+          type="button"
+          className={`vcb-chevron ${popover === 'camera' ? 'open' : ''}`}
+          aria-label="Camera options"
+          title="Camera"
+          aria-expanded={popover === 'camera'}
+          data-testid="voice-camera-popover-toggle"
+          onClick={() => togglePop('camera')}
+        >
+          <ChevronIcon size={13} />
+        </button>
+        {popover === 'camera' ? (
+          <CameraPopover client={client} snap={snap} onClose={() => setPopover(null)} onOpenSettings={onOpenSettings} />
+        ) : null}
+      </div>
+
+      <div className="vcb-group vcb-optional">
+        <button
+          type="button"
+          className={`voice-btn ${snap.streaming ? 'voice-btn-share-active' : ''} ${
+            snap.screenShareStarting ? 'voice-btn-busy' : ''
+          }`}
+          data-testid="voice-screen"
+          aria-pressed={!!snap.streaming}
+          aria-label={snap.streaming ? 'Stop screen share' : 'Share your screen'}
+          title={snap.streaming ? 'Stop sharing' : 'Share your screen'}
+          onClick={toggleScreen}
+          disabled={!!snap.screenShareStarting}
+        >
+          <ScreenIcon size={iconSize} />
+        </button>
+      </div>
+
+      {canPrioritySpeaker ? (
+        <div className="vcb-group vcb-optional">
+          <button
+            type="button"
+            className={`voice-btn voice-btn-priority ${snap.prioritySpeaker ? 'voice-btn-on' : ''}`}
+            data-testid="voice-priority-speaker"
+            aria-pressed={!!snap.prioritySpeaker}
+            aria-label={snap.prioritySpeaker ? 'Turn off Priority Speaker' : 'Turn on Priority Speaker'}
+            title={snap.prioritySpeaker ? 'Priority Speaker On' : 'Priority Speaker'}
+            onClick={() => client && client.setPrioritySpeaker && client.setPrioritySpeaker(!snap.prioritySpeaker)}
+          >
+            <PrioritySpeakerIcon size={iconSize} />
+          </button>
+        </div>
       ) : null}
-      <span className="voice-controls-divider" aria-hidden="true" />
+
+      <div className="vcb-group">
+        <button
+          type="button"
+          className={`voice-btn ${popover === 'more' ? 'voice-btn-on' : ''}`}
+          data-testid="voice-more"
+          aria-label="More"
+          title="More"
+          aria-expanded={popover === 'more'}
+          onClick={() => togglePop('more')}
+        >
+          <MoreDotsIcon size={iconSize} />
+        </button>
+        {popover === 'more' ? (
+          <MorePopover
+            snap={snap}
+            callPrefs={callPrefs}
+            patchCallPrefs={patchCallPrefs}
+            compact={compact}
+            onClose={() => setPopover(null)}
+            onOpenSettings={onOpenSettings}
+            onInvite={hideInvite ? null : onInvite}
+          />
+        ) : null}
+      </div>
+
       <button
         type="button"
         className="voice-btn voice-btn-leave"
@@ -576,7 +1237,7 @@ export function VoiceControls({
         title="Disconnect"
         onClick={leave}
       >
-        <PhoneOffIcon size={compact ? 18 : 22} />
+        <PhoneOffIcon size={iconSize} />
       </button>
     </div>
   );
@@ -753,6 +1414,9 @@ export function VoiceCallView({
   headerExtra,
   canPrioritySpeaker = false,
   hideNames = false,
+  onOpenSettings,
+  onInvite,
+  ScreenPicker: PickerComponent = DefaultScreenPicker,
 }) {
   const snapshot = useVoice(client);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
@@ -798,6 +1462,35 @@ export function VoiceCallView({
   }, [snapshot.video]);
   const [focusId, setFocusId] = useState(null);
   const [hideMembers, setHideMembers] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [callPrefs, setCallPrefs] = useState(() => {
+    try {
+      return {
+        gridView: true,
+        showOwnCamera: true,
+        showNonVideo: true,
+        showPreviews: true,
+        hideStreamPreview: false,
+        ...(JSON.parse(localStorage.getItem('voice_call_prefs') || '{}') || {}),
+      };
+    } catch {
+      return { gridView: true, showOwnCamera: true, showNonVideo: true, showPreviews: true, hideStreamPreview: false };
+    }
+  });
+  const patchCallPrefs = (patch) => {
+    setCallPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('voice_call_prefs', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'gridView')) {
+        setMode(patch.gridView ? 'grid' : 'auto');
+      }
+      return next;
+    });
+  };
   const rootRef = useRef(null);
 
   useEffect(() => {
@@ -818,6 +1511,11 @@ export function VoiceCallView({
 
   const memberName = (uid) => personName(userMap[uid] || (uid === selfId ? currentUser : null), uid);
   const isSpeaking = (m) => (m.selfMute || m.selfDeaf ? false : !!speakingMap[m.userId]);
+  const visibleMembers = members.filter((m) => {
+    if (!callPrefs.showNonVideo && !m.video && !m.streaming) return false;
+    if (m.userId === selfId && !callPrefs.showOwnCamera && !snapshot.video) return false;
+    return true;
+  });
   const streamFor = (m) => {
     if (m.userId === selfId) return snapshot.localScreenStream;
     const p = snapshot.peers[m.userId];
@@ -945,10 +1643,10 @@ export function VoiceCallView({
           </div>
         ) : (
           <div
-            className={`voice-grid ${members.length === 0 ? 'voice-grid-empty' : ''}`}
-            style={members.length ? { gridTemplateColumns: `repeat(${gridColumns(members.length)}, minmax(0, 1fr))` } : undefined}
+            className={`voice-grid ${visibleMembers.length === 0 ? 'voice-grid-empty' : ''}`}
+            style={visibleMembers.length ? { gridTemplateColumns: `repeat(${gridColumns(visibleMembers.length)}, minmax(0, 1fr))` } : undefined}
           >
-            {members.length === 0 || hideMembers ? (
+            {visibleMembers.length === 0 || hideMembers ? (
               <div className="voice-empty">
                 <div className="voice-empty-title">{hideMembers ? 'Members hidden' : 'No one is in this call yet'}</div>
                 <div className="voice-empty-sub">
@@ -958,7 +1656,7 @@ export function VoiceCallView({
                 </div>
               </div>
             ) : (
-              members.map((m) => (
+              visibleMembers.map((m) => (
                 <VoiceTile
                   key={m.userId}
                   member={m}
@@ -980,6 +1678,29 @@ export function VoiceCallView({
             )}
           </div>
         )}
+        {!showStage && !showFocus && !hideMembers ? (
+          <div className="vc-stage-actions">
+            {onInvite ? (
+              <button type="button" className="vc-stage-btn" data-testid="voice-invite-btn" onClick={onInvite}>
+                <InviteIcon size={16} /> Invite to Voice
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="vc-stage-btn"
+              data-testid="voice-choose-activity"
+              onClick={() => setPickerOpen(false)}
+              title="Choose an activity"
+            >
+              <SparklesIcon size={16} /> Choose Activity
+            </button>
+          </div>
+        ) : null}
+        {!hideMembers && visibleMembers.length === 0 ? (
+          <div className="vc-stage-art" aria-hidden="true">
+            <span className="vc-art-trophy" />
+          </div>
+        ) : null}
       </div>
 
       {showStage && members.length > 1 && !hideMembers ? (
@@ -1044,8 +1765,29 @@ export function VoiceCallView({
             snapshot={snapshot}
             onDisconnect={onDisconnect}
             canPrioritySpeaker={canPrioritySpeaker}
+            onOpenSettings={onOpenSettings}
+            onInvite={onInvite}
+            onOpenScreenPicker={() => setPickerOpen(true)}
+            callPrefs={callPrefs}
+            patchCallPrefs={patchCallPrefs}
           />
         </div>
+      ) : null}
+      {pickerOpen ? (
+        <PickerComponent
+          snapshot={snapshot}
+          callPrefs={callPrefs}
+          patchCallPrefs={patchCallPrefs}
+          onClose={() => setPickerOpen(false)}
+          onStart={(options) => {
+            setPickerOpen(false);
+            try {
+              client && client.startScreenShare && client.startScreenShare(options);
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
       ) : null}
     </div>
   );
@@ -1067,8 +1809,10 @@ export function VoiceStrip({
   onDisconnect,
   onExpand,
   canPrioritySpeaker = false,
+  onOpenSettings,
 }) {
   const snapshot = useVoice(client);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
   const merged = useMemo(() => mergeVoiceStates(voiceStates, snapshot.states), [voiceStates, snapshot.states]);
   const selfId = String((currentUser && (currentUser.id != null ? currentUser.id : currentUser.userId)) || snapshot.userId || '');
@@ -1145,8 +1889,25 @@ export function VoiceStrip({
           compact
           onDisconnect={onDisconnect}
           canPrioritySpeaker={canPrioritySpeaker}
+          onOpenSettings={onOpenSettings}
+          onOpenScreenPicker={() => setPickerOpen(true)}
+          hideInvite
         />
       </div>
+      {pickerOpen ? (
+        <DefaultScreenPicker
+          snapshot={snapshot}
+          onClose={() => setPickerOpen(false)}
+          onStart={(options) => {
+            setPickerOpen(false);
+            try {
+              client && client.startScreenShare && client.startScreenShare(options);
+            } catch {
+              /* ignore */
+            }
+          }}
+        />
+      ) : null}
       {snapshot.screenShareError ? (
         <div className="voice-error-toast voice-error-toast-inline" role="alert">
           {snapshot.screenShareError}

@@ -10243,6 +10243,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   channelId={activeDm.id}
                   voiceStates={voiceSnap.states}
                   canPrioritySpeaker
+                  onOpenSettings={() => openSettings('voice')}
                   onDisconnect={() => {
                     try {
                       voice.leave?.();
@@ -10402,6 +10403,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             headerExtra={voiceHeaderExtra}
                             canPrioritySpeaker={hasPerm(myPerms, 8)}
                             hideNames={hideVoiceNames}
+                            onOpenSettings={() => openSettings('voice')}
                           />
                         ) : joinedHere ? (
                           <VoiceCallView
@@ -10416,6 +10418,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             headerExtra={voiceHeaderExtra}
                             canPrioritySpeaker={hasPerm(myPerms, 8)}
                             hideNames={hideVoiceNames}
+                            onOpenSettings={() => openSettings('voice')}
+                            onInvite={() => openInvite(activeChannel.id)}
                           />
                         ) : (
                           <div className="voice-lobby">

@@ -840,6 +840,21 @@ if (db.pragma('user_version', { simple: true }) < 24) {
   migrate();
 }
 
+// v25: backfill columns that an earlier v24 bump marked applied before they were added.
+if (db.pragma('user_version', { simple: true }) < 25) {
+  const migrate = db.transaction(() => {
+    addColumn('guild_members', 'join_method', 'join_method TEXT');
+    addColumn('soundboard_sounds', 'related_emoji', 'related_emoji TEXT');
+    addColumn('stickers', 'related_emoji', 'related_emoji TEXT');
+    addColumn('roles', 'style', "style TEXT NOT NULL DEFAULT 'solid'");
+    addColumn('guilds', 'join_mode', "join_mode TEXT NOT NULL DEFAULT 'invite'");
+    addColumn('guilds', 'community', 'community INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'apply_from_profile', 'apply_from_profile INTEGER NOT NULL DEFAULT 0');
+    db.pragma('user_version = 25');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

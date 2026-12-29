@@ -25,9 +25,10 @@ const SLOWMODE_OPTIONS = [
 
 const HIDE_INACTIVITY_OPTIONS = [
   [0, 'Off'],
+  [3600, '1 Hour'],
   [86400, '1 Day'],
   [259200, '3 Days'],
-  [604800, '7 Days'],
+  [604800, '1 Week'],
 ];
 
 const TYPE_LABELS = {
@@ -502,7 +503,7 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
   const [nsfw, setNsfw] = useState(!!channel.nsfw);
   const [accent, setAccent] = useState(channel.accent || '');
   const [parentId, setParentId] = useState(channel.parentId || '');
-  const [hideAfter, setHideAfter] = useState(String(channel.hideAfterInactivity || 0));
+  const [hideAfter, setHideAfter] = useState(String(channel.hideAfterInactivity || 259200));
   const [privateChannel, setPrivateChannel] = useState(!!channel.private);
   const [topicEmojiOpen, setTopicEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);

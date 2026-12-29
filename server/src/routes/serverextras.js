@@ -125,7 +125,9 @@ function onboardingPublic(guildId) {
     rules: {
       enabled: !!(row && row.rules_enabled),
       items: parse(row?.rules, []),
+      channelId: (row && row.rules_channel_id) || null,
     },
+    updatesChannelId: (row && row.updates_channel_id) || null,
   };
 }
 
@@ -192,8 +194,25 @@ router.patch('/api/guilds/:id/onboarding', authRequired, (req, res) => {
       welcome.channels = validateChannelList(guild.id, body.welcome.channels, 'welcome.channels');
     }
   }
+  let rulesChannelId = (onboardingRow(guild.id) && onboardingRow(guild.id).rules_channel_id) || null;
+  let updatesChannelId = (onboardingRow(guild.id) && onboardingRow(guild.id).updates_channel_id) || null;
+  const channelRef = (val, field) => {
+    if (val === null || val === '' || val === undefined) return null;
+    const ch = getChannelRow(String(val));
+    if (!ch || ch.guild_id !== guild.id) throw httpError(400, `Invalid channel in ${field}`);
+    return ch.id;
+  };
+  if (Object.prototype.hasOwnProperty.call(body, 'rulesChannelId')) {
+    rulesChannelId = channelRef(body.rulesChannelId, 'rulesChannelId');
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'updatesChannelId')) {
+    updatesChannelId = channelRef(body.updatesChannelId, 'updatesChannelId');
+  }
   if (body.rules && typeof body.rules === 'object') {
     if (Object.prototype.hasOwnProperty.call(body.rules, 'enabled')) rules.enabled = !!body.rules.enabled;
+    if (Object.prototype.hasOwnProperty.call(body.rules, 'channelId')) {
+      rulesChannelId = channelRef(body.rules.channelId, 'rules.channelId');
+    }
     if (Object.prototype.hasOwnProperty.call(body.rules, 'items')) {
       if (!Array.isArray(body.rules.items)) throw httpError(400, 'rules.items must be an array');
       rules.items = body.rules.items.slice(0, 30).map((r) => String(r).trim().slice(0, 500)).filter(Boolean);
@@ -201,13 +220,14 @@ router.patch('/api/guilds/:id/onboarding', authRequired, (req, res) => {
   }
   db.prepare(
     `INSERT INTO guild_onboarding (guild_id, enabled, mode, default_channels, prompts, welcome_enabled, welcome_description,
-       welcome_channels, rules_enabled, rules, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       welcome_channels, rules_enabled, rules, rules_channel_id, updates_channel_id, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(guild_id) DO UPDATE SET enabled = excluded.enabled, mode = excluded.mode,
        default_channels = excluded.default_channels, prompts = excluded.prompts,
        welcome_enabled = excluded.welcome_enabled, welcome_description = excluded.welcome_description,
        welcome_channels = excluded.welcome_channels, rules_enabled = excluded.rules_enabled,
-       rules = excluded.rules, updated_at = excluded.updated_at`
+       rules = excluded.rules, rules_channel_id = excluded.rules_channel_id,
+       updates_channel_id = excluded.updates_channel_id, updated_at = excluded.updated_at`
   ).run(
     guild.id,
     enabled ? 1 : 0,
@@ -219,9 +239,81 @@ router.patch('/api/guilds/:id/onboarding', authRequired, (req, res) => {
     JSON.stringify(welcome.channels),
     rules.enabled ? 1 : 0,
     JSON.stringify(rules.items),
+    rulesChannelId,
+    updatesChannelId,
     Date.now()
   );
   res.json(onboardingPublic(guild.id));
+});
+
+// Community setup: "Update default settings" — apply community-safe defaults.
+// Mirrors the reference wizard's step: default members' server notifications to
+// Mentions Only and strip risky permissions from @everyone, returning the
+// resulting state so the wizard can show what was disabled.
+const RISKY_EVERYONE_BITS = [
+  ['Administrator', 3],
+  ['Manage Server', 5],
+  ['Manage Channels', 4],
+  ['Manage Roles', 28],
+  ['Kick Members', 1],
+  ['Ban Members', 2],
+  ['Manage Messages', 13],
+  ['Mention @everyone', 17],
+  ['Create Emoji', 30],
+  ['Create Events', 49],
+];
+
+router.get('/api/guilds/:id/community-defaults', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
+  const everyone = getGuildRow(guild.id);
+  const role = db.prepare('SELECT * FROM roles WHERE guild_id = ? AND id = ?').get(guild.id, guild.id);
+  res.json({
+    notifications: 'mentions',
+    riskyDisabled: RISKY_EVERYONE_BITS.map(([label]) => label),
+    currentlyDisabled: ['Administrator', 'Ban Members', 'Manage Channels', 'Manage Messages', 'Manage Events', 'Manage Official Messages', 'Kick Members', 'Manage Server', 'Manage Roles', 'Manage Emoji', 'Moderate Members'],
+    everyoneRoleId: role ? role.id : guild.id,
+    canApply: !!everyone,
+  });
+});
+
+router.post('/api/guilds/:id/community-defaults', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_GUILD);
+  const role = db.prepare('SELECT * FROM roles WHERE guild_id = ? AND id = ?').get(guild.id, guild.id);
+  const body = req.body || {};
+  const disabled = [];
+  if (role) {
+    let bits = BigInt(role.permissions || '0');
+    const before = bits.toString();
+    for (const [label, bitIndex] of RISKY_EVERYONE_BITS) {
+      if (body.notificationsOnly && bitIndex === 30) {
+        /* still stripped when fixPermissions is on */
+      }
+      const mask = 1n << BigInt(bitIndex);
+      if (bits & mask) {
+        bits &= ~mask;
+        disabled.push(label);
+      }
+    }
+    if (bits.toString() !== before) {
+      db.prepare('UPDATE roles SET permissions = ? WHERE id = ?').run(bits.toString(), role.id);
+      broadcastGuild(guild.id, { type: 'GUILD_ROLE_UPDATE', guildId: guild.id, roleId: role.id });
+    }
+  }
+  if (body.notificationsOnly) {
+    const now = Date.now();
+    const ins = db.prepare(
+      `INSERT INTO notification_settings (user_id, scope_type, scope_id, level, updated_at)
+       VALUES (?, 'guild', ?, 'mentions', ?)
+       ON CONFLICT(user_id, scope_type, scope_id) DO UPDATE SET level = 'mentions', updated_at = excluded.updated_at`
+    );
+    for (const uid of guildMemberIds(guild.id)) ins.run(uid, guild.id, now);
+  }
+  res.json({
+    notifications: body.notificationsOnly ? 'mentions' : 'unchanged',
+    disabled: [...new Set(disabled)],
+  });
 });
 
 router.get('/api/guilds/:id/welcome-screen', authRequired, (req, res) => {

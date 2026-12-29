@@ -15874,3 +15874,82 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .ev-cover-upload { flex: none; }
 .ev-cover-url { flex: 1; min-width: 0; }
 .ev-cover-error { margin-top: 4px; font-size: 12px; color: #f23f43; }
+
+/* Community wizard step 2 — Rules / Community Updates channel selects (ref 164033). */
+.cw-select-field { margin-top: 16px; }
+.cw-select-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong, #f2f3f5);
+}
+.cw-select {
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+  background: var(--modal, #2b2d31);
+  color: var(--text-normal, #dbdee1);
+  font-size: 14px;
+}
+.cw-select-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted, #949ba4);
+}
+
+/* Community wizard — Update default settings stage (ref 164035). */
+.cw-defaults-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0;
+  cursor: pointer;
+}
+.cw-defaults-check input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: #5865f2;
+  flex: none;
+}
+.cw-defaults-check span { display: flex; flex-direction: column; gap: 2px; }
+.cw-defaults-check strong { font-size: 15px; font-weight: 700; color: var(--text-strong, #f2f3f5); }
+.cw-defaults-check small { font-size: 13px; line-height: 1.4; color: var(--muted, #949ba4); }
+.cw-defaults-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--modal, #2b2d31);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+.cw-defaults-box-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-normal, #dbdee1);
+  margin-bottom: 8px;
+}
+.cw-defaults-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 18px;
+  font-size: 13px;
+  color: var(--text-normal, #dbdee1);
+}
+.cw-defaults-dot { display: flex; align-items: center; gap: 6px; }
+.cw-defaults-dot span { color: #f0b232; font-size: 14px; line-height: 1; }
+.cw-defaults-muted .cw-defaults-dot { color: var(--muted, #949ba4); }
+.cw-defaults-muted .cw-defaults-dot span { color: var(--muted, #949ba4); }
+.cw-defaults-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+
+.cw-foot[hidden] { display: none; }

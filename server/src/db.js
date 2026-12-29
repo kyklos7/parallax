@@ -898,6 +898,16 @@ if (db.pragma('user_version', { simple: true }) < 26) {
   migrate();
 }
 
+// v27: Community onboarding — Rules / Community Updates channel selects + default settings step.
+if (db.pragma('user_version', { simple: true }) < 27) {
+  const migrate = db.transaction(() => {
+    addColumn('guild_onboarding', 'rules_channel_id', 'rules_channel_id TEXT');
+    addColumn('guild_onboarding', 'updates_channel_id', 'updates_channel_id TEXT');
+    db.pragma('user_version = 27');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

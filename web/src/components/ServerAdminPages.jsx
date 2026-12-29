@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  applyCommunityDefaults as apiPostCommunityDefaults,
   createChannel,
   fetchInsights,
   fetchOnboarding,
@@ -367,6 +368,14 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
   const [welcome, setWelcome] = useState({ enabled: true, description: '' });
   const [rulesOn, setRulesOn] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [rulesChannelId, setRulesChannelId] = useState('');
+  const [updatesChannelId, setUpdatesChannelId] = useState('');
+  const [createRulesChannel, setCreateRulesChannel] = useState(false);
+  const [showDefaults, setShowDefaults] = useState(false);
+  const [defaultsBusy, setDefaultsBusy] = useState(false);
+  const [defaultsApplied, setDefaultsApplied] = useState(null);
+  const [defaultsApplyNotif, setDefaultsApplyNotif] = useState(true);
+  const [defaultsApplyPerms, setDefaultsApplyPerms] = useState(true);
 
   useEffect(() => {
     if (!state.data) return;
@@ -374,6 +383,8 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
     setPrompts(Array.isArray(state.data.prompts) ? state.data.prompts : []);
     if (state.data.welcome) setWelcome({ enabled: !!state.data.welcome.enabled, description: state.data.welcome.description || '' });
     setRulesOn(!!state.data.rules?.enabled);
+    setRulesChannelId(state.data.rules?.channelId || '');
+    setUpdatesChannelId(state.data.updatesChannelId || '');
   }, [state.data]);
 
   const channels = (guild.channels || []).filter((c) => [0, 2, 4, 5, 13, 15].includes(c.type));
@@ -413,7 +424,8 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
         defaultChannels: defaultChannels.map((id) => ({ channelId: id })),
         prompts,
         welcome: { enabled: !!welcome.enabled, description: welcome.description || '', channels: [] },
-        rules: { enabled: !!rulesOn, items: (state.data?.rules?.items || []) },
+        rules: { enabled: !!rulesOn, items: (state.data?.rules?.items || []), channelId: rulesChannelId || null },
+        updatesChannelId: updatesChannelId || null,
       });
       await patchGuild(guild.id, { community: true });
       toast('Onboarding enabled', 'success');
@@ -558,7 +570,106 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           ))}
         </div>
 
-        {step === 0 ? (
+        {showDefaults ? (
+          <div className="cw-body cw-defaults" data-testid="cw-update-defaults">
+            <h3 className="sa-h3">Update default settings</h3>
+            <label className="cw-defaults-check">
+              <input
+                type="checkbox"
+                checked={defaultsApplyNotif}
+                onChange={(e) => setDefaultsApplyNotif(e.target.checked)}
+                data-testid="cw-defaults-notifications"
+              />
+              <span>
+                <strong>Set default settings to Mentions Only</strong>
+                <small>
+                  Because Community Servers tend to have a lot of people talking at once, defaulting Server Notifications
+                  for members to Mentions Only can help reduce members leaving. Members can always override this option.
+                </small>
+              </span>
+            </label>
+            <label className="cw-defaults-check">
+              <input
+                type="checkbox"
+                checked={defaultsApplyPerms}
+                onChange={(e) => setDefaultsApplyPerms(e.target.checked)}
+                data-testid="cw-defaults-permissions"
+              />
+              <span>
+                <strong>Disable risky permissions for @everyone</strong>
+                <small>
+                  This will remove the following permissions from the @everyone role: Administrator, Manage Server,
+                  Manage Channels, Manage Roles, Kick Members, Ban Members, Manage Messages, and Mention @everyone,
+                  @here, and All Roles.
+                </small>
+              </span>
+            </label>
+            <div className="cw-defaults-box">
+              <div className="cw-defaults-box-title">Disabling risky permissions…</div>
+              <div className="cw-defaults-two-col">
+                {['Create Emoji', 'Mention @everyone', 'Create Events'].map((x) => (
+                  <div className="cw-defaults-dot" key={x}>
+                    <span aria-hidden="true">•</span> {x}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="cw-defaults-box">
+              <div className="cw-defaults-box-title">Currently Disabled</div>
+              <div className="cw-defaults-two-col cw-defaults-muted">
+                {[
+                  'Administrator',
+                  'Ban Members',
+                  'Manage Channels',
+                  'Manage Messages',
+                  'Manage Events',
+                  'Manage Official Messages',
+                  'Kick Members',
+                  'Manage Server',
+                  'Manage Roles',
+                  'Manage Emoji',
+                  'Moderate Members',
+                ].map((x) => (
+                  <div className="cw-defaults-dot" key={x}>
+                    <span aria-hidden="true">•</span> {x}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="cw-defaults-foot">
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => setShowDefaults(false)}>
+                Back
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                disabled={defaultsBusy}
+                data-testid="cw-defaults-apply"
+                onClick={async () => {
+                  setDefaultsBusy(true);
+                  try {
+                    const res = await apiPostCommunityDefaults(guild.id, {
+                      notificationsOnly: defaultsApplyNotif,
+                      fixPermissions: defaultsApplyPerms,
+                    });
+                    setDefaultsApplied(res);
+                    toast('Default settings updated', 'success');
+                    setShowDefaults(false);
+                    setStep(2);
+                  } catch (err) {
+                    toast(err.message || 'Could not update default settings');
+                  } finally {
+                    setDefaultsBusy(false);
+                  }
+                }}
+              >
+                {defaultsBusy ? 'Updating…' : 'Enable'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {!showDefaults && step === 0 ? (
           <div className="cw-body">
             <h3 className="sa-h3">Safety Setup</h3>
             <div className="cw-safety-card">
@@ -593,91 +704,76 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           </div>
         ) : null}
 
-        {step === 1 ? (
+        {!showDefaults && step === 1 ? (
           <div className="cw-body">
             <h3 className="sa-h3">Set up the basics</h3>
-            <div className="cw-two-col">
-              <div>
-                <p className="sa-sub">
-                  Tell us which channel has your server rules and which channel we should send announcements to!
-                </p>
-                <div className="cw-channel-groups">
-                  {[
-                    ['Uncategorized', uncategorized],
-                    ['Text Channels', textChannels],
-                    ['Voice Channels', voiceChannels],
-                  ].map(([label, list]) => (
-                    <div key={label} className="cw-channel-group">
-                      <div className="cw-channel-head">
-                        <span>{label}</span>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select all ${label}`}
-                          checked={list.length > 0 && list.every((c) => defaultChannels.includes(c.id))}
-                          onChange={(e) =>
-                            setDefaultChannels((prev) =>
-                              e.target.checked
-                                ? [...new Set([...prev, ...list.map((c) => c.id)])]
-                                : prev.filter((id) => !list.some((c) => c.id === id))
-                            )
-                          }
-                        />
-                      </div>
-                      {list.map((c) => (
-                        <label className="cw-channel-row" key={c.id}>
-                          {c.type === 2 || c.type === 13 ? <VolumeIcon size={15} /> : c.type === 4 ? <span>▾</span> : <HashIcon size={15} />}
-                          <span>{c.name}</span>
-                          <input
-                            type="checkbox"
-                            checked={defaultChannels.includes(c.id)}
-                            onChange={() => toggleDefault(c.id)}
-                          />
-                        </label>
-                      ))}
-                      {!list.length ? <div className="cw-channel-empty">No channels</div> : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="cw-default-preview">
-                <div className="cw-default-preview-head">
-                  <span>{defaultChannels.length} chattable</span>
-                  <span>{defaultChannels.length} total</span>
-                </div>
-                {defaultChannels.length ? (
-                  <div className="cw-default-preview-list">
-                    {orderedChannels
-                      .filter((c) => defaultChannels.includes(c.id))
-                      .map((c) => (
-                        <div className="cw-default-preview-row" key={c.id}>
-                          {c.type === 2 || c.type === 13 ? <VolumeIcon size={14} /> : <HashIcon size={14} />}
-                          <span>{c.name}</span>
-                        </div>
-                      ))}
-                  </div>
-                ) : (
-                  <div className="cw-default-empty">
-                    <span className="cw-default-hash" aria-hidden="true">#</span>
-                    <span>Add some channels that all users will see!</span>
-                  </div>
-                )}
-              </div>
+            <p className="sa-sub">
+              Tell us which channel has your server rules and which channel we should send announcements to!
+            </p>
+            <div className="cw-select-field">
+              <label className="cw-select-label" htmlFor="cw-rules-channel">
+                Rules or Guidelines Channel
+              </label>
+              <p className="sa-sub">
+                Optionally select a channel for your server rules or guidelines, or choose None.
+              </p>
+              <select
+                id="cw-rules-channel"
+                className="cw-select"
+                data-testid="cw-rules-channel"
+                value={createRulesChannel ? '__create' : rulesChannelId}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === '__create') {
+                    setCreateRulesChannel(true);
+                    setRulesChannelId('');
+                  } else {
+                    setCreateRulesChannel(false);
+                    setRulesChannelId(v);
+                  }
+                }}
+              >
+                <option value="">Create one for me</option>
+                {textChannels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))}
+              </select>
+              {createRulesChannel ? (
+                <div className="cw-select-hint">We&apos;ll create a #rules channel for you when you finish setup.</div>
+              ) : null}
             </div>
-            <div className="cw-coach">
-              <div className="cw-coach-step">Step 2</div>
-              <div className="cw-coach-title">What are the channels every member should have?</div>
-              <div className="cw-coach-body">
-                Choose as many defaults as you need. Members can pick more channels from Customization Questions.
-                And we&apos;ll show members any new channels you make.
+            <div className="cw-select-field">
+              <label className="cw-select-label" htmlFor="cw-updates-channel">
+                Community Updates Channel
+              </label>
+              <p className="sa-sub">
+                This is the channel where Parallax will send relevant updates for Community admins and moderators. As
+                some info might be sensitive, we recommend selecting a role-restricted channel.
+              </p>
+              <select
+                id="cw-updates-channel"
+                className="cw-select"
+                data-testid="cw-updates-channel"
+                value={updatesChannelId}
+                onChange={(e) => setUpdatesChannelId(e.target.value)}
+              >
+                <option value="">None</option>
+                {textChannels.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))}
+              </select>
+              <div className="cw-select-hint">
+                Optional Without a moderator channel, raid alerts and lockdown notices won&apos;t be delivered.
               </div>
-              <button type="button" className="btn btn-primary btn-small" onClick={() => setStep(2)}>
-                Got it!
-              </button>
             </div>
           </div>
         ) : null}
 
-        {step === 2 ? (
+        {!showDefaults && step === 2 ? (
           <div className="cw-body">
             <h3 className="sa-h3">Questions</h3>
             <p className="sa-sub">
@@ -774,7 +870,7 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           </div>
         ) : null}
 
-        {step === 3 ? (
+        {!showDefaults && step === 3 ? (
           <div className="cw-body">
             <div className="cw-two-col">
               <div>
@@ -870,7 +966,7 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           </div>
         ) : null}
 
-        {step === 4 ? (
+        {!showDefaults && step === 4 ? (
           <div className="cw-body">
             <div className="cw-review-head">
               <div>
@@ -936,7 +1032,7 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           </div>
         ) : null}
 
-        <div className="cw-foot">
+        <div className="cw-foot" hidden={showDefaults}>
           <button
             type="button"
             className="btn btn-ghost btn-small"
@@ -946,8 +1042,19 @@ export function EnableCommunityPage({ guild, myPerms, toast, reloadGuild }) {
           </button>
           <div className="cw-foot-progress">{Math.round(progress * 100)}%</div>
           {step < 4 ? (
-            <button type="button" className="btn btn-primary btn-small" onClick={() => setStep(step + 1)}>
-              {step === 1 ? 'Skip →' : 'Next →'}
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              data-testid="cw-foot-next"
+              onClick={() => {
+                if (step === 1) {
+                  setShowDefaults(true);
+                  return;
+                }
+                setStep(step + 1);
+              }}
+            >
+              Next →
             </button>
           ) : (
             <button type="button" className="btn btn-primary btn-small" disabled={!agreed || busy} onClick={finishWizard}>

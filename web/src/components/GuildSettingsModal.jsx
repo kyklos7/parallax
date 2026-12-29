@@ -4840,7 +4840,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     } else if (section === 'onboarding') {
       content = <CommunityOnboardingPage guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'insights') {
-      content = <ServerInsightsPage guild={g} myPerms={myPerms} />;
+      content = <ServerInsightsPage guild={g} myPerms={myPerms} toast={toast} />;
     } else if (section === 'webpage') {
       content = <ServerWebPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     }

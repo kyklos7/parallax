@@ -83,6 +83,16 @@ function GifThumb({ previewUrl, fallbackUrl, title }) {
   );
 }
 
+// GIF "packs" shown as the bottom strip of the GIF tab (Discord's pack row).
+// KLIPY has no public pack listing here, so each pack is a saved search and
+// its detail view is that search's result grid (row 31/32).
+const GIF_PACKS = [
+  { id: 'high-five', label: 'high five', query: 'high five' },
+  { id: 'good-morning', label: 'good morning', query: 'good morning' },
+  { id: 'youre-welcome', label: "you're welcome", query: "you're welcome" },
+  { id: 'good-night', label: 'good night', query: 'good night' },
+];
+
 export default function EmojiPicker({
   onPick,
   onPickSticker,
@@ -117,7 +127,10 @@ export default function EmojiPicker({
   const [gifError, setGifError] = useState(null);
   const [gifLoadingMore, setGifLoadingMore] = useState(false);
   const [gifReload, setGifReload] = useState(0);
+  const [gifPack, setGifPack] = useState(null); // active pack id or null
+  const [gifFavoritesOpen, setGifFavoritesOpen] = useState(false);
   const gifReqRef = useRef(0);
+  const gifPackObj = gifPack ? GIF_PACKS.find((p) => p.id === gifPack) || null : null;
 
   useEffect(() => {
     if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') setTab(initialTab);
@@ -131,6 +144,10 @@ export default function EmojiPicker({
     if (initialTab === 'gif') setQuery(initialQuery || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab, initialQuery]);
+
+  useEffect(() => {
+    if (tab !== 'gif') setGifPack(null);
+  }, [tab]);
 
   useEffect(() => {
     if (tab !== 'gif' || gifConfig !== undefined) return undefined;
@@ -158,7 +175,7 @@ export default function EmojiPicker({
 
   useEffect(() => {
     if (tab !== 'gif' || !gifConfig) return undefined;
-    const q = query.trim();
+    const q = gifPackObj ? gifPackObj.query : query.trim();
     const req = ++gifReqRef.current;
     setGifError(null);
     setGifLoadingMore(false);
@@ -181,11 +198,11 @@ export default function EmojiPicker({
     };
     const timer = setTimeout(run, q ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [tab, query, gifConfig, gifReload]);
+  }, [tab, query, gifConfig, gifReload, gifPack]);
 
   async function loadMoreGifs() {
     if (!gifConfig || gifLoadingMore || !gifHasNext || gifStatus !== 'ready') return;
-    const q = query.trim();
+    const q = gifPackObj ? gifPackObj.query : query.trim();
     const nextPage = gifPage + 1;
     const req = gifReqRef.current;
     setGifLoadingMore(true);
@@ -530,8 +547,8 @@ export default function EmojiPicker({
                         aria-label={s.name}
                         data-sticker={s.name}
                         data-builtin={s.builtin ? '1' : undefined}
-                        onMouseEnter={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name })}
-                        onFocus={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name })}
+                        onMouseEnter={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name, pack: group.title, url: s.url })}
+                        onFocus={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name, pack: group.title, url: s.url })}
                         onClick={() => onPickSticker?.(s)}
                       >
                         <img src={mediaUrl(s.url)} alt={s.name} draggable="false" />
@@ -549,10 +566,35 @@ export default function EmojiPicker({
           )
         ) : tab === 'gif' ? (
           <div className="gif-tab" data-testid="gif-tab">
-            {!query.trim() ? (
-              <div className="gif-strip-row" data-testid="gif-favorites-row">
-                <span className="gif-strip-label">★ Favorites</span>
-                <span className="gif-strip-chevron" aria-hidden="true">›</span>
+            {gifPackObj ? (
+              <div className="gif-pack-back-row" data-testid="gif-pack-back-row">
+                <button
+                  type="button"
+                  className="gif-pack-back"
+                  data-testid="gif-pack-back"
+                  onClick={() => setGifPack(null)}
+                >
+                  <span aria-hidden="true">←</span> {gifPackObj.label}
+                </button>
+              </div>
+            ) : !query.trim() ? (
+              <div className="gif-favorites">
+                <button
+                  type="button"
+                  className={`gif-strip-row gif-favorites-head ${gifFavoritesOpen ? 'open' : ''}`}
+                  data-testid="gif-favorites-row"
+                  aria-expanded={gifFavoritesOpen}
+                  onClick={() => setGifFavoritesOpen((v) => !v)}
+                >
+                  <span className="gif-strip-star" aria-hidden="true">★</span>
+                  <span className="gif-strip-label">Favorites</span>
+                  <span className="gif-strip-chevron" aria-hidden="true">{gifFavoritesOpen ? '▾' : '▸'}</span>
+                </button>
+                {gifFavoritesOpen ? (
+                  <div className="gif-favorites-panel" data-testid="gif-favorites-panel">
+                    <span className="gif-favorites-empty">GIFs you favorite with ★ show up here.</span>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {gifConfigError ? (
@@ -650,14 +692,43 @@ export default function EmojiPicker({
               </>
             ) : (
               <div className="emoji-empty">
-                {query.trim() ? `No GIFs matched “${query.trim()}”.` : 'No trending GIFs right now.'}
+                {gifPackObj
+                  ? `No GIFs in the ${gifPackObj.label} pack right now.`
+                  : query.trim()
+                    ? `No GIFs matched “${query.trim()}”.`
+                    : 'No trending GIFs right now.'}
               </div>
             )}
+            {!gifPackObj && !query.trim() ? (
+              <div className="gif-pack-strip" data-testid="gif-pack-strip" role="tablist" aria-label="GIF packs">
+                {GIF_PACKS.map((pk) => (
+                  <button
+                    key={pk.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={false}
+                    className="gif-pack-tile"
+                    data-testid={`gif-pack-${pk.id}`}
+                    title={pk.label}
+                    onClick={() => {
+                      setGifPack(pk.id);
+                      setGifFavoritesOpen(false);
+                    }}
+                  >
+                    <span>{pk.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : tab === 'custom' ? (
           customResults.length ? (
             <>
-              <div className="emoji-section-title">Custom emoji</div>
+              <div className="emoji-pack-head" data-testid="emoji-server-pack-head">
+                <span className="emoji-pack-icon" aria-hidden="true">😀</span>
+                <span className="emoji-pack-name">Server Emoji</span>
+                <span className="emoji-pack-count">{customResults.length}</span>
+              </div>
               {customGrid(customResults)}
             </>
           ) : (
@@ -729,11 +800,17 @@ export default function EmojiPicker({
           </span>
         ) : null}
         {kindTab === 'stickers' && hoverItem ? (
-          <span className="emoji-foot-preview">
-            <span className="emoji-foot-char">{hoverItem.e || '🙂'}</span>
+          <span className="emoji-foot-preview sticker-foot-preview" data-testid="sticker-preview-card">
+            {hoverItem.url ? (
+              <img className="sticker-foot-thumb" src={mediaUrl(hoverItem.url)} alt="" draggable="false" />
+            ) : (
+              <span className="emoji-foot-char">{hoverItem.e || '🙂'}</span>
+            )}
             <span className="emoji-foot-meta">
               <span className="emoji-foot-name">{hoverItem.name || hoverItem.n || 'Sticker'}</span>
-              <span className="emoji-foot-sub">Sticker</span>
+              <span className="emoji-foot-sub">
+                {hoverItem.pack ? `from ${hoverItem.pack}` : 'Sticker'}
+              </span>
             </span>
           </span>
         ) : null}

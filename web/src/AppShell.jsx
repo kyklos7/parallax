@@ -5209,7 +5209,6 @@ function CreateChannelModal({
   categories = [],
   members = [],
   roles = [],
-  hideParentSelect = false,
 }) {
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
@@ -5469,19 +5468,9 @@ function CreateChannelModal({
             <span className="cc-switch-knob" />
           </button>
         </div>
-        {!hideParentSelect && categories.length ? (
-          <div className="field">
-            <label htmlFor="channel-parent">CATEGORY</label>
-            <select id="channel-parent" value={parentId} onChange={(e) => setParentId(e.target.value)}>
-              <option value="">No category</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
+        {/* Discord's Create Channel modal has no CATEGORY select: the category
+            comes from where you opened it (the "+" on a category sets
+            initialParentId, shown in the "in <category>" subtitle). */}
         {error ? <div className="field-error">{error}</div> : null}
         <div className="modal-actions cc-actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>

@@ -15470,3 +15470,105 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   color: #fff;
 }
 .gs-conn-logo .brand-glyph-svg { display: block; }
+
+/* GIF picker: Favorites header + bottom pack strip + pack drill-down (rows 31/32). */
+.gif-tab { position: relative; display: flex; flex-direction: column; min-height: 100%; }
+.gif-favorites { padding: 0 2px; }
+.gif-favorites-head {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-normal, #dbdee1);
+  cursor: pointer;
+}
+.gif-strip-star { color: var(--muted, #949ba4); font-size: 12px; }
+.gif-favorites-head.open .gif-strip-chevron { transform: rotate(0deg); }
+.gif-favorites-panel {
+  padding: 8px 6px 10px;
+  color: var(--muted, #949ba4);
+  font-size: 12px;
+}
+.gif-pack-strip {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px -2px 0;
+  padding: 8px 4px 6px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.0));
+}
+.gif-pack-tile {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  min-width: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #2b2d31, #1e1f22);
+  color: #f2f3f5;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.gif-pack-tile span {
+  display: block;
+  padding: 3px 4px;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(0, 0, 0, 0.35);
+}
+.gif-pack-tile:hover, .gif-pack-tile:focus-visible {
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.gif-pack-back-row { padding: 2px 2px 6px; }
+.gif-pack-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong, #f2f3f5);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Sticker preview card in the picker footer + custom-emoji pack header (rows 34/36). */
+.sticker-foot-preview { gap: 8px; }
+.sticker-foot-thumb {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  flex: 0 0 42px;
+}
+.emoji-pack-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 4px;
+  color: var(--text-strong, #f2f3f5);
+  font-size: 12px;
+  font-weight: 700;
+}
+.emoji-pack-icon { font-size: 13px; }
+.emoji-pack-count {
+  margin-left: auto;
+  color: var(--muted, #949ba4);
+  font-weight: 600;
+  font-size: 11px;
+}

@@ -1385,7 +1385,7 @@ export function ServerWebPage({ guild, myPerms, toast, reloadGuild }) {
 /* Server Insights                                                           */
 /* ------------------------------------------------------------------------- */
 
-export function ServerInsightsPage({ guild, myPerms }) {
+export function ServerInsightsPage({ guild, myPerms, toast }) {
   const canInsights = hasPerm(myPerms, 19);
   const [state] = useAsyncSafe(() => (canInsights ? fetchInsights(guild.id) : Promise.resolve(null)), [guild.id, canInsights]);
   const data = state.data;
@@ -1422,7 +1422,12 @@ export function ServerInsightsPage({ guild, myPerms }) {
       ) : null}
       <div className="ins-hosted">
         <p>Server Insights is hosted on a separate website so that it&apos;s easier to share links and browse cross platform.</p>
-        <button type="button" className="btn btn-primary btn-small" disabled>
+        <button
+          type="button"
+          className="btn btn-primary btn-small ins-open-btn"
+          data-testid="insights-open"
+          onClick={() => toast?.('Server Insights opens on the hosted analytics site — this build shows the summary above.', 'info')}
+        >
           Go to Server Insights
         </button>
       </div>

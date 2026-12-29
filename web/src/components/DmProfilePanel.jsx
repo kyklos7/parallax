@@ -128,7 +128,7 @@ export default function DmProfilePanel({
         style={bannerSrc ? { backgroundImage: `url(${bannerSrc})` } : { background: `linear-gradient(135deg, ${accent}, #5865f2)` }}
       >
         <div className="dm-profile-banner-actions">
-          {onBlock && !isSelf ? (
+          {onBlock ? (
             <button
               type="button"
               className="dm-profile-banner-btn"

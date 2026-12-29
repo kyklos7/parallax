@@ -164,6 +164,56 @@ export default async function voiceUiSuite({ world, browser, t }) {
       return `ring modal (caller ${v1.displayName}) accepted; DM strip shows ${countA} tiles with both names`;
     });
 
+    await t.check('[B4] DM call switches header + sidebar to In a call and shows a call stage', async () => {
+      const stageInfo = await pageA.evaluate(() => {
+        const header = document.querySelector('.dm-header-status');
+        const sidebarHeader = document.querySelector('.dm-sidebar .dm-header');
+        const stage = document.querySelector('.dm-voice-strip-wrap [data-voice-strip]');
+        const tiles = document.querySelectorAll('.dm-voice-strip-wrap [data-voice-tile]');
+        const r = stage ? stage.getBoundingClientRect() : null;
+        return {
+          headerText: header ? header.innerText : '',
+          sidebarText: sidebarHeader ? sidebarHeader.innerText : '',
+          stage: !!stage,
+          tiles: tiles.length,
+          stageH: r ? Math.round(r.height) : 0,
+        };
+      });
+      includes(stageInfo.headerText, 'In a call', 'DM chat header in-call state');
+      includes(stageInfo.sidebarText, 'In a call', 'DM sidebar header in-call state');
+      assert(stageInfo.stage && stageInfo.tiles >= 2, `DM call stage missing (${JSON.stringify(stageInfo)})`);
+      return `header "${stageInfo.headerText.trim()}", sidebar "${stageInfo.sidebarText.trim()}", stage h=${stageInfo.stageH} with ${stageInfo.tiles} tiles`;
+    });
+
+    await t.check('[B2] DM view has a right-hand profile panel with the peer card', async () => {
+      // Leave the call so the panel shows the plain DM shell, then assert the panel.
+      await pageA.goto(`https://parallax.kyklos.dev/channels/@me/${dm.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await pageA.waitForSelector('.dm-shell', { timeout: 10000 }).catch(() => {});
+      const info = await pageA.evaluate(() => {
+        const panel = document.querySelector('[data-testid="dm-profile-panel"]');
+        if (!panel) return { panel: false };
+        const r = panel.getBoundingClientRect();
+        return {
+          panel: true,
+          right: Math.round(r.right),
+          w: Math.round(r.width),
+          vw: window.innerWidth,
+          text: panel.innerText,
+        };
+      });
+      assert(info.panel, 'DM profile panel missing');
+      eq(info.right, info.vw, 'profile panel flush right');
+      assert(info.w >= 200, `profile panel too narrow: ${info.w}`);
+      includes(info.text, v2.displayName, 'profile panel peer name');
+      includes(info.text, 'Member Since', 'profile panel member since');
+      const shellLeft = await pageA.evaluate(() => {
+        const m = document.querySelector('.dm-shell > .chat.dm-chat');
+        return m ? Math.round(m.getBoundingClientRect().width) : 0;
+      });
+      assert(shellLeft > 600, `chat column narrowed too far: ${shellLeft}`);
+      return `profile panel ${info.w}px flush right; chat column ${shellLeft}px; shows ${v2.displayName} + Member Since`;
+    });
+
     await t.check('[B1] DM call More popover opens on-screen and its items are clickable', async () => {
       await pageA.click('[data-testid="voice-more"]');
       await pageA.waitForSelector('[data-testid="voice-more-popover"]', { timeout: 8000 });

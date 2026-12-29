@@ -31,6 +31,7 @@ import { signInWithPasskey } from './lib/webauthn.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
 import { applyAppearancePrefs, loadAppearancePrefs } from './lib/prefs.js';
 import { storageGet, storageSet } from './lib/storage.js';
+import { listAccounts, saveAccount, removeAccount, touchAccountToken } from './lib/accounts.js';
 import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner, GoogleGlyph } from './icons.jsx';
 import DiscoveryView from './components/DiscoveryView.jsx';
 import TemplatePage from './components/TemplatePage.jsx';
@@ -1153,6 +1154,7 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [inviteCode, setInviteCode] = useState(null);
   const [toast, setToast] = useState(null);
+  const [accounts, setAccounts] = useState(() => listAccounts());
   const [theme, setThemeState] = useState(() => loadTheme());
   const toastTimer = React.useRef(null);
   const showToast = useCallback((msg, kind) => {
@@ -1253,6 +1255,10 @@ export default function App() {
           const remember = !!storageGet('token');
           setToken(res.token, { remember });
           setTokenState(res.token);
+          if (user && user.id) {
+            touchAccountToken(user.id, res.token);
+            setAccounts(listAccounts());
+          }
         }
       } catch {
         /* keep the session; a real 401 will be handled by the unauthorized listener */
@@ -1265,11 +1271,25 @@ export default function App() {
     };
   }, [token, user]);
 
+  // Keep the account switcher store in step with the loaded session: sessions
+  // restored from a stored token still belong in the switcher list.
+  useEffect(() => {
+    if (!user || !user.id || !token) return;
+    const list = listAccounts();
+    const cur = list.find((a) => a.id === user.id);
+    if (!cur) setAccounts(saveAccount(user, token));
+    else if (cur.token !== token) {
+      touchAccountToken(user.id, token);
+      setAccounts(listAccounts());
+    }
+  }, [user, token]);
+
   const onAuth = useCallback(
     (newToken, newUser, opts) => {
       setToken(newToken, opts || {});
       setTokenState(newToken);
       setUser(newUser);
+      if (newUser && newUser.id) setAccounts(saveAccount(newUser, newToken));
       setNotice('');
       // Compulsory email verification: land on the verify screen until confirmed.
       if (newUser && newUser.emailVerified === false && !newUser.bot) {
@@ -1302,6 +1322,7 @@ export default function App() {
           /* even if the session was already gone, still clear locally */
         }
       }
+      if (user && user.id) setAccounts(removeAccount(user.id));
       clearSession();
     },
     [clearSession]
@@ -1362,6 +1383,40 @@ export default function App() {
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
+
+  const onSwitchAccount = useCallback(
+    (id) => {
+      const entry = listAccounts().find((a) => a.id === id);
+      if (!entry || !entry.token) return false;
+      setToken(entry.token, { remember: true });
+      setTokenState(entry.token);
+      setUser(null);
+      setNotice('');
+      return true;
+    },
+    []
+  );
+
+  const onAddAccount = useCallback(() => {
+    // Keep the current session's token in the local account list but detach the
+    // active session so the login screen can sign in as someone else.
+    if (user && user.id && token) setAccounts(saveAccount(user, token));
+    setToken('');
+    setTokenState('');
+    setUser(null);
+    setNotice('');
+    navigate('/login', { replace: true });
+  }, [user, token, navigate]);
+
+  const onRemoveAccount = useCallback(
+    (id) => {
+      const next = removeAccount(id);
+      setAccounts(next);
+      if (user && user.id === id) clearSession();
+      return next;
+    },
+    [user, clearSession]
+  );
 
   if (checking) return <Splash />;
 
@@ -1493,6 +1548,11 @@ export default function App() {
         navigate={navigate}
         onLogout={onLogout}
         onUnauthorized={onUnauthorized}
+        accounts={accounts}
+        currentToken={token}
+        onSwitchAccount={onSwitchAccount}
+        onAddAccount={onAddAccount}
+        onRemoveAccount={onRemoveAccount}
         pendingInvite={inviteCode}
         onInviteConsumed={() => setInviteCode(null)}
         theme={theme}

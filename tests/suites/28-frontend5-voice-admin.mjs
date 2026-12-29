@@ -899,6 +899,105 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M] Row 73 multi-account switcher: Switch Accounts submenu, Manage Accounts modal, switch without re-login, Add an Account', async () => {
+    const a = await registerUser(world, 'xraccta', 'Acct One');
+    const b = await registerUser(world, 'xr72acctb', 'Acct Two');
+    const p = await newPage(browser, { token: a.token });
+    const stored = () => p.page.evaluate(() => JSON.parse(localStorage.getItem('parallax_accounts') || '[]'));
+    try {
+      await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.user-panel-name', { timeout: 20000 });
+      // Seed a second account on the device, as if signed in earlier.
+      await p.page.evaluate(
+        ({ b }) => {
+          const list = JSON.parse(localStorage.getItem('parallax_accounts') || '[]');
+          list.push({
+            id: b.user.id,
+            username: b.user.username,
+            displayName: b.user.displayName,
+            avatar: b.user.avatar ?? null,
+            token: b.token,
+            addedAt: Date.now(),
+          });
+          localStorage.setItem('parallax_accounts', JSON.stringify(list));
+        },
+        { b }
+      );
+      await p.page.reload({ waitUntil: 'domcontentloaded' });
+      await p.page.waitForSelector('.user-panel-name', { timeout: 20000 });
+      includes(await p.page.locator('.user-panel-name').innerText(), 'Acct One', 'active account A in panel');
+
+      // User menu → Switch Accounts submenu lists both accounts + Add an Account / Manage Accounts.
+      await p.page.click('button[aria-label="User menu"]');
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      const menuText = await p.page.locator('.context-menu').innerText();
+      includes(menuText, 'Switch Accounts', 'Switch Accounts in user menu');
+      await p.page.locator('.context-menu-item:has-text("Switch Accounts")').first().hover();
+      await p.page.waitForSelector('.context-submenu', { timeout: 8000 });
+      const subText = await p.page.locator('.context-submenu').innerText();
+      includes(subText, 'Acct Two', 'account list shows second account');
+      includes(subText, 'Add an Account', 'Add an Account in submenu');
+      includes(subText, 'Manage Accounts', 'Manage Accounts in submenu');
+      assert(
+        (await p.page.locator('.context-submenu .avatar, .context-submenu .avatar-wrap, .context-submenu [class*="avatar"]').count()) >= 1,
+        'account list avatar missing'
+      );
+      const sub = await p.page.evaluate(() => {
+        const r = document.querySelector('.context-submenu').getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight };
+      });
+      assert(sub.x >= 0 && sub.y >= 0 && sub.right <= sub.vw && sub.bottom <= sub.vh, `submenu offscreen: ${JSON.stringify(sub)}`);
+
+      // Switching to account B updates the panel without re-login (token swapped in storage).
+      const before = await stored();
+      const tokenA = before.find((x) => x.username === a.username)?.token;
+      await p.page.locator('.context-submenu .context-menu-item', { hasText: 'Acct Two' }).first().click();
+      await p.page.waitForFunction(
+        () => /Acct Two/.test(document.querySelector('.user-panel-name')?.innerText || ''),
+        null,
+        { timeout: 15000 }
+      );
+      assert(!p.page.url().includes('/login'), 'switching should not bounce to login');
+      assert(p.page.url().includes('/channels/@me'), `stays on app after switch: ${p.page.url()}`);
+      const after = await stored();
+      eq(after.length, 2, 'both accounts stay saved after switch');
+      assert(after.find((x) => x.username === a.username)?.token === tokenA, 'inactive account token kept');
+      const activeTok = await p.page.evaluate(
+        () => localStorage.getItem('parallax_token') || sessionStorage.getItem('parallax_token') || ''
+      );
+      const tokenB = after.find((x) => x.username === b.username)?.token;
+      eq(activeTok, tokenB, 'active session token is account B after switch');
+
+      // Manage Accounts modal: rows with switch/remove + Add an Account + Done.
+      await p.page.click('button[aria-label="User menu"]');
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      await p.page.locator('.context-menu-item:has-text("Switch Accounts")').first().hover();
+      await p.page.waitForSelector('.context-submenu', { timeout: 8000 });
+      await p.page.locator('.context-submenu .context-menu-item', { hasText: 'Manage Accounts' }).click();
+      await p.page.waitForSelector('[data-testid="accounts-list"]', { timeout: 8000 });
+      const modalText = await p.page.locator('[data-testid="accounts-list"]').innerText();
+      includes(modalText, 'Acct One', 'manage modal lists account A');
+      includes(modalText, 'Acct Two', 'manage modal lists account B');
+      assert(/current/i.test(modalText), 'manage modal marks current account');
+      const modal = await p.page.evaluate(() => {
+        const d = document.querySelector('[role="dialog"]');
+        const r = d.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, vw: window.innerWidth, vh: window.innerHeight };
+      });
+      assert(modal.left >= 0 && modal.top >= 0 && modal.right <= modal.vw && modal.bottom <= modal.vh, `manage modal offscreen: ${JSON.stringify(modal)}`);
+
+      // Add an Account: returns to /login and keeps both accounts saved.
+      await p.page.locator('[role="dialog"] button', { hasText: 'Add an Account' }).click();
+      await p.page.waitForURL(/\/login/, { timeout: 10000 });
+      const afterAdd = await stored();
+      eq(afterAdd.length, 2, 'Add an Account keeps saved accounts');
+      assert(await p.page.locator('input[name="username"]').isVisible(), 'login form shown after Add an Account');
+      return `row73: submenu (${sub.right <= sub.vw ? 'in-view' : 'overflow'}) lists 2 accounts + Add/Manage; switch swaps token to Acct Two without login; manage modal rows + Add an Account returns to /login keeping 2 accounts`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F5] admin UI smoke: AutoMod tab shows rule; My Reports shows submitted report', async () => {
     const owner = await registerUser(world, 'f5ao', 'F5 Admin Owner');
     const member = await registerUser(world, 'f5am', 'F5 Admin Member');

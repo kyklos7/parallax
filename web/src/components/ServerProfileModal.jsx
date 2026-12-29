@@ -60,6 +60,8 @@ export default function ServerProfileModal({
   const [uploading, setUploading] = useState('');
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
+  // Once the user edits anything, a late profile fetch must not clobber their draft.
+  const dirtyRef = React.useRef(false);
 
   useEffect(() => {
     let alive = true;
@@ -79,7 +81,7 @@ export default function ServerProfileModal({
     }
     fetchGuildMemberProfile(guild.id, subject.id)
       .then((p) => {
-        if (!alive) return;
+        if (!alive || dirtyRef.current) return;
         setDraft((prev) => ({
           ...prev,
           nickname: (subjectMember && subjectMember.nickname) || '',
@@ -105,7 +107,10 @@ export default function ServerProfileModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, busy]);
 
-  const set = (patch) => setDraft((prev) => ({ ...prev, ...patch }));
+  const set = (patch) => {
+    dirtyRef.current = true;
+    setDraft((prev) => ({ ...prev, ...patch }));
+  };
 
   const previewUser = useMemo(
     () => ({

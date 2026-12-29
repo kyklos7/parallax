@@ -8909,7 +8909,12 @@ html[data-reduce-motion='true'] *, html[data-reduce-motion='true'] *::before, ht
 .draft-mention.everyone { background: rgba(250, 168, 26, 0.24); box-shadow: 0 0 0 1px rgba(250, 168, 26, 0.4) inset; }
 
 .context-menu-sub-wrap { position: relative; }
-.context-menu-submenu { position: absolute; left: calc(100% + 2px); top: -4px; min-width: 190px; }
+.context-menu-submenu,
+.context-submenu { position: absolute; left: calc(100% + 2px); top: -4px; min-width: 210px; max-height: min(70vh, 560px); overflow-y: auto; z-index: 260; }
+.context-menu-submenu.flip-left,
+.context-submenu.flip-left { left: auto; right: calc(100% + 2px); }
+.context-menu-submenu.flip-up,
+.context-submenu.flip-up { top: auto; bottom: -4px; }
 .context-menu-sub-wrap:hover > .context-menu-item { background: var(--blurple); color: #fff; }
 
 .active-now { padding: 12px 16px 6px; border-bottom: 1px solid var(--border); }
@@ -15717,3 +15722,21 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .gif-frequently-grid { padding: 2px 0 4px; }
 .gif-strip-clock { color: var(--muted, #949ba4); font-size: 12px; }
 .gif-frequently-empty { padding: 2px 4px 8px; color: var(--muted, #949ba4); font-size: 12px; }
+
+/* Multi-account switcher (row 73). */
+.accounts-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.accounts-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-modifier, #2b2d31);
+}
+.accounts-row.active { outline: 1px solid rgba(88, 101, 242, 0.6); }
+.accounts-copy { flex: 1; min-width: 0; }
+.accounts-name { color: var(--text-strong, #f2f3f5); font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.accounts-tag { color: var(--muted, #949ba4); font-size: 12px; }
+.accounts-current { color: #57f287; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.accounts-remove { margin-left: 4px; }
+.accounts-empty { color: var(--muted, #949ba4); font-size: 13px; padding: 6px 2px; }

@@ -6,8 +6,23 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
  */
 export default function ContextMenu({ x, y, items, onClose, header = null }) {
   const ref = useRef(null);
+  const subRef = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
   const [openSub, setOpenSub] = useState(null);
+  const [subFlip, setSubFlip] = useState({ left: false, up: false });
+
+  useLayoutEffect(() => {
+    if (openSub == null || !subRef.current) {
+      setSubFlip({ left: false, up: false });
+      return;
+    }
+    const r = subRef.current.getBoundingClientRect();
+    const pad = 8;
+    const left = r.right > window.innerWidth - pad;
+    const up = r.bottom > window.innerHeight - pad;
+    if (left || up) setSubFlip({ left, up });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSub]);
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -226,7 +241,11 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
                 <span className="context-menu-hint">›</span>
               </button>
               {open && item.children.length ? (
-                <div className="context-menu context-submenu" role="menu">
+                <div
+                  ref={subRef}
+                  className={`context-menu context-submenu${subFlip.left ? ' flip-left' : ''}${subFlip.up ? ' flip-up' : ''}`}
+                  role="menu"
+                >
                   {item.children.map((child, j) => renderSubItem(child, `${item.label}-${j}`))}
                 </div>
               ) : null}

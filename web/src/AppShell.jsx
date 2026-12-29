@@ -5898,7 +5898,7 @@ function BulkLeaveModal({ dms, user, onClose, onLeft, onToast }) {
   );
 }
 
-export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUnauthorized, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId }) {
+export default function AppShell({ token, user, guildId, channelId, messageId, navigate, onLogout, onUnauthorized, onUserUpdate, pendingInvite, onInviteConsumed, theme, onThemeChange, view, friendsTab, dmId, accounts = [], onSwitchAccount, onAddAccount, onRemoveAccount }) {
   const [guilds, setGuilds] = useState([]);
   const [railPrefs, setRailPrefs] = useState(() => loadRailPrefs());
   const [customEmojis, setCustomEmojis] = useState([]);
@@ -5968,6 +5968,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [typing, setTyping] = useState({});
   const [modal, setModal] = useState(null);
+  const [accountsModal, setAccountsModal] = useState(false);
   const [invite, setInvite] = useState(null);
   const [toast, setToast] = useState(null);
   const [booted, setBooted] = useState(false);
@@ -7835,6 +7836,35 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           label: 'Copy User ID',
           icon: <CopyIcon size={16} />,
           onClick: () => copyToClipboard(user.id),
+        },
+        { divider: true },
+        {
+          label: 'Switch Accounts',
+          icon: <MembersIcon size={16} />,
+          children: [
+            ...(accounts || []).map((a) => ({
+              label: a.displayName || a.username || 'Account',
+              hint: a.username ? `@${a.username}` : undefined,
+              icon: <Avatar user={{ id: a.id, username: a.username, displayName: a.displayName, avatar: a.avatar }} size={20} status="online" />,
+              checked: a.id === (user && user.id),
+              onClick: () => {
+                if (a.id === (user && user.id)) return;
+                const ok = onSwitchAccount?.(a.id);
+                if (ok) showToast(`Switched to ${a.displayName || a.username || 'account'}`, 'success');
+              },
+            })),
+            ...((accounts || []).length ? [{ divider: true }] : []),
+            {
+              label: 'Add an Account',
+              icon: <PlusIcon size={16} />,
+              onClick: () => onAddAccount?.(),
+            },
+            {
+              label: 'Manage Accounts',
+              icon: <GearIcon size={16} />,
+              onClick: () => setAccountsModal(true),
+            },
+          ],
         },
         { divider: true },
         { label: 'Log Out', icon: <DoorIcon size={16} />, danger: true, onClick: () => onLogout?.() },
@@ -10805,6 +10835,64 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         ) : null}
       </div>
 
+      {accountsModal ? (
+        <Modal title="Manage Accounts" subtitle="Accounts signed in on this device" onClose={() => setAccountsModal(false)}>
+          <div className="accounts-list" data-testid="accounts-list">
+            {(accounts || []).length ? (
+              (accounts || []).map((a) => {
+                const cur = a.id === (user && user.id);
+                return (
+                  <div className={`accounts-row ${cur ? 'active' : ''}`} key={a.id} data-testid={`account-row-${a.id}`}>
+                    <Avatar user={{ id: a.id, username: a.username, displayName: a.displayName, avatar: a.avatar }} size={32} status="online" />
+                    <div className="accounts-copy">
+                      <div className="accounts-name">{a.displayName || a.username}</div>
+                      <div className="accounts-tag">@{a.username}</div>
+                    </div>
+                    {cur ? (
+                      <span className="accounts-current">Current</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-small"
+                        data-testid={`account-switch-${a.id}`}
+                        onClick={() => {
+                          const ok = onSwitchAccount?.(a.id);
+                          if (ok) {
+                            setAccountsModal(false);
+                            showToast(`Switched to ${a.displayName || a.username || 'account'}`, 'success');
+                          }
+                        }}
+                      >
+                        Switch
+                      </button>
+                    )}
+                    {!cur ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-small accounts-remove"
+                        data-testid={`account-remove-${a.id}`}
+                        onClick={() => onRemoveAccount?.(a.id)}
+                      >
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })
+            ) : (
+              <div className="accounts-empty">No other accounts saved on this device yet.</div>
+            )}
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => { setAccountsModal(false); onAddAccount?.(); }}>
+              Add an Account
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => setAccountsModal(false)}>
+              Done
+            </button>
+          </div>
+        </Modal>
+      ) : null}
       {soundboardOpen && guildId && voiceSnap.channelId ? (
         <SoundboardModal
           guildId={guildId}

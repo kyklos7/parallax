@@ -421,6 +421,87 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M5b] Server Profile modal targets the clicked member (not the viewer) and respects permission', async () => {
+    const owner = await registerUser(world, 'xr5bow', 'M5b Owner');
+    const other = await registerUser(world, 'xr5bom', 'M5b Member');
+    const plain = await registerUser(world, 'xr5bop', 'M5b Plain');
+    const guild = await createGuild(world, owner, 'M5b Guild');
+    await addMember(world, guild, owner, other);
+    await addMember(world, guild, owner, plain);
+    const gen = await createChannel(world, owner.token, guild.id, { name: 'm5b-general', type: 0 });
+    // Seed a server nickname on the other member so the modal must show it.
+    await api(world, `/api/guilds/${guild.id}/members/${other.user.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { nickname: `Spitz ${world.tag}` },
+    });
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.waitForSelector('.member-row', { timeout: 15000 });
+      // Right-click the OTHER member's row, View Profile, Server Profile.
+      const rows = p.page.locator('.member-row', { hasText: `Spitz ${world.tag}` });
+      await rows.first().waitFor({ timeout: 10000 });
+      await rows.first().click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'View Profile' }).first().click();
+      await p.page.waitForSelector('[data-testid="profile-edit-server-btn"]', { timeout: 10000 });
+      eq(await p.page.locator('[data-testid="profile-edit-server-btn"]').innerText(), 'Server Profile', 'popout button label for other member');
+      await p.page.click('[data-testid="profile-edit-server-btn"]');
+      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { timeout: 10000 });
+      const info = await p.page.evaluate(() => {
+        const dlg = document.querySelector('[data-testid="server-profile-dialog"]');
+        const nameInput = dlg.querySelector('input[aria-label="Server Display Name"]');
+        return {
+          subject: dlg.getAttribute('data-subject'),
+          title: dlg.querySelector('.epm-hero-title')?.innerText || '',
+          displayName: nameInput ? nameInput.value : null,
+          previewName: dlg.querySelector('.spm-preview-card .epp-name')?.innerText || '',
+          username: dlg.querySelector('.spm-preview-card .epp-username')?.innerText || '',
+          bio: dlg.querySelector('textarea[aria-label="Server Bio"]')?.value || '',
+          editable: nameInput ? !nameInput.disabled : false,
+          saveVisible: !!dlg.querySelector('[data-testid="spm-save"]'),
+          railDisabled: [...dlg.querySelectorAll('.epm-rail-tile')].every((b) => b.disabled),
+        };
+      });
+      eq(info.subject, other.user.id, 'modal subject should be the clicked member');
+      includes(info.displayName, `Spitz ${world.tag}`, 'prefills member server nickname');
+      includes(info.previewName, `Spitz ${world.tag}`, 'preview shows member server name');
+      includes(info.username, other.user.username, 'preview shows member username');
+      eq(info.title, 'Server Profile', 'member-view title');
+      eq(info.editable, true, 'owner with MANAGE_NICKNAMES can edit the member nickname');
+      eq(info.saveVisible, true, 'save shown when permitted');
+      eq(info.railDisabled, true, 'cosmetics rail read-only for another member');
+      // Save a new nickname + server bio for that member and verify it lands on THEM.
+      await p.page.fill('input[aria-label="Server Display Name"]', `M5b Nick ${world.tag}`);
+      await p.page.fill('textarea[aria-label="Server Bio"]', `Other bio ${world.tag}`);
+      await p.page.click('[data-testid="spm-save"]');
+      await p.page.waitForSelector('[data-testid="server-profile-dialog"]', { state: 'detached', timeout: 10000 });
+      const savedOther = await api(world, `/api/guilds/${guild.id}/members/${other.user.id}/profile`, { token: owner.token });
+      includes(JSON.stringify(savedOther.data), `Other bio ${world.tag}`, 'bio saved on target member');
+      const savedOwner = await api(world, `/api/guilds/${guild.id}/members/${owner.user.id}/profile`, { token: owner.token });
+      assert(!JSON.stringify(savedOwner.data).includes(`Other bio ${world.tag}`), 'viewer profile was overwritten');
+
+      // Permission respect: a plain member viewing the owner's popout gets no edit entry.
+      const p2 = await newPage(browser, { token: plain.token });
+      try {
+        await p2.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await p2.page.waitForSelector('.member-row', { timeout: 15000 });
+        const ownerRow = p2.page.locator('.member-row', { hasText: `QA M5b Owner ${world.tag}` }).first();
+        await ownerRow.waitFor({ timeout: 10000 });
+        await ownerRow.click({ button: 'right' });
+        await p2.page.locator('.context-menu-item', { hasText: 'View Profile' }).first().click();
+        await p2.page.waitForTimeout(800);
+        eq(await p2.page.locator('[data-testid="profile-edit-server-btn"]').count(), 0, 'plain member must not see server profile edit');
+        return `subject=clicked member; prefilled "Spitz ${world.tag}"; edited nickname+bio landed on member (viewer untouched); plain member sees no edit entry`;
+      } finally {
+        await p2.ctx.close();
+      }
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M3] Connections brand add-grid + connected cards; Authorized Apps search + app cards', async () => {
     const owner = await registerUser(world, 'xr3own', 'M3 Owner');
     const p = await newPage(browser, { token: owner.token });

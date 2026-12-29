@@ -32,20 +32,29 @@ export default function ServerProfileModal({
   user,
   guild,
   member,
+  canManageNicknames = false,
   onClose,
   onSaved,
   toast,
 }) {
+  // Subject = the member this modal was opened for (self or another member).
+  const subjectMember = member && member.user ? member : null;
+  const subject = (subjectMember && subjectMember.user) || user;
+  const isSelf = !!(subject && user && String(subject.id) === String(user.id));
+  // Self: edit own per-server profile. Others: view; edit only with MANAGE_NICKNAMES.
+  const canEdit = isSelf || !!canManageNicknames;
+  const canEditCosmetics = isSelf;
+
   const [draft, setDraft] = useState({
-    nickname: (member && member.nickname) || '',
+    nickname: (subjectMember && subjectMember.nickname) || '',
     bio: '',
     avatar: null,
     banner: null,
-    accentColor: user.accentColor || '#5865F2',
-    nameplate: user.nameplate || '',
-    avatarDecoration: user.avatarDecoration || '',
-    profileEffect: user.profileEffect || '',
-    displayNameStyle: user.displayNameStyle || '',
+    accentColor: subject.accentColor || '#5865F2',
+    nameplate: subject.nameplate || '',
+    avatarDecoration: subject.avatarDecoration || '',
+    profileEffect: subject.profileEffect || '',
+    displayNameStyle: subject.displayNameStyle || '',
   });
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState('');
@@ -54,11 +63,26 @@ export default function ServerProfileModal({
 
   useEffect(() => {
     let alive = true;
-    fetchGuildMemberProfile(guild.id, user.id)
+    const initial = (subjectMember && subjectMember.profile) || null;
+    if (initial) {
+      setDraft((prev) => ({
+        ...prev,
+        nickname: (subjectMember && subjectMember.nickname) || '',
+        bio: initial.bio || '',
+        avatar: initial.avatar || null,
+        banner: initial.banner || null,
+      }));
+      setLoaded(true);
+      return () => {
+        alive = false;
+      };
+    }
+    fetchGuildMemberProfile(guild.id, subject.id)
       .then((p) => {
         if (!alive) return;
         setDraft((prev) => ({
           ...prev,
+          nickname: (subjectMember && subjectMember.nickname) || '',
           bio: (p && p.bio) || '',
           avatar: (p && p.avatar) || null,
           banner: (p && p.banner) || null,
@@ -71,7 +95,7 @@ export default function ServerProfileModal({
     return () => {
       alive = false;
     };
-  }, [guild.id, user.id]);
+  }, [guild.id, subject.id, subjectMember]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -85,15 +109,15 @@ export default function ServerProfileModal({
 
   const previewUser = useMemo(
     () => ({
-      ...user,
-      avatar: draft.avatar || user.avatar,
-      displayName: draft.nickname.trim() || user.displayName || user.username || 'Your Name',
-      nameplate: draft.nameplate || null,
-      profileEffect: draft.profileEffect || null,
-      displayNameStyle: draft.displayNameStyle || null,
-      avatarDecoration: draft.avatarDecoration || null,
+      ...subject,
+      avatar: draft.avatar || subject.avatar,
+      displayName: draft.nickname.trim() || subject.displayName || subject.username || 'User',
+      nameplate: (isSelf ? draft.nameplate : subject.nameplate) || null,
+      profileEffect: (isSelf ? draft.profileEffect : subject.profileEffect) || null,
+      displayNameStyle: (isSelf ? draft.displayNameStyle : subject.displayNameStyle) || null,
+      avatarDecoration: (isSelf ? draft.avatarDecoration : subject.avatarDecoration) || null,
     }),
-    [user, draft]
+    [subject, draft, isSelf]
   );
 
   async function upload(kind, file) {
@@ -116,36 +140,42 @@ export default function ServerProfileModal({
     setBusy(true);
     setError('');
     try {
+      if (!canEdit) {
+        onClose?.();
+        return;
+      }
       const nick = draft.nickname.trim();
       const nextNick = nick || null;
-      const currentNick = (member && member.nickname) || null;
+      const currentNick = (subjectMember && subjectMember.nickname) || null;
       if (nextNick !== currentNick) {
-        await patchMember(guild.id, user.id, { nickname: nextNick });
+        await patchMember(guild.id, subject.id, { nickname: nextNick });
       }
-      await patchGuildMemberProfile(guild.id, user.id, {
+      await patchGuildMemberProfile(guild.id, subject.id, {
         avatar: draft.avatar || null,
         banner: draft.banner || null,
         bio: draft.bio,
       });
-      // Cosmetics are account-level; save only the ones that changed here.
-      const cosmeticPatch = {};
-      if ((draft.nameplate || null) !== (user.nameplate || null)) cosmeticPatch.nameplate = draft.nameplate || null;
-      if ((draft.avatarDecoration || null) !== (user.avatarDecoration || null)) {
-        cosmeticPatch.avatarDecoration = draft.avatarDecoration || null;
+      // Cosmetics are account-level and only the viewer's own can be edited.
+      if (canEditCosmetics) {
+        const cosmeticPatch = {};
+        if ((draft.nameplate || null) !== (subject.nameplate || null)) cosmeticPatch.nameplate = draft.nameplate || null;
+        if ((draft.avatarDecoration || null) !== (subject.avatarDecoration || null)) {
+          cosmeticPatch.avatarDecoration = draft.avatarDecoration || null;
+        }
+        if ((draft.profileEffect || null) !== (subject.profileEffect || null)) cosmeticPatch.profileEffect = draft.profileEffect || null;
+        if ((draft.displayNameStyle || null) !== (subject.displayNameStyle || null)) {
+          cosmeticPatch.displayNameStyle = draft.displayNameStyle || null;
+        }
+        if (Object.keys(cosmeticPatch).length) {
+          const { updateProfile } = await import('../api.js');
+          await updateProfile(cosmeticPatch);
+        }
       }
-      if ((draft.profileEffect || null) !== (user.profileEffect || null)) cosmeticPatch.profileEffect = draft.profileEffect || null;
-      if ((draft.displayNameStyle || null) !== (user.displayNameStyle || null)) {
-        cosmeticPatch.displayNameStyle = draft.displayNameStyle || null;
-      }
-      if (Object.keys(cosmeticPatch).length) {
-        const { updateProfile } = await import('../api.js');
-        await updateProfile(cosmeticPatch);
-      }
-      toast?.('Server profile saved', 'success');
+      toast?.(isSelf ? 'Server profile saved' : 'Server profile saved', 'success');
       await onSaved?.();
       onClose?.();
     } catch (err) {
-      setError(err.message || 'Could not save your server profile');
+      setError(err.message || 'Could not save that server profile');
     } finally {
       setBusy(false);
     }
@@ -166,8 +196,9 @@ export default function ServerProfileModal({
         className="spm-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Edit Server Profile"
+        aria-label={isSelf ? 'Edit Server Profile' : 'Server Profile'}
         data-testid="server-profile-dialog"
+        data-subject={subject.id}
       >
         <button className="modal-close" aria-label="Close" onClick={onClose} disabled={busy}>
           <CloseIcon size={18} />
@@ -190,10 +221,11 @@ export default function ServerProfileModal({
                     aria-checked={draft.nameplate === n.id}
                     aria-label={`Nameplate: ${n.label}`}
                     className={`epm-rail-tile ${draft.nameplate === n.id ? 'active' : ''}`}
+                    disabled={!canEditCosmetics}
                     onClick={() => set({ nameplate: n.id })}
                   >
                     <span className={`cos-np-preview ${n.id ? `np np-${n.id}` : ''}`}>
-                      {draft.nickname.trim() || user.displayName || 'Name'}
+                      {draft.nickname.trim() || subject.displayName || 'Name'}
                     </span>
                   </button>
                 ))}
@@ -213,6 +245,7 @@ export default function ServerProfileModal({
                     aria-checked={draft.avatarDecoration === d.id}
                     aria-label={`Avatar decoration: ${d.label}`}
                     className={`epm-rail-tile deco ${draft.avatarDecoration === d.id ? 'active' : ''}`}
+                    disabled={!canEditCosmetics}
                     onClick={() => set({ avatarDecoration: d.id })}
                   >
                     <span className={`epm-deco-preview deco-${d.id}`} aria-hidden="true" />
@@ -232,6 +265,7 @@ export default function ServerProfileModal({
                     aria-label={`Banner color ${c}`}
                     className={`epm-swatch ${String(draft.accentColor).toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
                     style={{ background: c }}
+                    disabled={!canEditCosmetics}
                     onClick={() => set({ accentColor: c })}
                   />
                 ))}
@@ -248,10 +282,11 @@ export default function ServerProfileModal({
                     aria-checked={draft.displayNameStyle === s.id}
                     aria-label={`Display name style: ${s.label}`}
                     className={`epm-rail-tile wide ${draft.displayNameStyle === s.id ? 'active' : ''}`}
+                    disabled={!canEditCosmetics}
                     onClick={() => set({ displayNameStyle: s.id })}
                   >
                     <span className={`cos-preview-name dns dns-${s.id}`}>
-                      {draft.nickname.trim() || user.displayName || 'Name'}
+                      {draft.nickname.trim() || subject.displayName || 'Name'}
                     </span>
                   </button>
                 ))}
@@ -268,6 +303,7 @@ export default function ServerProfileModal({
                     aria-checked={draft.profileEffect === f.id}
                     aria-label={`Profile effect: ${f.label}`}
                     className={`epm-rail-tile ${draft.profileEffect === f.id ? 'active' : ''}`}
+                    disabled={!canEditCosmetics}
                     onClick={() => set({ profileEffect: f.id })}
                   >
                     <span className={`cos-effect-preview ${f.id ? `effect-${f.id}` : 'effect-none'}`} aria-hidden="true" />
@@ -297,7 +333,7 @@ export default function ServerProfileModal({
                     {previewUser.displayName}
                   </span>
                 </div>
-                <div className="epp-username">{user.username}</div>
+                <div className="epp-username">{subject.username}</div>
                 <div className="epp-section">
                   <div className="epp-section-title">Bio</div>
                   <div className="epp-bio">
@@ -311,7 +347,7 @@ export default function ServerProfileModal({
                 <div className="epp-section">
                   <div className="epp-section-title">Member Since</div>
                   <div className="epp-meta">
-                    {member && member.joinedAt
+                    {subjectMember && subjectMember.joinedAt
                       ? new Date(member.joinedAt).toLocaleDateString(undefined, {
                           year: 'numeric',
                           month: 'short',
@@ -327,9 +363,13 @@ export default function ServerProfileModal({
           {/* Right: server-profile fields. */}
           <div className="spm-col spm-col-fields">
             <div className="epm-hero">
-              <div className="epm-hero-title">Edit Server Profile</div>
+              <div className="epm-hero-title">{isSelf ? 'Edit Server Profile' : 'Server Profile'}</div>
               <div className="epm-hero-sub">
-                Customize how you appear in {guild.name}. Other servers keep your global profile.
+                {isSelf
+                  ? `Customize how you appear in ${guild.name}. Other servers keep your global profile.`
+                  : canEdit
+                    ? `This is how ${subject.displayName || subject.username} appears in ${guild.name}. You can edit this member's server profile.`
+                    : `This is how ${subject.displayName || subject.username} appears in ${guild.name}.`}
               </div>
             </div>
             <div className="epm-block">
@@ -338,23 +378,27 @@ export default function ServerProfileModal({
                 className="epm-input"
                 aria-label="Server Display Name"
                 maxLength={32}
-                placeholder={user.displayName || user.username}
+                placeholder={subject.displayName || subject.username}
                 value={draft.nickname}
+                readOnly={!canEdit}
+                disabled={!canEdit}
                 onChange={(e) => set({ nickname: e.target.value })}
               />
-              <div className="settings-row-hint">Leave empty to use your global display name.</div>
+              <div className="settings-row-hint">
+                {isSelf ? 'Leave empty to use your global display name.' : 'Nickname for this member in ' + guild.name + '.'}
+              </div>
             </div>
             <div className="epm-block">
               <div className="epm-block-title">Server Avatar</div>
               <div className="settings-upload-actions">
-                <label className="btn btn-ghost btn-small">
+                <label className={`btn btn-ghost btn-small ${!canEdit ? 'btn-disabled' : ''}`} aria-disabled={!canEdit}>
                   {uploading === 'avatar' ? 'Uploading…' : 'Upload'}
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/gif"
                     aria-label="Upload server avatar"
                     hidden
-                    disabled={busy || !!uploading}
+                    disabled={busy || !!uploading || !canEdit}
                     onChange={(e) => {
                       const f = e.target.files && e.target.files[0];
                       e.target.value = '';
@@ -362,7 +406,7 @@ export default function ServerProfileModal({
                     }}
                   />
                 </label>
-                {draft.avatar ? (
+                {draft.avatar && canEdit ? (
                   <button type="button" className="btn btn-ghost btn-small" onClick={() => set({ avatar: null })}>
                     Remove
                   </button>
@@ -372,14 +416,14 @@ export default function ServerProfileModal({
             <div className="epm-block">
               <div className="epm-block-title">Server Banner</div>
               <div className="settings-upload-actions">
-                <label className="btn btn-ghost btn-small">
+                <label className={`btn btn-ghost btn-small ${!canEdit ? 'btn-disabled' : ''}`} aria-disabled={!canEdit}>
                   {uploading === 'banner' ? 'Uploading…' : 'Upload'}
                   <input
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/gif"
                     aria-label="Upload server banner"
                     hidden
-                    disabled={busy || !!uploading}
+                    disabled={busy || !!uploading || !canEdit}
                     onChange={(e) => {
                       const f = e.target.files && e.target.files[0];
                       e.target.value = '';
@@ -387,7 +431,7 @@ export default function ServerProfileModal({
                     }}
                   />
                 </label>
-                {draft.banner ? (
+                {draft.banner && canEdit ? (
                   <button type="button" className="btn btn-ghost btn-small" onClick={() => set({ banner: null })}>
                     Remove
                   </button>
@@ -403,6 +447,8 @@ export default function ServerProfileModal({
                 maxLength={190}
                 placeholder="Say something for this server"
                 value={draft.bio}
+                readOnly={!canEdit}
+                disabled={!canEdit}
                 onChange={(e) => set({ bio: e.target.value })}
               />
             </div>
@@ -411,16 +457,18 @@ export default function ServerProfileModal({
 
           <div className="epm-footer spm-footer">
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
-              Cancel
+              {canEdit ? 'Cancel' : 'Close'}
             </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              data-testid="spm-save"
-              disabled={busy || !loaded || uploading}
-            >
-              {busy ? 'Saving…' : 'Save Changes'}
-            </button>
+            {canEdit ? (
+              <button
+                type="submit"
+                className="btn btn-primary"
+                data-testid="spm-save"
+                disabled={busy || !loaded || uploading}
+              >
+                {busy ? 'Saving…' : 'Save Changes'}
+              </button>
+            ) : null}
           </div>
         </form>
       </div>

@@ -11190,6 +11190,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           user={user}
           guild={serverProfileEdit.guild}
           member={serverProfileEdit.member}
+          canManageNicknames={hasPerm(myPerms, 27)}
           onClose={() => setServerProfileEdit(null)}
           onSaved={() => {
             setFriendsNonce((n) => n + 1);
@@ -11335,6 +11336,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             setMemberAdmin(guildDetail?.members?.find((x) => x.user.id === m.user.id) || m);
           }}
           canManageRoles={hasPerm(myPerms, 28)}
+          canManageNicknames={hasPerm(myPerms, 27)}
           onCall={
             profilePopout.member && profilePopout.member.user.id !== user.id
               ? (u) => {

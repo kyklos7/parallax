@@ -54,6 +54,7 @@ export default function ProfilePopout({
   onUnblock = null,
   onManageMember = null,
   canManageRoles = false,
+  canManageNicknames = false,
   onOpenBadges = null,
   onEditProfile = null,
   onEditServerProfile = null,
@@ -588,7 +589,7 @@ export default function ProfilePopout({
             Edit Profile
           </button>
         ) : null}
-        {onEditServerProfile && guild ? (
+        {onEditServerProfile && guild && (isSelf || canManageNicknames) ? (
           <button
             type="button"
             className="profile-edit-btn profile-edit-server-btn"

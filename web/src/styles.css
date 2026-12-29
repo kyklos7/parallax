@@ -15429,3 +15429,19 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   cursor: pointer;
 }
 .filters-modal-overlay .fp-apply:disabled { background: var(--hover, #4e5058); cursor: not-allowed; }
+
+/* Server Profile modal: viewing another member (cosmetics rail is read-only). */
+.spm-modal .epm-rail-tile:disabled,
+.spm-modal .epm-swatch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.spm-modal .btn-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.spm-modal .epm-input:disabled,
+.spm-modal .epm-textarea:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}

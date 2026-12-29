@@ -293,6 +293,9 @@ export default async function frontend8Suite({ world, browser, t }) {
     try {
       await openSettings(p.page);
       await p.page.click('.settings-nav-item:has-text("Accessibility")');
+      // Accessibility sections are separate rail routes (Color & Contrast owns
+      // the High Contrast toggle), so open that route first.
+      await p.page.click('[data-testid="a11y-rail-color-contrast"]');
       const toggle = p.page.locator('[data-testid="a11y-high-contrast"]');
       await toggle.waitFor({ timeout: 8000 });
       await toggle.locator('input[type="checkbox"]').evaluate((el) => el.click());

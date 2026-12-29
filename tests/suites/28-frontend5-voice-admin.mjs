@@ -169,7 +169,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M1] connected voice channel shows side-by-side text pane with Welcome card + composer (no activity UI)', async () => {
-    const owner = await registerUser(world, 'm1own', 'M1 Voice Owner');
+    const owner = await registerUser(world, 'xr1own', 'M1 Voice Owner');
     const guild = await createGuild(world, owner, 'M1 Voice');
     const voiceRes = await createChannel(world, owner.token, guild.id, {
       name: `qa-m1-${world.tag}`,
@@ -236,7 +236,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M8] Accessibility rail items open separate section pages (Text Readability, Visual Density, Color & Contrast, Reduced Motion, Audio & Screen Reader)', async () => {
-    const owner = await registerUser(world, 'm8own', 'M8 Owner');
+    const owner = await registerUser(world, 'xr8own', 'M8 Owner');
     const p = await newPage(browser, { token: owner.token });
     try {
       await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -285,7 +285,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M7] System > Default Keybinds has Navigation, Drag and Drop, Chat, Voice and Video, Miscellaneous groups', async () => {
-    const owner = await registerUser(world, 'm7own', 'M7 Owner');
+    const owner = await registerUser(world, 'xr7own', 'M7 Owner');
     const p = await newPage(browser, { token: owner.token });
     try {
       await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -315,7 +315,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M6] Search Filters is a centered modal with Clear Filters / Cancel / Apply Filters and In field', async () => {
-    const owner = await registerUser(world, 'm6own', 'M6 Owner');
+    const owner = await registerUser(world, 'xr6own', 'M6 Owner');
     const guild = await createGuild(world, owner, 'M6 Guild');
     const gen = await createChannel(world, owner.token, guild.id, { name: 'm6-general', type: 0 });
     const p = await newPage(browser, { token: owner.token });
@@ -366,7 +366,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M5] Server Profile member-view modal opens from the profile popout in a server', async () => {
-    const owner = await registerUser(world, 'm5own', 'M5 Owner');
+    const owner = await registerUser(world, 'xr5own', 'M5 Owner');
     const guild = await createGuild(world, owner, 'M5 Guild');
     const gen = await createChannel(world, owner.token, guild.id, { name: 'm5-general', type: 0 });
     const p = await newPage(browser, { token: owner.token });
@@ -422,7 +422,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M3] Connections brand add-grid + connected cards; Authorized Apps search + app cards', async () => {
-    const owner = await registerUser(world, 'm3own', 'M3 Owner');
+    const owner = await registerUser(world, 'xr3own', 'M3 Owner');
     const p = await newPage(browser, { token: owner.token });
     try {
       await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -495,7 +495,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
   });
 
   await t.check('[M2] no activity-era UI left in account privacy, guild safety setup, or voice controls', async () => {
-    const owner = await registerUser(world, 'm2own', 'M2 Owner');
+    const owner = await registerUser(world, 'xr2own', 'M2 Owner');
     const guild = await createGuild(world, owner, 'M2 Guild');
     const p = await newPage(browser, { token: owner.token });
     try {

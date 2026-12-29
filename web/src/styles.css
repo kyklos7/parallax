@@ -14878,6 +14878,8 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+  position: relative;
+  z-index: 1;
 }
 .dm-profile-avatar-row .avatar-wrap {
   border: 4px solid var(--lower, #1a1a1e);
@@ -14988,6 +14990,7 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 }
 .dm-profile-body .profile-message-send {
   flex: 0 0 auto;
+  min-width: 56px;
   padding: 0 10px;
   border: 0;
   border-radius: 6px;
@@ -14997,6 +15000,7 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
 }
 .dm-profile-body .profile-actions {
   display: flex;

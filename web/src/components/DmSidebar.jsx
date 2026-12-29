@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import Avatar from '../Avatar.jsx';
-import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, StarIcon, ThreadIcon } from '../icons.jsx';
+import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, StarIcon, ThreadIcon, PhoneIcon } from '../icons.jsx';
 import UserPanel from './UserPanel.jsx';
 import { useLongPress } from '../lib/touch.js';
 import { dmAvatarUser, dmChannelName, dmUnreadCount, isGroupDm, presenceLabel } from '../lib/dms.js';
@@ -110,6 +110,9 @@ export default function DmSidebar({
     return (friendsData.incoming || []).length + (friendsData.outgoing || []).length;
   }, [friendsData]);
 
+  // Discord shows "In a call" in the DM sidebar header while the active DM call runs.
+  const inCall = !!(voiceSnap && voiceSnap.joined && activeDmId && String(voiceSnap.channelId) === String(activeDmId));
+
   const pinnedRows = pinnedDms.map((id) => dms.find((d) => String(d.id) === String(id))).filter(Boolean);
   const pinnedSet = new Set(pinnedRows.map((d) => d.id));
   const unpinned = dms.filter((d) => !pinnedSet.has(d.id));
@@ -117,15 +120,40 @@ export default function DmSidebar({
 
   return (
     <aside className="sidebar dm-sidebar" aria-label="Direct messages">
-      <div className="dm-header">
-        <button
-          type="button"
-          className="dm-find-btn"
-          aria-label="Find or start a conversation"
-          onClick={() => onOpenQuickSwitcher && onOpenQuickSwitcher()}
-        >
-          Find or start a conversation
-        </button>
+      <div className={`dm-header ${inCall ? 'dm-header-in-call' : ''}`} data-in-call={inCall ? 'true' : undefined}>
+        {inCall ? (
+          <>
+            <span className="dm-in-call" data-testid="dm-in-call" role="status">
+              <PhoneIcon size={16} />
+              <span>In a call</span>
+            </span>
+            <button
+              type="button"
+              className="dm-in-call-leave"
+              aria-label="Disconnect call"
+              title="Disconnect"
+              data-testid="dm-in-call-leave"
+              onClick={() => {
+                try {
+                  voice?.leave?.();
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="dm-find-btn"
+            aria-label="Find or start a conversation"
+            onClick={() => onOpenQuickSwitcher && onOpenQuickSwitcher()}
+          >
+            Find or start a conversation
+          </button>
+        )}
       </div>
 
       <div className="dm-tabs" role="tablist" aria-label="Direct messages tabs">

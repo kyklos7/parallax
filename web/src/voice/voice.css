@@ -2099,3 +2099,65 @@ button.voice-tile:hover {
   .sp-grid { grid-template-columns: 1fr; }
   .sp-bar { flex-wrap: wrap; }
 }
+
+/* DM call stage: centered avatars over the control bar */
+.voice-strip.voice-strip-stage {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 18px 12px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.voice-strip-tiles-stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  overflow: visible;
+  padding: 6px 0;
+}
+.voice-strip-tiles-stage .voice-tile-grid {
+  width: 96px;
+  max-width: 96px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.voice-strip-tiles-stage .voice-tile-avatar .voice-avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 26px;
+}
+.voice-strip-tiles-stage .voice-tile-bottom {
+  display: none;
+}
+.voice-strip-tiles-stage .voice-mute-badge {
+  right: 2px;
+  bottom: 2px;
+  width: 24px;
+  height: 24px;
+}
+.voice-strip-tiles-stage .voice-tile {
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+.voice-strip-tiles-stage .voice-tile-speaking {
+  border-color: var(--voice-green);
+  box-shadow: 0 0 0 3px rgba(35, 165, 90, 0.3);
+}
+.voice-strip-side-stage {
+  flex-direction: row !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-left: 0;
+  gap: 10px;
+}
+.voice-strip-side-stage .voice-strip-note,
+.voice-strip-side-stage .voice-strip-latency {
+  display: none;
+}

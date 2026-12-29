@@ -32,6 +32,7 @@ import {
   PinIcon,
   PlusIcon,
   PhoneIcon,
+  PhoneOffIcon,
   StickerIcon,
   TrashIcon,
   UserPlusIcon,
@@ -90,6 +91,7 @@ import { dmChannelName, dmOthers, dmUnreadCount, isDmChannel, presenceLabel } fr
 import DmSidebar from './components/DmSidebar.jsx';
 import GroupDmModal from './components/GroupDmModal.jsx';
 import DmSettingsModal from './components/DmSettingsModal.jsx';
+import DmProfilePanel from './components/DmProfilePanel.jsx';
 import GuildSettingsModal from './components/GuildSettingsModal.jsx';
 import ChannelSettingsModal from './components/ChannelSettingsModal.jsx';
 import MemberAdminModal from './components/MemberAdminModal.jsx';
@@ -2557,6 +2559,8 @@ function Chat({
   wsStatus,
   mentionRequest,
   onMentionHandled,
+  inDmCall = false,
+  onLeaveDmCall,
 }) {
   const [draft, setDraft] = useState('');
   const mirrorRef = useRef(null);
@@ -3743,11 +3747,18 @@ function Chat({
               status={channel.type === 1 ? dmStatus : null}
             />
             <h2 className="chat-header-name">{dmName}</h2>
-            <span className="dm-header-status">
-              {channel.type === 3
-                ? `${(channel.recipients || []).length} members`
-                : presenceLabel(dmStatus, dmOther)}
-            </span>
+            {inDmCall ? (
+              <span className="dm-header-status dm-header-in-call" data-testid="dm-header-in-call" role="status">
+                <PhoneIcon size={15} />
+                <span>In a call</span>
+              </span>
+            ) : (
+              <span className="dm-header-status">
+                {channel.type === 3
+                  ? `${(channel.recipients || []).length} members`
+                  : presenceLabel(dmStatus, dmOther)}
+              </span>
+            )}
           </>
         ) : (
           <>
@@ -3794,6 +3805,17 @@ function Chat({
               >
                 <VideoIcon size={21} />
               </button>
+              {inDmCall && onLeaveDmCall ? (
+                <button
+                  className="icon-btn dm-call-leave-btn"
+                  aria-label="Disconnect call"
+                  title="Disconnect"
+                  data-testid="dm-header-leave-call"
+                  onClick={onLeaveDmCall}
+                >
+                  <PhoneOffIcon size={21} />
+                </button>
+              ) : null}
               {channel.type === 3 ? (
                 <>
                   {channel.ownerId === user.id ? (
@@ -6099,6 +6121,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [dms, setDms] = useState([]);
   const [dmsLoaded, setDmsLoaded] = useState(false);
   const [dmModal, setDmModal] = useState(null);
+  const [dmProfileClosed, setDmProfileClosed] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [inboxTab, setInboxTab] = useState('inbox');
   const [notifModal, setNotifModal] = useState(null);
@@ -6753,6 +6776,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     const ch = first.channels && first.channels[0];
     navigate(ch ? `/channels/${first.id}/${ch.id}` : `/channels/${first.id}`, { replace: true });
   }, [booted, guildId, guilds, navigate, view, dmId]);
+
+  // Re-open the DM profile panel whenever the conversation changes.
+  useEffect(() => {
+    setDmProfileClosed(false);
+  }, [dmId]);
 
   // A DM URL that no longer points at one of our conversations falls back to Friends.
   useEffect(() => {
@@ -9906,6 +9934,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const dmOther = activeDm ? dmOthers(activeDm, user)[0] : null;
   const dmStatus = dmOther ? dmOther.presence || 'offline' : null;
   const activeDmName = activeDm ? dmChannelName(activeDm, user) : null;
+  // Right-hand DM profile panel shows the single other participant (group DMs get none).
+  const dmOtherUser = activeDm && activeDm.type === 1 ? dmOthers(activeDm, user)[0] || null : null;
+  const dmFriendIds = useMemo(
+    () => (friendsData.friends || []).map((f) => (f.user ? f.user.id : f.id || f.userId)),
+    [friendsData.friends]
+  );
+  const dmIsFriend = !!(dmOtherUser && dmFriendIds.includes(dmOtherUser.id));
 
   // Tab title carries the unread count (and the favicon gets a badge).
   useEffect(() => {
@@ -10279,9 +10314,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             navigateDiscover={() => navigate('/discover')}
           />
         ) : activeDm ? (
+          <div className="dm-shell" data-testid="dm-shell">
           <main className="chat dm-chat">
             {voiceSnap.joined && voiceSnap.channelId === activeDm.id ? (
-              <div className="dm-voice-strip-wrap">
+              <div className="dm-voice-strip-wrap" data-testid="dm-call-stage">
                 <VoiceStrip
                   client={voice}
                   currentUser={user}
@@ -10290,6 +10326,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   guildId={null}
                   channelId={activeDm.id}
                   voiceStates={voiceSnap.states}
+                  className="dm-call-strip"
+                  stage
                   canPrioritySpeaker
                   onOpenSettings={() => openSettings('voice')}
                   onDisconnect={() => {
@@ -10364,8 +10402,67 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               wsStatus={wsStatus}
               mentionRequest={mentionRequest}
               onMentionHandled={() => setMentionRequest(null)}
+              inDmCall={!!(voiceSnap.joined && voiceSnap.channelId === activeDm.id)}
+              onLeaveDmCall={() => {
+                try {
+                  voice.leave?.();
+                } catch {
+                  /* ignore */
+                }
+              }}
             />
           </main>
+          {!isMobile && !dmProfileClosed ? (
+            <DmProfilePanel
+              user={dmOtherUser}
+              me={user}
+              guilds={guilds}
+              friends={friendsData.friends || []}
+              friendIds={dmFriendIds}
+              isFriend={dmIsFriend}
+              isBlocked={!!(dmOtherUser && blockedIds.has(dmOtherUser.id))}
+              onClose={() => setDmProfileClosed(true)}
+              onMessage={(peer, text) => {
+                openDmWithUser(peer, text);
+              }}
+              onCopyId={copyToClipboard}
+              onBlock={(u) => {
+                blockUser(u.id)
+                  .then(() => {
+                    setFriendsNonce((n) => n + 1);
+                    setBlocks((prev) => [...prev, { userId: u.id, user: u }]);
+                    showToast(`Blocked ${u.displayName || u.username}`, 'success');
+                  })
+                  .catch((err) => showToast(err.message || 'Could not block that user'));
+              }}
+              onUnblock={(u) => {
+                unblockUser(u.id)
+                  .then(() => {
+                    setFriendsNonce((n) => n + 1);
+                    setBlocks((prev) => prev.filter((b) => (b && (b.user ? b.user.id : b.userId || b.id)) !== u.id));
+                    showToast(`Unblocked ${u.displayName || u.username}`);
+                  })
+                  .catch((err) => showToast(err.message || 'Could not unblock that user'));
+              }}
+              onAddFriend={(u) => {
+                sendFriendRequestWithNote(u.username)
+                  .then(() => {
+                    setFriendsNonce((n) => n + 1);
+                    showToast(`Friend request sent to ${u.displayName || u.username}`, 'success');
+                  })
+                  .catch((err) => showToast(err.message || 'Could not send friend request'));
+              }}
+              onRemoveFriend={(u) => {
+                removeFriend(u.id)
+                  .then(() => {
+                    setFriendsNonce((n) => n + 1);
+                    showToast(`Removed ${u.displayName || u.username} from friends`);
+                  })
+                  .catch((err) => showToast(err.message || 'Could not remove friend'));
+              }}
+            />
+          ) : null}
+          </div>
         ) : dmId ? (
           <div className="chat-empty">
             <h3>Loading conversation…</h3>

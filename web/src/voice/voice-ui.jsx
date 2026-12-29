@@ -1872,6 +1872,7 @@ export function VoiceStrip({
   onExpand,
   canPrioritySpeaker = false,
   onOpenSettings,
+  stage = false,
 }) {
   const snapshot = useVoice(client);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -1919,10 +1920,13 @@ export function VoiceStrip({
 
   if (!members.length && !snapshot.joined) return null;
 
+  // Stage layout (DM call): big centered avatars over the call bar, like Discord's
+  // DM call. Keeps the same [data-voice-strip]/[data-voice-tile] contract.
+  const stripClass = stage ? `${className} voice-strip-stage` : className;
   return (
-    <div className={`voice-root voice-strip ${className}`} data-voice-strip data-members={members.length}>
+    <div className={`voice-root voice-strip ${stripClass}`} data-voice-strip data-members={members.length}>
       <VoiceAudioSinks snapshot={snapshot} />
-      <div className="voice-strip-tiles">
+      <div className={`voice-strip-tiles ${stage ? 'voice-strip-tiles-stage' : ''}`}>
         {members.map((m) => (
           <VoiceTile
             key={m.userId}
@@ -1932,12 +1936,12 @@ export function VoiceStrip({
             snapshot={snapshot}
             isSelf={m.userId === selfId}
             speaking={isSpeaking(m)}
-            variant="strip"
+            variant={stage ? 'grid' : 'strip'}
             onClick={onExpand ? () => onExpand(m.userId) : undefined}
           />
         ))}
       </div>
-      <div className="voice-strip-side">
+      <div className={`voice-strip-side ${stage ? 'voice-strip-side-stage' : ''}`}>
         {localNote || remoteNoAudio ? (
           <div className="voice-strip-note" data-testid="voice-strip-note" role="status">
             <SpeakerOffIcon size={13} />

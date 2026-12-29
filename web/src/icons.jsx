@@ -230,6 +230,13 @@ export const PhoneIcon = ({ size = 20, ...p }) => (
   </Svg>
 );
 
+export const PhoneOffIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M3 14c5-4 13-4 18 0l-2.2 2.4a1.5 1.5 0 0 1-1.8.3l-2.4-1.3a1.5 1.5 0 0 1-.8-1.5l.2-1.4a12.6 12.6 0 0 0-4 0l.2 1.4a1.5 1.5 0 0 1-.8 1.5l-2.4 1.3a1.5 1.5 0 0 1-1.8-.3L3 14Z" fill="currentColor" />
+    <path d="M4.2 3.4 20.6 19.8l-1.4 1.4L2.8 4.8l1.4-1.4Z" fill="currentColor" />
+  </Svg>
+);
+
 export const VideoIcon = ({ size = 20, ...p }) => (
   <Svg size={size} {...p}>
     <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h7A2.5 2.5 0 0 1 15 6.5v2l3.6-2.1A1.4 1.4 0 0 1 21 7.5v9a1.4 1.4 0 0 1-2.4 1.1L15 15.5v2A2.5 2.5 0 0 1 12.5 20h-7A2.5 2.5 0 0 1 3 17.5v-11Z" fill="currentColor" />

@@ -129,6 +129,7 @@ export default function EmojiPicker({
   const [gifReload, setGifReload] = useState(0);
   const [gifPack, setGifPack] = useState(null); // active pack id or null
   const [gifFavoritesOpen, setGifFavoritesOpen] = useState(false);
+  const [gifPackThumbs, setGifPackThumbs] = useState({});
   const gifReqRef = useRef(0);
   const gifPackObj = gifPack ? GIF_PACKS.find((p) => p.id === gifPack) || null : null;
 
@@ -148,6 +149,28 @@ export default function EmojiPicker({
   useEffect(() => {
     if (tab !== 'gif') setGifPack(null);
   }, [tab]);
+
+  // Fill each pack tile with a preview GIF from that pack's search.
+  useEffect(() => {
+    if (tab !== 'gif' || !gifConfig) return undefined;
+    let alive = true;
+    (async () => {
+      const next = {};
+      for (const pk of GIF_PACKS) {
+        try {
+          const r = await searchGifs(pk.query, 1);
+          const first = r.items && r.items[0];
+          if (first) next[pk.id] = first.previewUrl || first.url || '';
+        } catch {
+          /* a missing thumb is fine */
+        }
+      }
+      if (alive && Object.keys(next).length) setGifPackThumbs((prev) => ({ ...prev, ...next }));
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [tab, gifConfig]);
 
   useEffect(() => {
     if (tab !== 'gif' || gifConfig !== undefined) return undefined;
@@ -700,7 +723,7 @@ export default function EmojiPicker({
               </div>
             )}
             {!gifPackObj && !query.trim() ? (
-              <div className="gif-pack-strip" data-testid="gif-pack-strip" role="tablist" aria-label="GIF packs">
+              <div className="gif-pack-strip" data-testid="gif-packs" role="tablist" aria-label="GIF packs">
                 {GIF_PACKS.map((pk) => (
                   <button
                     key={pk.id}
@@ -710,6 +733,11 @@ export default function EmojiPicker({
                     className="gif-pack-tile"
                     data-testid={`gif-pack-${pk.id}`}
                     title={pk.label}
+                    style={
+                      gifPackThumbs[pk.id]
+                        ? { backgroundImage: `url(${gifMediaUrl(gifPackThumbs[pk.id])})` }
+                        : undefined
+                    }
                     onClick={() => {
                       setGifPack(pk.id);
                       setGifFavoritesOpen(false);

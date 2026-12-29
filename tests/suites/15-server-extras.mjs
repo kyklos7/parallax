@@ -135,7 +135,39 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     eq(accept.data.accepted, true, 'accept response');
     const rules2 = await api(world, `/api/guilds/${guild.id}/rules`, { token: member.token });
     eq(rules2.data.accepted, true, 'accepted persisted');
-    return 'configured welcome/rules; member 403 on patch; accept persisted';
+    // v27: rules/updates channel selects persist on the onboarding payload.
+    const withChannels = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { rulesChannelId: generalId, updatesChannelId: generalId },
+    });
+    eq(withChannels.status, 200, 'onboarding channel patch');
+    eq(withChannels.data.rules.channelId, generalId, 'rules channel persisted');
+    eq(withChannels.data.updatesChannelId, generalId, 'updates channel persisted');
+    const badChannel = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { rulesChannelId: 'not-a-channel' },
+    });
+    eq(badChannel.status, 400, 'invalid rules channel rejected');
+
+    // Community "Update default settings": notifications -> mentions and risky @everyone perms stripped.
+    const defaultsGet = await api(world, `/api/guilds/${guild.id}/community-defaults`, { token: member.token });
+    eq(defaultsGet.status, 403, 'member cannot read community defaults');
+    const defaults = await api(world, `/api/guilds/${guild.id}/community-defaults`, {
+      method: 'POST',
+      token: owner.token,
+      body: { notificationsOnly: true, fixPermissions: true },
+    });
+    eq(defaults.status, 200, 'community defaults applied');
+    eq(defaults.data.notifications, 'mentions', 'notifications default to mentions');
+    const notif = await api(world, '/api/users/@me/notification-settings', { token: member.token });
+    assert(
+      notif.data.guilds.some((g) => g.guildId === guild.id && g.level === 'mentions'),
+      'member server notifications set to mentions only'
+    );
+
+    return 'configured welcome/rules; member 403 on patch; accept persisted; rules/updates channels + community defaults';
   });
 
   await t.check('[J18] reports create/list + validation errors', async () => {

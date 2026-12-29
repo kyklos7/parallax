@@ -1872,6 +1872,7 @@ function MessageRow({
   onQuickReact,
   onReply,
   onToggleReaction,
+  onTogglePin,
   onJump,
   pollUserId,
   onPollVote,
@@ -3707,6 +3708,7 @@ function Chat({
           });
         }}
         onToggleReaction={reactWithPop}
+        onTogglePin={onTogglePin}
         onJump={jumpTo}
         pollUserId={user.id}
         onPollVote={onPollVote}

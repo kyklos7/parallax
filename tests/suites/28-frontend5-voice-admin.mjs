@@ -235,6 +235,57 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M6] Search Filters is a centered modal with Clear Filters / Cancel / Apply Filters and In field', async () => {
+    const owner = await registerUser(world, 'm6own', 'M6 Owner');
+    const guild = await createGuild(world, owner, 'M6 Guild');
+    const gen = await createChannel(world, owner.token, guild.id, { name: 'm6-general', type: 0 });
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.keyboard.press('Control+f');
+      await p.page.waitForSelector('.search-panel', { timeout: 10000 });
+      await p.page.click('[data-testid="search-filters-toggle"]');
+      await p.page.waitForSelector('[data-testid="search-filters-dropdown"]', { timeout: 8000 });
+      await p.page.locator('.search-filters-row', { hasText: 'More filters' }).click();
+      await p.page.waitForSelector('[data-testid="filters-modal-overlay"]', { timeout: 8000 });
+      await p.page.waitForSelector('[data-testid="filters-panel"]', { timeout: 8000 });
+      const geo = await p.page.evaluate(() => {
+        const panel = document.querySelector('[data-testid="filters-panel"]');
+        const pr = panel.getBoundingClientRect();
+        const foot = panel.querySelector('.fp-foot');
+        const fr = foot.getBoundingClientRect();
+        const btns = [...foot.querySelectorAll('button')].map((b) => b.innerText.trim());
+        const fieldLabels = [...panel.querySelectorAll('.fp-label')].map((n) => n.innerText.trim());
+        const inInput = panel.querySelector('input[aria-label="In channel"]');
+        return {
+          panel: [Math.round(pr.left), Math.round(pr.top), Math.round(pr.width), Math.round(pr.height)],
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+          foot: [Math.round(fr.left), Math.round(fr.top), Math.round(fr.width), Math.round(fr.height)],
+          footVisible: fr.top >= 0 && fr.bottom <= window.innerHeight && fr.left >= 0 && fr.right <= window.innerWidth,
+          btns,
+          fieldLabels,
+          hasIn: !!inInput,
+        };
+      });
+      assert(geo.btns.includes('Clear Filters'), `missing Clear Filters (${geo.btns.join(', ')})`);
+      assert(geo.btns.includes('Cancel'), `missing Cancel (${geo.btns.join(', ')})`);
+      assert(geo.btns.includes('Apply Filters'), `missing Apply Filters (${geo.btns.join(', ')})`);
+      assert(geo.hasIn || geo.fieldLabels.includes('In'), `missing In field (${geo.fieldLabels.join(', ')})`);
+      assert(geo.footVisible, `footer not fully visible in viewport: ${JSON.stringify(geo.foot)} vh=${geo.vh}`);
+      // Modal is centered and smaller than the viewport, not docked to the side pane.
+      assert(geo.panel[2] <= 600, `filters panel not modal-sized: ${geo.panel}`);
+      assert(geo.panel[1] > 0 && geo.panel[0] > 0, `filters panel not centered: ${geo.panel}`);
+      // Esc closes it.
+      await p.page.keyboard.press('Escape');
+      await p.page.waitForFunction(() => !document.querySelector('[data-testid="filters-panel"]'), null, { timeout: 8000 });
+      return `centered modal ${geo.panel[2]}x${geo.panel[3]}; In field present; footer visible with ${geo.btns.join(' / ')}; Esc closes`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M5] Server Profile member-view modal opens from the profile popout in a server', async () => {
     const owner = await registerUser(world, 'm5own', 'M5 Owner');
     const guild = await createGuild(world, owner, 'M5 Guild');

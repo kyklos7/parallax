@@ -150,6 +150,7 @@ function FiltersPanel({
     : threads.find((t) => t.id === inId)
       ? `#${threads.find((t) => t.id === inId).name} (thread)`
       : '';
+  void inLabel;
   const mentionsLabel = members.find((m) => m.user && m.user.id === mentionsId)
     ? (members.find((m) => m.user.id === mentionsId).nickname || members.find((m) => m.user.id === mentionsId).user.displayName || members.find((m) => m.user.id === mentionsId).user.username)
     : '';
@@ -203,6 +204,46 @@ function FiltersPanel({
               ▾
             </span>
             {openMenu === 'from' ? <div className="fp-menu-wrap">{userRows(fromQuery, fromId, setFromId, setOpenMenu, 'From anyone')}</div> : null}
+          </div>
+        </div>
+
+        <div className="fp-field">
+          <div className="fp-label">In</div>
+          <div className="fp-desc">Sent in any of the selected channels</div>
+          <div className="fp-control">
+            <input
+              aria-label="In channel"
+              placeholder="ex. general"
+              value={openMenu === 'in' ? inQuery : inLabel}
+              onFocus={() => { setOpenMenu('in'); setInQuery(''); }}
+              onChange={(e) => { setInQuery(e.target.value); setOpenMenu('in'); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && inQuery.trim()) { const hit = channels.find((c) => String(c.name).toLowerCase() === inQuery.trim().toLowerCase()); if (hit) { setInId(hit.id); setOpenMenu(null); } } }}
+            />
+            <span className="fp-caret" aria-hidden="true">
+              ▾
+            </span>
+            {openMenu === 'in' ? (
+              <div className="fp-menu-wrap">
+                <div className="fp-menu" role="listbox">
+                  <button type="button" className="fp-menu-row fp-menu-clear" onClick={() => { setInId(''); setOpenMenu(null); }}>
+                    Any channel
+                  </button>
+                  {[...channels.filter((c) => !inQuery.trim() || String(c.name).toLowerCase().includes(inQuery.trim().toLowerCase())),
+                    ...threads.filter((t) => !inQuery.trim() || String(t.name).toLowerCase().includes(inQuery.trim().toLowerCase())).map((t) => ({ ...t, __thread: true }))]
+                    .slice(0, 30)
+                    .map((c) => (
+                      <button
+                        type="button"
+                        key={c.id}
+                        className={`fp-menu-row ${inId === c.id ? 'active' : ''}`}
+                        onClick={() => { setInId(c.id); setOpenMenu(null); }}
+                      >
+                        <span>#{c.name}{c.__thread ? ' (thread)' : ''}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -417,6 +458,16 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [filtersOpen]);
+
+  // Esc closes the full Filters modal.
+  useEffect(() => {
+    if (!filtersPanel) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setFiltersPanel(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [filtersPanel]);
 
   // Autocomplete tokens typed in the search box: has:, from:, mentions:, in:
   const tokenState = useMemo(() => {
@@ -756,6 +807,13 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
       </form>
 
       {filtersPanel ? (
+        <div
+          className="filters-modal-overlay"
+          data-testid="filters-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setFiltersPanel(false);
+          }}
+        >
         <FiltersPanel
           guild={guild}
           members={members.length ? members : membersSource}
@@ -793,6 +851,7 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
           onCancel={() => setFiltersPanel(false)}
           onApply={(e) => run(e)}
         />
+        </div>
       ) : null}
 
       <div className="search-results">

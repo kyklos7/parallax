@@ -15342,3 +15342,86 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   .spm-col { overflow: visible; }
   .spm-col-rail, .spm-col-preview { border-right: 0; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06)); }
 }
+
+/* Search Filters modal (M6): centered modal per the Discord Filters dialog */
+.filters-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.filters-modal-overlay .filters-panel {
+  position: relative;
+  inset: auto;
+  width: min(560px, calc(100vw - 32px));
+  height: min(640px, calc(100dvh - 48px));
+  max-height: 640px;
+  border-left: 0;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.filters-modal-overlay .fp-head {
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+.filters-modal-overlay .fp-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.filters-modal-overlay .fp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 18px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.filters-modal-overlay .fp-label { font-size: 14px; font-weight: 700; margin-bottom: 2px; }
+.filters-modal-overlay .fp-desc { font-size: 12px; margin-top: 0; }
+.filters-modal-overlay .fp-control input { height: 38px; font-size: 14px; }
+.filters-modal-overlay .fp-date-add {
+  height: 38px;
+  justify-content: center;
+  background: var(--hover-strong, rgba(255, 255, 255, 0.06));
+  border-radius: 6px;
+  font-weight: 600;
+}
+.filters-modal-overlay .fp-foot {
+  padding: 14px 18px;
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+  background: var(--modal);
+  gap: 10px;
+}
+.filters-modal-overlay .fp-clear {
+  color: var(--text-link, #00a8fc);
+  background: transparent;
+  border: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filters-modal-overlay .fp-cancel {
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: var(--hover-strong, rgba(255, 255, 255, 0.08));
+  border: 0;
+  color: var(--text-strong, #f2f3f5);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filters-modal-overlay .fp-apply {
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: var(--blurple, #5865f2);
+  border: 0;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filters-modal-overlay .fp-apply:disabled { background: var(--hover, #4e5058); cursor: not-allowed; }

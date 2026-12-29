@@ -37,6 +37,7 @@ import {
 } from '../helpers.js';
 import { PERMS, canChannel, requireGuildPerm } from '../perms.js';
 import { processMentions } from '../notify.js';
+import { insertSystemMessage, usernameOf } from '../system.js';
 
 const router = express.Router();
 
@@ -156,6 +157,22 @@ router.post('/api/channels/:id/threads', authRequired, (req, res) => {
   const payload = channelPublic(threadRow);
   broadcastChannel(threadRow, { type: 'CHANNEL_CREATE', data: payload });
   broadcastChannel(parent, { type: 'THREAD_UPDATE', data: { guildId: parent.guild_id, thread: payload } });
+  if (!isForum) {
+    const sysMsg = insertSystemMessage({
+      channel: parent,
+      actorId: req.user.id,
+      kind: 'thread_created',
+      payload: {
+        threadId: id,
+        name,
+        userId: req.user.id,
+        username: usernameOf(req.user.id),
+        messageCount: content ? 1 : 0,
+        contentType: content ? 'text' : null,
+      },
+    });
+    if (sysMsg) broadcastMessageEvent(parent, 'MESSAGE_CREATE', sysMsg);
+  }
   if (content) {
     const msgRow = db
       .prepare('SELECT * FROM messages WHERE channel_id = ? ORDER BY created_at ASC LIMIT 1')

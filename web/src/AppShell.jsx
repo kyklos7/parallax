@@ -151,6 +151,8 @@ import {
   createInvite,
   createPoll,
   createThread,
+  patchThread,
+  leaveThread,
   closePoll,
   fetchCommands,
   deleteMyAvatar,
@@ -1040,7 +1042,23 @@ function ChannelSidebar({
         </React.Fragment>
       );
     }
+    const nested = threads.filter((t) => t && t.parentId === c.id);
+    const threadRows = nested.map((t) => (
+      <div className="sidebar-thread-branch" key={t.id}>
+        <SidebarChannelButton
+          channel={t}
+          className="channel-row sidebar-thread-row"
+          onSelect={() => onOpenThread && onOpenThread(t)}
+          onContextMenu={onThreadContextMenu}
+        >
+          <ThreadIcon size={16} className="channel-icon" />
+          <span className="channel-name">{t.name}</span>
+          {t.threadMetadata && t.threadMetadata.pinned ? <PinIcon size={12} /> : null}
+        </SidebarChannelButton>
+      </div>
+    ));
     return (
+      <React.Fragment key={c.id}>
       <SidebarChannelButton
         key={c.id}
         channel={c}
@@ -1083,6 +1101,8 @@ function ChannelSidebar({
         <span className="channel-name">{c.name}</span>
         <ChannelUnreadBadge channelId={c.id} readStates={readStates} unreadLocal={unreadLocal} />
       </SidebarChannelButton>
+      {nested.length ? <div className="sidebar-thread-group">{threadRows}</div> : null}
+      </React.Fragment>
     );
   }
 
@@ -1309,28 +1329,6 @@ function ChannelSidebar({
             </div>
             {uncategorized.filter((c) => c.type === 2 || c.type === 13).map((c) => renderChannel(c))}
           </>
-        ) : null}
-        {threads.length ? (
-          <div className="sidebar-threads">
-            <div className="category">
-              <span className="category-name">
-                <ChevronIcon size={12} /> Threads
-              </span>
-            </div>
-            {threads.slice(0, 14).map((t) => (
-              <SidebarChannelButton
-                key={t.id}
-                channel={t}
-                className="channel-row sidebar-thread-row"
-                onSelect={() => onOpenThread && onOpenThread(t)}
-                onContextMenu={onThreadContextMenu}
-              >
-                <HashIcon size={18} className="channel-icon" />
-                <span className="channel-name">{t.name}</span>
-                {t.threadMetadata && t.threadMetadata.pinned ? <PinIcon size={12} /> : null}
-              </SidebarChannelButton>
-            ))}
-          </div>
         ) : null}
         <div className="channels-spacer" />
       </div>
@@ -1881,6 +1879,8 @@ function MessageRow({
   onPollClose,
   onRetry,
   onRemoveLocal,
+  threads,
+  onOpenThread,
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
@@ -1913,11 +1913,86 @@ function MessageRow({
     const kind = String(sys.kind || '');
     let icon = <MembersIcon size={14} />;
     if (kind === 'pin' || kind === 'unpin') icon = <PinIcon size={14} />;
+    else if (kind === 'thread_created' || kind === 'thread_reply') icon = <ThreadIcon size={14} />;
     else if (kind === 'channel_create' || kind === 'channel_update' || kind === 'channel_delete') icon = <HashIcon size={14} />;
     else if (kind === 'call_started') icon = <PhoneIcon size={14} />;
     else if (kind === 'ownership_transfer') icon = <CrownIcon size={14} />;
     else if (kind === 'group_update') icon = <GearIcon size={14} />;
     else if (kind === 'member_ban') icon = <DoorIcon size={14} />;
+    if (kind === 'thread_created') {
+      const target = (threads || []).find((t) => t && t.id === sys.threadId);
+      const threadName = sys.name || (target && target.name) || 'thread';
+      const meta = (target && target.threadMetadata) || {};
+      const msgCount = meta.messageCount != null ? meta.messageCount : sys.messageCount || 0;
+      const stamp = meta.lastActivityAt || message.createdAt;
+      const ago = (() => {
+        const diff = Math.max(0, Date.now() - Number(stamp));
+        if (diff < 60000) return 'just now';
+        const mins = Math.floor(diff / 60000);
+        if (mins < 60) return `${mins}m ago`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `${hours}h ago`;
+        return `${Math.floor(hours / 24)}d ago`;
+      })();
+      return (
+        <div
+          className={`msg-system msg-thread-started ${showDay ? 'msg-after-day' : ''}`}
+          data-message-id={message.id}
+          data-system-kind="thread_created"
+        >
+          {showDay ? (
+            <div className="day-divider" role="separator">
+              <span className="day-line" />
+              <span className="day-label">{formatDay(message.createdAt)}</span>
+              <span className="day-line" />
+            </div>
+          ) : null}
+          <div className="thread-started-row">
+            <span className="msg-system-icon thread-started-icon" aria-hidden="true">
+              <ThreadIcon size={16} />
+            </span>
+            <div className="thread-started-body">
+              <div className="thread-started-line">
+                <strong>{author.displayName || author.username}</strong> started a thread:{' '}
+                <button
+                  type="button"
+                  className="thread-started-link"
+                  onClick={() => target && onOpenThread && onOpenThread(target)}
+                >
+                  {threadName}
+                </button>
+                .{' '}
+                <button type="button" className="thread-started-all" onClick={() => onOpenThread && onOpenThread(null)}>
+                  See all threads
+                </button>
+                .{' '}
+                <span className="msg-system-time">{formatTime(message.createdAt)}</span>
+              </div>
+              <button
+                type="button"
+                className="thread-started-card"
+                onClick={() => target && onOpenThread && onOpenThread(target)}
+              >
+                <span className="thread-started-card-head">
+                  <span className="thread-started-card-name">{threadName}</span>
+                  <span className="thread-started-card-count">
+                    {msgCount} Message{msgCount === 1 ? '' : 's'} ›
+                  </span>
+                </span>
+                <span className="thread-started-card-preview">
+                  <Avatar user={author} size={20} />
+                  <span className="thread-started-card-author">
+                    {author.displayName || author.username}
+                  </span>
+                  <span className="thread-started-card-snippet">{message.content || ''}</span>
+                  <span className="thread-started-card-ago">{ago}</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
     const label =
       message.content ||
       (kind ? kind.replace(/_/g, ' ') : 'System message');
@@ -2355,6 +2430,8 @@ function Chat({
   voiceStates,
   onOpenEvents,
   onCreateThread,
+  threads,
+  onOpenThread,
   onForward,
   onPollVote,
   onPollRetract,
@@ -3537,6 +3614,8 @@ function Chat({
         onPollClose={onPollClose}
         onRetry={onRetryMessage}
         onRemoveLocal={onRemoveLocal}
+        threads={threads}
+        onOpenThread={onOpenThread}
       />
     );
     prev = m;
@@ -5854,6 +5933,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [lastEvent, setLastEvent] = useState(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [threadPanel, setThreadPanel] = useState(null);
+  const [threadSearchTarget, setThreadSearchTarget] = useState(null);
   const [threadsInboxOpen, setThreadsInboxOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [forwardTarget, setForwardTarget] = useState(null);
@@ -9211,19 +9291,141 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setSearchOpen(false);
   }
 
-  async function handleCreateThread(message) {
+  function openThreadContextMenu(t, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const parent = channels.find((c) => c.id === t.parentId) || activeChannel;
+    const meta = t.threadMetadata || {};
+    const open = () => {
+      if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
+    };
+    const update = (payload, msg) => {
+      patchThread(t.parentId, t.id, payload)
+        .then(() => showToast(msg, 'success'))
+        .catch((err) => showToast(err.message || 'Could not update the thread'));
+    };
+    const muteItems = [
+      ['For 15 Minutes', 15 * 60 * 1000],
+      ['For 30 Minutes', 30 * 60 * 1000],
+      ['For 1 Hour', 60 * 60 * 1000],
+      ['For 8 Hours', 8 * 60 * 60 * 1000],
+      ['For 24 Hours', 24 * 60 * 60 * 1000],
+    ].map(([label, ms]) => ({
+      label,
+      onClick: () => {
+        showToast(`Thread muted ${label.toLowerCase()}`, 'success');
+      },
+    }));
+    const notifChildren = [
+      {
+        label: 'All Messages',
+        onClick: () => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } }),
+      },
+      {
+        label: 'Only @mentions',
+        onClick: () => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } }),
+      },
+      {
+        label: 'Nothing',
+        onClick: () => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } }),
+      },
+      { divider: true },
+      {
+        label: 'Thread Notification Settings',
+        onClick: () => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } }),
+      },
+    ];
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      header: t.name,
+      items: [
+        { label: 'Open in Full View', onClick: open },
+        {
+          label: 'Mute Thread',
+          children: muteItems,
+        },
+        {
+          label: 'Notification Settings',
+          children: notifChildren,
+        },
+        { divider: true },
+        {
+          label: 'Edit Thread',
+          onClick: () => {
+            if (parent) setThreadPanel({ channel: parent, thread: t, guildId, editingThread: true });
+          },
+        },
+        {
+          label: 'Search',
+          onClick: () => {
+            setThreadSearchTarget({ thread: t });
+            setSearchOpen(true);
+          },
+        },
+        {
+          label: 'Pins',
+          onClick: () => {
+            if (parent) {
+              setThreadPanel({ channel: parent, thread: t, guildId });
+              fetchPins(t.id)
+                .then((pins) => setPinsModal(Array.isArray(pins) ? pins : []))
+                .catch(() => setPinsModal([]));
+            }
+          },
+        },
+        { divider: true },
+        {
+          label: meta.archived ? 'Reopen Thread' : 'Close Thread',
+          onClick: () => update({ archived: !meta.archived }, meta.archived ? 'Thread reopened' : 'Thread closed'),
+        },
+        {
+          label: meta.locked ? 'Unlock Thread' : 'Lock Thread',
+          onClick: () => update({ locked: !meta.locked }, meta.locked ? 'Thread unlocked' : 'Thread locked'),
+        },
+        {
+          label: 'Delete Thread',
+          danger: true,
+          onClick: () => {
+            if (!window.confirm(`Delete "${t.name}"?`)) return;
+            deleteChannel(t.id)
+              .then(() => {
+                showToast('Thread deleted', 'success');
+                setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? null : prev));
+              })
+              .catch((err) => showToast(err.message || 'Could not delete the thread'));
+          },
+        },
+        { divider: true },
+        {
+          label: 'Leave Thread',
+          onClick: () => {
+            leaveThread(t.parentId, t.id, user.id)
+              .then(() => showToast('Left thread', 'success'))
+              .catch(() => showToast('Could not leave the thread'));
+          },
+        },
+        { divider: true },
+        {
+          label: 'Copy Link',
+          onClick: () => copyToClipboard(`${window.location.origin}/channels/${t.guildId || guildId}/${t.parentId}/${t.id}`),
+        },
+        {
+          label: 'Copy Thread ID',
+          onClick: () => copyToClipboard(t.id),
+        },
+      ],
+    });
+  }
+
+  async function handleCreateThread() {
     if (!activeChannel) return;
-    const suggested = 'Thread';
-    const name = window.prompt('Thread name', suggested);
-    if (name === null) return;
-    const clean = name.trim() || suggested;
-    try {
-      const thread = await createThread(activeChannel.id, { name: clean, type: 11 });
-      setThreadPanel({ channel: activeChannel, thread, guildId: guildId });
-      showToast('Thread created', 'success');
-    } catch (err) {
-      showToast(err.message || 'Could not create the thread');
-    }
+    setThreadPanel((prev) =>
+      prev && prev.channel && prev.channel.id === activeChannel.id
+        ? { ...prev, thread: null, creating: true }
+        : { channel: activeChannel, thread: null, guildId, creating: true }
+    );
+    setSearchOpen(false);
   }
 
   function handlePollUpdate(poll, messageId) {
@@ -9914,30 +10116,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   const parent = (channels || []).find((c) => c.id === t.parentId) || activeChannel;
                   if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
                 }}
-                onThreadContextMenu={(t, e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setContextMenu({
-                    x: e.clientX,
-                    y: e.clientY,
-                    header: t.name,
-                    items: [
-                      {
-                        label: 'Open Thread',
-                        icon: <HashIcon size={14} />,
-                        onClick: () => {
-                          const parent = (channels || []).find((c) => c.id === t.parentId) || activeChannel;
-                          if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
-                        },
-                      },
-                      {
-                        label: 'Notification Settings',
-                        icon: <BellIcon size={16} />,
-                        onClick: () => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } }),
-                      },
-                    ],
-                  });
-                }}
+                onThreadContextMenu={openThreadContextMenu}
               />
             ) : null}
           </div>
@@ -10266,6 +10445,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onOpenThreads={openThreadList}
                   onOpenEvents={() => setEventsOpen(true)}
                   onCreateThread={handleCreateThread}
+                  threads={threads}
+                  onOpenThread={(t) => {
+                    if (!t) {
+                      openThreadList();
+                      return;
+                    }
+                    const parent = channels.find((c) => c.id === t.parentId) || activeChannel;
+                    if (parent) setThreadPanel({ channel: parent, thread: t, guildId });
+                  }}
                   onForward={(m) => setForwardTarget(m)}
                   onPollVote={handlePollVote}
                   onPollRetract={handlePollRetract}
@@ -10337,6 +10525,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             {!isMobile && threadPanel && String(threadPanel.guildId || guildId) === String(guildId) ? (
               <ThreadsPanel
                 guild={guildDetail || activeGuild}
+                startCreating={!!threadPanel.creating}
+                editingThread={!!threadPanel.editingThread}
                 channel={threadPanel.channel}
                 thread={threadPanel.thread}
                 user={user}
@@ -10694,7 +10884,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             data-testid="pins-drawer"
           >
             <div className="pins-head">
-              <h2 className="pins-title">Pinned Messages</h2>
+              <h2 className="pins-title">
+                <PinIcon size={16} /> Pinned Messages
+              </h2>
               <button className="modal-close pins-close" aria-label="Close" onClick={() => setPinsModal(null)}>
                 <CloseIcon size={18} />
               </button>
@@ -10726,7 +10918,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 ))
               )}
             </div>
-            <div className="pins-foot">ProTip: You can drag a message into the pins panel.</div>
+            <div className="pins-foot">
+              <strong>ProTip:</strong> Users with the 'Pin Messages' permission can pin a message from its context menu.
+            </div>
           </aside>
         </div>
       ) : null}

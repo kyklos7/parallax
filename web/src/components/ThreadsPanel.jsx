@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import { Markdown } from '../lib/markdown.jsx';
-import { CloseIcon, HashIcon, PlusIcon, SearchIcon, SmileIcon, TrashIcon } from '../icons.jsx';
+import { CloseIcon, HashIcon, PlusIcon, SearchIcon, SmileIcon, ThreadIcon, TrashIcon } from '../icons.jsx';
 import {
   createThread,
   fetchChannelThreads,
@@ -35,16 +35,28 @@ function fmtWhen(ts) {
 
 function ThreadCreateForm({ channel, onCreated, onCancel, toast }) {
   const [name, setName] = useState('');
-  const [type, setType] = useState(11);
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (inputRef.current) inputRef.current.focus();
+  }, []);
 
   async function submit(e) {
-    e.preventDefault();
-    if (!name.trim() || busy) return;
+    e?.preventDefault?.();
+    if (busy) return;
+    const clean = name.trim() || 'New Thread';
     setBusy(true);
     try {
-      const thread = await createThread(channel.id, { name: name.trim(), type });
+      const thread = await createThread(channel.id, {
+        name: clean,
+        type: isPrivate ? 12 : 11,
+        content: message.trim(),
+      });
       setName('');
+      setMessage('');
       onCreated?.(thread);
     } catch (err) {
       toast?.(err.message || 'Could not create the thread');
@@ -54,22 +66,47 @@ function ThreadCreateForm({ channel, onCreated, onCancel, toast }) {
   }
 
   return (
-    <form className="thread-create-form" onSubmit={submit}>
-      <div className="gs-inline gs-inline-wrap">
+    <form className="thread-new-panel" onSubmit={submit}>
+      <div className="thread-new-body">
+        <div className="thread-new-art" aria-hidden="true">
+          <span className="thread-new-art-icon" />
+        </div>
+      </div>
+      <div className="thread-new-fields">
+        <label className="thread-new-label" htmlFor="new-thread-name">
+          Thread Name
+        </label>
         <input
+          id="new-thread-name"
+          ref={inputRef}
           aria-label="Thread name"
-          placeholder="Thread name"
+          className="thread-new-name"
+          placeholder="New Thread"
           value={name}
           maxLength={100}
           onChange={(e) => setName(e.target.value)}
         />
-        <select aria-label="Thread type" value={type} onChange={(e) => setType(Number(e.target.value))}>
-          <option value={11}>Public</option>
-          <option value={12}>Private</option>
-        </select>
-        <button type="submit" className="btn btn-primary btn-small" disabled={busy || !name.trim()}>
-          {busy ? 'Creating…' : 'Create'}
-        </button>
+        <label className="thread-new-private">
+          <input
+            type="checkbox"
+            checked={isPrivate}
+            onChange={(e) => setIsPrivate(e.target.checked)}
+          />
+          <span>Private Thread</span>
+        </label>
+        <div className="thread-new-private-hint">Only people you invite and moderators can see</div>
+        <div className="thread-new-composer">
+          <input
+            aria-label="Starter message"
+            className="thread-new-message"
+            placeholder="Enter a message to start the conversation!"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+          <button type="submit" className="btn btn-primary btn-small" disabled={busy} data-testid="thread-new-create">
+            {busy ? 'Creating…' : 'Create'}
+          </button>
+        </div>
         {onCancel ? (
           <button type="button" className="btn btn-ghost btn-small" onClick={onCancel}>
             Cancel
@@ -80,28 +117,35 @@ function ThreadCreateForm({ channel, onCreated, onCancel, toast }) {
   );
 }
 
-function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, onCreated, toast, loading }) {
-  const [creating, setCreating] = useState(false);
-  const visible = threads.filter((t) => !!(t.threadMetadata && t.threadMetadata.archived) === archived);
+function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, onCreated, onCreateStart, toast, loading }) {
+  const [query, setQuery] = useState('');
+  const visible = threads
+    .filter((t) => !!(t.threadMetadata && t.threadMetadata.archived) === archived)
+    .filter((t) => !query.trim() || String(t.name || '').toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="thread-list">
       <div className="thread-list-head">
-        <h3>Threads</h3>
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => setCreating((v) => !v)}>
-          <PlusIcon size={14} /> New Thread
+        <span className="thread-list-title">
+          <ThreadIcon size={16} /> Threads
+        </span>
+        <div className="thread-list-search">
+          <SearchIcon size={14} />
+          <input
+            aria-label="Search for Thread Name"
+            placeholder="Search for Thread Name"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-small thread-list-create"
+          data-testid="thread-create-open"
+          onClick={() => onCreateStart && onCreateStart()}
+        >
+          Create
         </button>
       </div>
-      {creating ? (
-        <ThreadCreateForm
-          channel={channel}
-          toast={toast}
-          onCancel={() => setCreating(false)}
-          onCreated={(t) => {
-            setCreating(false);
-            onCreated?.(t);
-          }}
-        />
-      ) : null}
       <div className="gs-segment">
         <button type="button" className={!archived ? 'active' : ''} onClick={() => onToggleArchived(false)}>
           Active
@@ -113,8 +157,23 @@ function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, on
       {loading ? (
         <div className="gs-empty">Loading threads…</div>
       ) : visible.length === 0 ? (
-        <div className="gs-empty">
-          {archived ? 'No archived threads.' : 'No threads yet. Create one from the + button or from any message.'}
+        <div className="thread-empty-state">
+          <div className="thread-empty-art" aria-hidden="true">
+            <ThreadIcon size={56} />
+          </div>
+          <div className="thread-empty-title">There are no threads.</div>
+          <div className="thread-empty-sub">
+            Stay focused on a conversation with a thread - a temporary text channel.
+          </div>
+          {!archived ? (
+            <button
+              type="button"
+              className="btn btn-primary thread-empty-create"
+              onClick={() => onCreateStart && onCreateStart()}
+            >
+              Create Thread
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="thread-list-rows">
@@ -154,6 +213,7 @@ function ThreadChat({
   onThreadUpdated,
   onOpenNotification,
   notifNonce,
+  editingThread,
 }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -161,7 +221,7 @@ function ThreadChat({
   const [joined, setJoined] = useState(false);
   const [notifLevel, setNotifLevel] = useState('all');
   const [memberCount, setMemberCount] = useState(null);
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState(!!editingThread);
   const [nameDraft, setNameDraft] = useState(thread.name || '');
   const scrollRef = useRef(null);
   const bottomRef = useRef(true);
@@ -462,10 +522,13 @@ export default function ThreadsPanel({
   onOpenNotification,
   notifNonce,
   onOpenInbox,
+  startCreating,
+  editingThread,
 }) {
   const [threads, setThreads] = useState([]);
   const [archived, setArchived] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(!!startCreating);
 
   const load = useCallback(async () => {
     if (!channel) return;
@@ -483,6 +546,10 @@ export default function ThreadsPanel({
   useEffect(() => {
     if (!thread) load();
   }, [load, thread]);
+
+  useEffect(() => {
+    if (startCreating) setCreating(true);
+  }, [startCreating]);
 
   useEffect(() => {
     if (!lastEvent || thread) return;
@@ -505,6 +572,7 @@ export default function ThreadsPanel({
           lastEvent={lastEvent}
           onOpenNotification={onOpenNotification}
           notifNonce={notifNonce}
+          editingThread={editingThread}
           onBack={onCloseThread}
           onCloseThread={onCloseThread}
           onThreadUpdated={(t) => {
@@ -513,6 +581,32 @@ export default function ThreadsPanel({
             load();
           }}
         />
+      ) : creating ? (
+        <>
+          <div className="thread-chat-head">
+            <div className="thread-chat-title">
+              <h3 className="thread-new-title">
+                <span className="thread-new-title-icon" aria-hidden="true">
+                  <ThreadIcon size={16} />
+                </span>
+                New Thread
+              </h3>
+            </div>
+            <button type="button" className="icon-btn" aria-label="Close thread panel" onClick={() => setCreating(false)}>
+              <CloseIcon size={18} />
+            </button>
+          </div>
+          <ThreadCreateForm
+            channel={channel}
+            toast={toast}
+            onCancel={() => setCreating(false)}
+            onCreated={(t) => {
+              setCreating(false);
+              load();
+              onSelectThread(t);
+            }}
+          />
+        </>
       ) : (
         <>
           <div className="thread-panel-head">
@@ -538,6 +632,7 @@ export default function ThreadsPanel({
             loading={loading}
             toast={toast}
             onToggleArchived={setArchived}
+            onCreateStart={() => setCreating(true)}
             onSelect={(t) => onSelectThread(t)}
             onCreated={(t) => {
               load();

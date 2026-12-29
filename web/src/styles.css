@@ -12145,3 +12145,325 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .gs-invites-roles { color: var(--muted, #949ba4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gs-invites-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
 @media (max-width: 760px) { .gs-invites-row { grid-template-columns: 1fr auto; } .gs-invites-row > :nth-child(2), .gs-invites-row > :nth-child(4), .gs-invites-row > :nth-child(5) { display: none; } }
+
+/* P1-10: threads nested under their parent text channel in the sidebar */
+.sidebar-thread-group {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  margin: 0 0 2px 0;
+}
+.sidebar-thread-group::before {
+  content: '';
+  position: absolute;
+  left: 21px;
+  top: 1px;
+  bottom: 9px;
+  width: 13px;
+  border-left: 2px solid var(--border-strong, rgba(78, 80, 88, 0.48));
+  border-bottom: 2px solid var(--border-strong, rgba(78, 80, 88, 0.48));
+  border-bottom-left-radius: 8px;
+  pointer-events: none;
+}
+.sidebar-thread-branch {
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-thread-row {
+  padding-left: 46px !important;
+  height: 32px;
+  min-height: 32px;
+  color: var(--muted);
+}
+.sidebar-thread-row .channel-icon {
+  opacity: 0.8;
+}
+.sidebar-thread-row:hover,
+.sidebar-thread-row.active {
+  color: var(--text-strong);
+}
+
+/* P1-10: inline "started a thread" system card in the channel */
+.msg-thread-started {
+  padding: 4px 0 2px;
+}
+.thread-started-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 2px 16px 4px 16px;
+}
+.thread-started-icon {
+  color: var(--muted);
+  margin-top: 3px;
+}
+.thread-started-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.thread-started-line {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 20px;
+}
+.thread-started-line strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.thread-started-link,
+.thread-started-all {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--text-strong);
+  font-weight: 600;
+  cursor: pointer;
+}
+.thread-started-all {
+  color: var(--text-strong);
+}
+.thread-started-link:hover,
+.thread-started-all:hover {
+  text-decoration: underline;
+}
+.thread-started-line .msg-system-time {
+  margin-left: 2px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.thread-started-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: stretch;
+  text-align: left;
+  max-width: 420px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--menu);
+  cursor: pointer;
+  color: var(--text-normal);
+}
+.thread-started-card:hover {
+  background: var(--hover, rgba(255, 255, 255, 0.06));
+}
+.thread-started-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+.thread-started-card-name {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.thread-started-card-count {
+  font-size: 12px;
+  color: var(--accent, #5865f2);
+  font-weight: 600;
+}
+.thread-started-card-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.thread-started-card-author {
+  color: var(--text-normal);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.thread-started-card-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.thread-started-card-ago {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* P1-10: Threads popout list header (title + search + Create) and empty state */
+.thread-list-head {
+  gap: 8px;
+}
+.thread-list-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text-strong);
+  white-space: nowrap;
+}
+.thread-list-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong, rgba(78, 80, 88, 0.6));
+  background: var(--input, var(--frame));
+  color: var(--muted);
+}
+.thread-list-search input {
+  border: 0;
+  background: transparent;
+  color: var(--text-normal);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  width: 100%;
+  min-width: 0;
+}
+.thread-list-create {
+  flex: 0 0 auto;
+}
+.thread-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 24px 24px;
+}
+.thread-empty-art {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--frame);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.thread-empty-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.thread-empty-sub {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--muted);
+  max-width: 300px;
+}
+.thread-empty-create {
+  margin-top: 10px;
+}
+
+/* P1-10: New Thread side panel (Thread Name + Private Thread + starter message) */
+.thread-new-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.thread-new-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.thread-new-title-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--frame);
+  color: var(--text-normal);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.thread-new-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+}
+.thread-new-art {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--frame);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.thread-new-art-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--muted);
+  display: inline-block;
+}
+.thread-new-fields {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px 16px;
+}
+.thread-new-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.thread-new-name {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong, rgba(78, 80, 88, 0.6));
+  background: var(--input, var(--frame));
+  color: var(--text-normal);
+  font: inherit;
+  font-size: 14px;
+}
+.thread-new-private {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.thread-new-private-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+.thread-new-composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.thread-new-message {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--input, var(--frame));
+  color: var(--text-normal);
+  font: inherit;
+  font-size: 13px;
+}

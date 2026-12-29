@@ -2426,9 +2426,13 @@ function ServerPrivacyModal({ guild, onClose }) {
   const storageKey = `parallax_server_privacy_${guild.id}`;
   const [prefs, setPrefs] = useState(() => {
     try {
-      return { dms: true, requests: true, activity: true, joining: true, ...(JSON.parse(localStorage.getItem(storageKey) || '{}') || {}) };
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {};
+      // Activity-era keys (activity/joining) are retired; drop them from old prefs.
+      delete saved.activity;
+      delete saved.joining;
+      return { dms: true, requests: true, ...saved };
     } catch (err) {
-      return { dms: true, requests: true, activity: true, joining: true };
+      return { dms: true, requests: true };
     }
   });
   useEffect(() => {
@@ -2450,8 +2454,6 @@ function ServerPrivacyModal({ guild, onClose }) {
   const rows = [
     ['dms', 'Direct Messages', 'Allow DMs from other members in this server'],
     ['requests', 'Message requests', 'Filter messages from server members you may not know. Learn more'],
-    ['activity', 'Share my activity', 'Share activity information from games and connected apps I use, including when and how I engage.'],
-    ['joining', 'Activity joining', 'Allow users to join your activity in this server. Learn more'],
   ];
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose && onClose()}>

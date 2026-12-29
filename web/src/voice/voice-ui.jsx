@@ -1012,6 +1012,71 @@ function AnchoredPopover({ anchorRef, align = 'left', hostRef, children }) {
   );
 }
 
+// Call display preferences are stored per browser and shared by the guild call
+// view and the DM call strip, so both More popovers read/write the same values.
+export const VOICE_REGIONS = [
+  { id: 'auto', label: 'Automatic', hint: 'Best region picked for everyone' },
+  { id: 'us-east', label: 'US East', hint: 'US East (Virginia)' },
+  { id: 'us-west', label: 'US West', hint: 'US West (Oregon)' },
+  { id: 'europe', label: 'Europe', hint: 'Europe (Rotterdam)' },
+  { id: 'asia', label: 'Asia', hint: 'Asia (Singapore)' },
+  { id: 'india', label: 'India', hint: 'India (Mumbai)' },
+  { id: 'brazil', label: 'Brazil', hint: 'Brazil (São Paulo)' },
+  { id: 'sydney', label: 'Sydney', hint: 'Australia (Sydney)' },
+];
+
+const CALL_PREFS_DEFAULT = {
+  gridView: true,
+  showOwnCamera: true,
+  showNonVideo: true,
+  showPreviews: true,
+  hideStreamPreview: false,
+  region: 'auto',
+};
+
+function loadCallPrefs() {
+  try {
+    return { ...CALL_PREFS_DEFAULT, ...(JSON.parse(localStorage.getItem('voice_call_prefs') || '{}') || {}) };
+  } catch {
+    return { ...CALL_PREFS_DEFAULT };
+  }
+}
+
+function regionLabel(id) {
+  const r = VOICE_REGIONS.find((x) => x.id === id);
+  return r ? r.label : 'Automatic';
+}
+
+// useCallPrefs({ onGridView }) — shared state + persistence for call display prefs.
+function useCallPrefs({ onGridView } = {}) {
+  const [callPrefs, setCallPrefs] = useState(loadCallPrefs);
+  const gridCbRef = useRef(onGridView);
+  gridCbRef.current = onGridView;
+  useEffect(() => {
+    // Keep two mounted views (guild call + DM strip) in sync if both exist.
+    const onStorage = (e) => {
+      if (e.key === 'voice_call_prefs') setCallPrefs(loadCallPrefs());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  const patchCallPrefs = (patch) => {
+    setCallPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('voice_call_prefs', JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'gridView') && gridCbRef.current) {
+        gridCbRef.current(patch.gridView);
+      }
+      return next;
+    });
+  };
+  return [callPrefs, patchCallPrefs];
+}
+
 function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings, onInvite, compact }) {
   const [regionOpen, setRegionOpen] = useState(false);
   return (
@@ -1019,13 +1084,28 @@ function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings,
       {regionOpen ? (
         <>
           <button type="button" className="vcb-pop-back" onClick={() => setRegionOpen(false)}>‹ Region</button>
-          <div className="vcb-pop-option active">
-            <span>
-              <strong>Automatic</strong>
-              <small>Best region picked for everyone</small>
-            </span>
-            <CheckIcon size={14} />
-          </div>
+          {VOICE_REGIONS.map((r) => {
+            const active = (callPrefs.region || 'auto') === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                data-testid={`voice-region-${r.id}`}
+                className={`vcb-pop-option ${active ? 'active' : ''}`}
+                onClick={() => patchCallPrefs({ region: r.id })}
+              >
+                <span className="vcb-pop-option-copy">
+                  <span>
+                    <strong>{r.label}</strong>
+                    <small>{r.hint}</small>
+                  </span>
+                </span>
+                {active ? <CheckIcon size={14} /> : null}
+              </button>
+            );
+          })}
         </>
       ) : (
         <>
@@ -1094,10 +1174,10 @@ function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings,
             <GearIcon size={18} />
             <span>Voice &amp; Video Settings</span>
           </button>
-          <button type="button" className="vcb-pop-row" onClick={() => setRegionOpen(true)}>
+          <button type="button" className="vcb-pop-row" data-testid="voice-region-row" onClick={() => setRegionOpen(true)}>
             <span>
               <strong>Region</strong>
-              <small>Automatic</small>
+              <small>{regionLabel(callPrefs.region)}</small>
             </span>
             <span className="vcb-caret">›</span>
           </button>
@@ -1525,34 +1605,9 @@ export function VoiceCallView({
   const [focusId, setFocusId] = useState(null);
   const [hideMembers, setHideMembers] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [callPrefs, setCallPrefs] = useState(() => {
-    try {
-      return {
-        gridView: true,
-        showOwnCamera: true,
-        showNonVideo: true,
-        showPreviews: true,
-        hideStreamPreview: false,
-        ...(JSON.parse(localStorage.getItem('voice_call_prefs') || '{}') || {}),
-      };
-    } catch {
-      return { gridView: true, showOwnCamera: true, showNonVideo: true, showPreviews: true, hideStreamPreview: false };
-    }
+  const [callPrefs, patchCallPrefs] = useCallPrefs({
+    onGridView: (on) => setMode(on ? 'grid' : 'auto'),
   });
-  const patchCallPrefs = (patch) => {
-    setCallPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      try {
-        localStorage.setItem('voice_call_prefs', JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      if (Object.prototype.hasOwnProperty.call(patch, 'gridView')) {
-        setMode(patch.gridView ? 'grid' : 'auto');
-      }
-      return next;
-    });
-  };
   const rootRef = useRef(null);
 
   useEffect(() => {
@@ -1624,7 +1679,7 @@ export function VoiceCallView({
               {/* Connection details are visually in the Voice Connected panel popover;
                   this readout stays for assistive tech and the QA contract. */}
               <span className="sr-only voice-call-status-sr">
-                <span data-testid="voice-region">Region: Automatic</span>
+                <span data-testid="voice-region">Region: {regionLabel(callPrefs.region)}</span>
                 <span data-testid="voice-connection-stats">
                   RTT {snapshot.rttMs != null ? `${snapshot.rttMs} ms` : '—'} · Jitter{' '}
                   {snapshot.jitterMs != null ? `${snapshot.jitterMs} ms` : '—'} · Loss{' '}
@@ -1864,8 +1919,13 @@ export function VoiceStrip({
   canPrioritySpeaker = false,
   onOpenSettings,
   stage = false,
+  callPrefs: callPrefsProp,
+  patchCallPrefs: patchCallPrefsProp,
 }) {
   const snapshot = useVoice(client);
+  const [ownPrefs, ownPatchPrefs] = useCallPrefs();
+  const callPrefs = callPrefsProp || ownPrefs;
+  const patchCallPrefs = patchCallPrefsProp || ownPatchPrefs;
   const [pickerOpen, setPickerOpen] = useState(false);
   const userMap = useMemo(() => normalizeUsers(users), [users]);
   const merged = useMemo(() => mergeVoiceStates(voiceStates, snapshot.states), [voiceStates, snapshot.states]);
@@ -1948,6 +2008,8 @@ export function VoiceStrip({
           canPrioritySpeaker={canPrioritySpeaker}
           onOpenSettings={onOpenSettings}
           onOpenScreenPicker={() => setPickerOpen(true)}
+          callPrefs={callPrefs}
+          patchCallPrefs={patchCallPrefs}
           hideInvite
         />
       </div>
@@ -2055,7 +2117,7 @@ export function VoiceConnectedPanel({ client, channel, onDisconnect, className =
             </div>
             <div className="voice-safety-meta">
               {snapshot.rttMs != null ? <span>RTT {snapshot.rttMs} ms</span> : null}
-              <span>Region: Automatic</span>
+              <span>Region: {regionLabel(callPrefs.region)}</span>
             </div>
             <p className="voice-safety-copy">
               Audio goes straight between browsers (DTLS-SRTP); no server relays media. Compare this code with

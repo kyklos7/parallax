@@ -1379,7 +1379,7 @@ export function ServerWebPage({ guild, myPerms, toast, reloadGuild }) {
                 <div className="wp-req">
                   <span className="wp-req-icon wp-req-bad" aria-hidden="true"><CloseIcon size={13} /></span>
                   <div>
-                    <strong>Fewer Than 1,000 Members</strong>
+                    <strong>&lt;1000 Members</strong>
                     <small>Your server must have at least 1,000 members to be eligible.</small>
                   </div>
                 </div>

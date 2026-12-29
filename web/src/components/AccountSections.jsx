@@ -852,13 +852,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     }
   });
   const [shareProfileUpdates, setShareProfileUpdates] = useState(() => storageGet('share_profile_updates') !== '0');
-  const [activityPrivacy, setActivityPrivacy] = useState(() => {
-    try {
-      return JSON.parse(storageGet('activity_privacy_prefs') || '{}') || {};
-    } catch {
-      return {};
-    }
-  });
 
   function saveProfilePrivacy(value) {
     setProfilePrivacy(value);
@@ -880,18 +873,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
       /* ignore */
     }
     toast?.(value ? 'Profile update sharing on' : 'Profile update sharing off', 'success');
-  }
-
-  function setActivityPref(key, value) {
-    setActivityPrivacy((prev) => {
-      const next = { ...prev, [key]: value };
-      try {
-        storageSet('activity_privacy_prefs', JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
   }
 
   const [dataPrefs, setDataPrefs] = useState(() => {
@@ -1049,41 +1030,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
             <span />
           </span>
         </label>
-      </div>
-
-      <div className="settings-subhead">Activity Privacy</div>
-      <div className="gs-activity-privacy-card" data-testid="activity-privacy-card">
-        <div className="gs-activity-privacy-head">
-          <strong>Activity Privacy</strong>
-          <span className="settings-row-hint">
-            Control how your game and app activity is shared and who sees it. You&apos;re sharing activity with all
-            your servers.
-          </span>
-        </div>
-        {[
-          ['showActivity', 'Share your activity with others', 'Let friends and server members see the games and apps you are using.'],
-          ['shareCurrentGame', 'Display current activity as a status message', 'Your current game or app appears on your profile and in the member list.'],
-          ['syncSpotify', 'Sync your activity to your profile', 'Show what you are listening to or playing on your profile card.'],
-        ].map(([key, label, hint]) => (
-          <div className="gs-toggle-line" key={key}>
-            <div>
-              <div className="gs-row-title">{label}</div>
-              <div className="settings-row-hint">{hint}</div>
-            </div>
-            <label className="gs-toggle">
-              <input
-                type="checkbox"
-                aria-label={label}
-                data-testid={`activity-privacy-${key}`}
-                checked={activityPrivacy[key] !== false}
-                onChange={(e) => setActivityPref(key, e.target.checked)}
-              />
-              <span className="gs-switch">
-                <span />
-              </span>
-            </label>
-          </div>
-        ))}
       </div>
 
       <div className="settings-subhead">Voice End-to-end Encryption</div>

@@ -75,7 +75,6 @@ import {
   VoiceStrip,
   VoiceStatusLine,
   StageView,
-  WatchTogetherPanel,
   VoiceTextPanel,
   IncomingCallModal,
   voiceMemberMenuItems,
@@ -6066,8 +6065,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [memberAdmin, setMemberAdmin] = useState(null);
   const [channelSettings, setChannelSettings] = useState(null);
   const [soundboardOpen, setSoundboardOpen] = useState(false);
-  const [voiceTextOpen, setVoiceTextOpen] = useState(false);
-  const [voiceActivityOpen, setVoiceActivityOpen] = useState(false);
+  const [voiceTextOpen, setVoiceTextOpen] = useState(true);
   const [incomingCall, setIncomingCall] = useState(null);
   const [voiceMove, setVoiceMove] = useState(null);
   const [savedPanel, setSavedPanel] = useState(null);
@@ -10487,17 +10485,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                       </button>
                       <button
                         type="button"
-                        className={`voice-icon-btn ${voiceActivityOpen || voiceSnap.activity ? 'voice-icon-btn-active' : ''}`}
-                        title="Watch Together"
-                        aria-label="Toggle Watch Together"
-                        aria-pressed={voiceActivityOpen}
-                        data-testid="voice-toggle-activity"
-                        onClick={() => setVoiceActivityOpen((v) => !v)}
-                      >
-                        <VideoIcon size={18} />
-                      </button>
-                      <button
-                        type="button"
                         className={`voice-icon-btn ${soundboardOpen ? 'voice-icon-btn-active' : ''}`}
                         title="Soundboard"
                         aria-label="Open soundboard"
@@ -10518,7 +10505,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                     }
                   };
                   return (
-                    <div className={`voice-pane-wrap ${voiceTextOpen || voiceActivityOpen ? 'with-side' : ''}`}>
+                    <div className={`voice-pane-wrap ${voiceTextOpen ? 'with-side' : ''}`}>
                       <div className="voice-pane-main">
                         <VoiceStatusLine
                           channel={activeChannel}
@@ -10584,32 +10571,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                           </div>
                         )}
                       </div>
-                      {voiceTextOpen || voiceActivityOpen ? (
+                      {!isStage && voiceTextOpen ? (
                         <div className="voice-side-panels">
-                          {voiceTextOpen ? (
-                            <VoiceTextPanel
-                              channel={activeChannel}
-                              messages={messages}
-                              user={user}
-                              onSend={(text) => handleSend(text, null, {})}
-                              onToast={showToast}
-                              mentionRequest={mentionRequest}
-                              onMentionHandled={() => setMentionRequest(null)}
-                              onClose={() => setVoiceTextOpen(false)}
-                            />
-                          ) : null}
-                          {voiceActivityOpen ? (
-                            <WatchTogetherPanel
-                              activity={voiceSnap.activity}
-                              channelId={activeChannel.id}
-                              client={voice}
-                              userId={user.id}
-                              canStart={voiceSnap.joined && (activeGuild?.id ? hasPerm(myPerms, 39) : true)}
-                              canModerate={hasPerm(myPerms, 4) || hasPerm(myPerms, 24)}
-                              onToast={showToast}
-                              onClose={() => setVoiceActivityOpen(false)}
-                            />
-                          ) : null}
+                          <VoiceTextPanel
+                            channel={activeChannel}
+                            messages={messages}
+                            user={user}
+                            onSend={(text) => handleSend(text, null, {})}
+                            onToast={showToast}
+                            mentionRequest={mentionRequest}
+                            onMentionHandled={() => setMentionRequest(null)}
+                            onClose={() => setVoiceTextOpen(false)}
+                            canEdit={canManageChannels}
+                            onEditChannel={(c) => setChannelSettings({ channel: c, guildId })}
+                          />
                         </div>
                       ) : null}
                     </div>

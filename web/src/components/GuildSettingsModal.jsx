@@ -182,8 +182,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
   const [showMembersPref, setShowMembersPref] = useState(!!guild.showMembersChannelList);
   const [pruneAdminsPref, setPruneAdminsPref] = useState(!!guild.restrictPruneAdmins);
-  const [activityAlertsPref, setActivityAlertsPref] = useState(guild.activityAlerts !== false);
-  const [alertChannelId, setAlertChannelId] = useState(guild.automodAlertChannelId || '');
   const [voiceRegion, setVoiceRegion] = useState(guild.voiceRegion || 'auto');
   const [banner, setBanner] = useState(guild.banner || null);
   const [splash, setSplash] = useState(guild.splash || null);
@@ -207,8 +205,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
     setMfaModeration(!!guild.mfaModeration);
     setShowMembersPref(!!guild.showMembersChannelList);
     setPruneAdminsPref(!!guild.restrictPruneAdmins);
-    setActivityAlertsPref(guild.activityAlerts !== false);
-    setAlertChannelId(guild.automodAlertChannelId || '');
     setVoiceRegion(guild.voiceRegion || 'auto');
     setBanner(guild.banner || null);
     setSplash(guild.splash || null);
@@ -289,8 +285,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         mfaModeration: !!mfaModeration,
         showMembersChannelList: !!showMembersPref,
         restrictPruneAdmins: !!pruneAdminsPref,
-        activityAlerts: !!activityAlertsPref,
-        automodAlertChannelId: alertChannelId || null,
         games,
         voiceRegion,
       };
@@ -944,46 +938,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
           </div>
         </div>
 
-        <div className="gs-safety-section">
-          <div className="gs-toggle-line">
-            <div>
-              <div className="gs-row-title">Activity Alerts</div>
-              <div className="settings-row-hint">
-                Receive notifications for DM or join activity that exceeds usual numbers for your server. Each
-                notification will contain information about the activity, including time period and approximate number
-                of joins or DMs.
-              </div>
-            </div>
-            <Toggle
-              label="Activity Alerts"
-              checked={activityAlertsPref}
-              disabled={!canManage}
-              onChange={setActivityAlertsPref}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="gs-safety-channel">Safety Notifications Channel</label>
-            <select
-              id="gs-safety-channel"
-              value={alertChannelId || ''}
-              disabled={!canManage}
-              onChange={(e) => setAlertChannel(e.target.value || null)}
-            >
-              <option value="">Select…</option>
-              {(guild.channels || [])
-                .filter((c) => c.type === 0 || c.type === 5)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    #{c.name}
-                  </option>
-                ))}
-            </select>
-            <div className="settings-row-hint">
-              Select a channel to turn on Activity Alerts. Anyone with access to this text channel will be able to see
-              the notifications.
-            </div>
-          </div>
-        </div>
       </div>
         </>
       ) : null}

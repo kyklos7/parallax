@@ -1747,15 +1747,6 @@ export function VoiceCallView({
                 <InviteIcon size={16} /> Invite to Voice
               </button>
             ) : null}
-            <button
-              type="button"
-              className="vc-stage-btn"
-              data-testid="voice-choose-activity"
-              onClick={() => setPickerOpen(false)}
-              title="Choose an activity"
-            >
-              <SparklesIcon size={16} /> Choose Activity
-            </button>
           </div>
         ) : null}
         {!hideMembers && visibleMembers.length === 0 ? (

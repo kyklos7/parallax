@@ -15,7 +15,7 @@ import {
   HeadphonesOffIcon,
   formatDuration,
 } from './voice-ui.jsx';
-import { VolumeIcon } from '../icons.jsx';
+import { VolumeIcon, HashIcon, ChatBubbleIcon, EditIcon } from '../icons.jsx';
 import { playSound } from '../lib/sounds.js';
 import { mediaUrl } from '../api.js';
 
@@ -373,222 +373,9 @@ export function StageView({
 }
 
 // ---------------------------------------------------------------------------
-// Watch Together activity panel
-// ---------------------------------------------------------------------------
-function parseYouTube(url) {
-  const m = /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/i.exec(url || '');
-  return m ? m[1] : null;
-}
-
-function activityPosition(activity) {
-  if (!activity) return 0;
-  let pos = Number(activity.positionMs) || 0;
-  if (activity.playing) {
-    const base = Number(activity.updatedAt || activity.startedAt || 0);
-    if (base) pos += Math.max(0, Date.now() - base);
-  }
-  return Math.max(0, pos);
-}
-
-export function WatchTogetherPanel({
-  activity,
-  channelId,
-  client,
-  userId,
-  canStart = true,
-  canModerate = false,
-  onToast,
-  onClose,
-  className = '',
-}) {
-  const [url, setUrl] = useState('');
-  const [busy, setBusy] = useState(false);
-  const videoRef = useRef(null);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick((n) => (n + 1) % 100000), 1000);
-    return () => clearInterval(t);
-  }, []);
-  void tick;
-
-  const active = activity && activity.url;
-  const isHost = active && String(activity.hostId) === String(userId);
-  const canControl = isHost || canModerate;
-  const pos = activityPosition(activity);
-  const ytId = active ? parseYouTube(activity.url) : null;
-  const ytStartRef = useRef({ key: '', sec: 0 });
-  const ytKey = active ? `${activity.url}|${activity.updatedAt || 0}|${activity.playing ? 1 : 0}` : '';
-  if (active && ytId && ytStartRef.current.key !== ytKey) {
-    ytStartRef.current = { key: ytKey, sec: Math.floor(pos / 1000) };
-  }
-
-  useEffect(() => {
-    if (!active || ytId) return;
-    const el = videoRef.current;
-    if (!el) return;
-    try {
-      const target = pos / 1000;
-      if (Math.abs((el.currentTime || 0) - target) > 1.5) el.currentTime = target;
-      if (activity.playing && el.paused) el.play().catch(() => {});
-      if (!activity.playing && !el.paused) el.pause();
-    } catch {
-      /* ignore */
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activity && activity.updatedAt, activity && activity.playing, ytId]);
-
-  async function start(e) {
-    e?.preventDefault?.();
-    const v = url.trim();
-    if (!v) return;
-    if (!/^https?:\/\//i.test(v)) {
-      onToast && onToast('Enter a full http(s) video link.');
-      return;
-    }
-    setBusy(true);
-    try {
-      client?.startActivity?.(v, { positionMs: 0, playing: true });
-      setUrl('');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function send(patch) {
-    if (!canControl) return;
-    client?.updateActivity?.({ ...patch, positionMs: patch.positionMs != null ? patch.positionMs : pos + 1000 });
-  }
-
-  function popOut() {
-    if (!active) return;
-    const embed = ytId
-      ? `https://www.youtube.com/embed/${ytId}?autoplay=1&start=${Math.floor(pos / 1000)}`
-      : activity.url;
-    try {
-      window.open(embed, 'parallax-activity', 'popup=yes,width=960,height=600');
-    } catch {
-      onToast && onToast('Pop-out was blocked by the browser.');
-    }
-  }
-
-  return (
-    <div className={`voice-root watch-together ${className}`} data-testid="watch-together">
-      <div className="watch-head">
-        <span className="watch-title">
-          <ScreenIcon size={16} /> Watch Together
-        </span>
-        <div className="watch-head-actions">
-          {active ? (
-            <button type="button" className="voice-icon-btn" title="Pop out" aria-label="Pop out" onClick={popOut}>
-              <PipIcon size={16} />
-            </button>
-          ) : null}
-          {onClose ? (
-            <button type="button" className="voice-icon-btn" title="Close" aria-label="Close activity" onClick={onClose}>
-              ×
-            </button>
-          ) : null}
-        </div>
-      </div>
-
-      {!active ? (
-        canStart ? (
-          <form className="watch-start" onSubmit={start}>
-            <input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="Paste a YouTube or video URL"
-              aria-label="Watch Together video URL"
-            />
-            <button type="submit" className="btn btn-primary btn-small" disabled={busy || !url.trim()}>
-              Start
-            </button>
-            <div className="watch-hint">Everyone in the call can watch along. Only you control playback.</div>
-          </form>
-        ) : (
-          <div className="watch-empty">No activity running. Someone in the call can start Watch Together.</div>
-        )
-      ) : (
-        <>
-          <div className="watch-stage">
-            {ytId ? (
-              <iframe
-                key={ytKey}
-                title="Watch Together"
-                src={`https://www.youtube.com/embed/${ytId}?autoplay=${activity.playing ? 1 : 0}&start=${ytStartRef.current.sec}&rel=0`}
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowFullScreen
-              />
-            ) : (
-              <video
-                key={activity.url}
-                ref={videoRef}
-                src={mediaUrl(activity.url)}
-                controls={canControl}
-                playsInline
-                onPlay={(e) => {
-                  if (canControl && !activity.playing) send({ playing: true, positionMs: Math.round(e.currentTarget.currentTime * 1000) });
-                }}
-                onPause={(e) => {
-                  if (canControl && activity.playing) send({ playing: false, positionMs: Math.round(e.currentTarget.currentTime * 1000) });
-                }}
-              />
-            )}
-          </div>
-          <div className="watch-meta">
-            <span className="watch-pos">{formatDuration(pos)}</span>
-            <span className="watch-state">{activity.playing ? 'Playing' : 'Paused'}</span>
-            <span className="watch-host">
-              {isHost ? 'You are hosting' : 'Host controls playback'}
-            </span>
-          </div>
-          {canControl ? (
-            <div className="watch-controls">
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => send({ playing: !activity.playing, positionMs: pos })}
-              >
-                {activity.playing ? 'Pause' : 'Play'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => send({ positionMs: Math.max(0, pos - 10000), playing: activity.playing })}
-              >
-                −10s
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => send({ positionMs: pos + 10000, playing: activity.playing })}
-              >
-                +10s
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => {
-                  try { videoRef.current && (videoRef.current.currentTime = pos / 1000); } catch { /* ignore */ }
-                }}
-              >
-                Sync
-              </button>
-              <button type="button" className="btn btn-ghost btn-small btn-danger" onClick={() => client?.stopActivity?.()}>
-                Stop
-              </button>
-            </div>
-          ) : null}
-        </>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Text-in-voice chat panel
 // ---------------------------------------------------------------------------
-export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClose, className = '', mentionRequest, onMentionHandled }) {
+export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClose, className = '', mentionRequest, onMentionHandled, canEdit = false, onEditChannel }) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const listRef = useRef(null);
@@ -622,7 +409,9 @@ export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClo
   return (
     <aside className={`voice-root voice-text-panel ${className}`} data-testid="voice-text-panel" aria-label="Text chat">
       <div className="voice-text-head">
-        <span>Text Chat · #{channel?.name || 'voice'}</span>
+        <span className="voice-text-head-name">
+          <HashIcon size={16} /> {channel?.name || 'voice'}
+        </span>
         {onClose ? (
           <button type="button" className="voice-icon-btn" aria-label="Close text chat" onClick={onClose}>
             ×
@@ -631,7 +420,24 @@ export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClo
       </div>
       <div className="voice-text-list" ref={listRef}>
         {(!messages || !messages.length) ? (
-          <div className="voice-text-empty">No messages yet — say something.</div>
+          <div className="voice-text-welcome" data-testid="voice-text-welcome">
+            <span className="voice-text-welcome-icon" aria-hidden="true">
+              <ChatBubbleIcon size={34} />
+            </span>
+            <h3 className="voice-text-welcome-title">Welcome to {channel?.name || 'voice'}!</h3>
+            <p className="voice-text-welcome-sub">
+              This is the start of the {channel?.name || 'voice'} channel.
+            </p>
+            {onEditChannel ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-small voice-text-welcome-edit"
+                onClick={() => onEditChannel(channel)}
+              >
+                <EditIcon size={14} /> Edit Channel
+              </button>
+            ) : null}
+          </div>
         ) : (
           messages
             .filter((m) => m && (m.type === 0 || m.type == null) && m.author)
@@ -649,7 +455,7 @@ export function VoiceTextPanel({ channel, messages, user, onSend, onToast, onClo
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={`Message #${channel?.name || 'voice'}`}
+          placeholder={`Message ${channel?.name || 'voice'}`}
           aria-label="Message voice channel"
           maxLength={2000}
         />

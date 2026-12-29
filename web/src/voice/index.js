@@ -31,7 +31,6 @@ export {
 export {
   VoiceStatusLine,
   StageView,
-  WatchTogetherPanel,
   VoiceTextPanel,
   IncomingCallModal,
   voiceMemberMenuItems,

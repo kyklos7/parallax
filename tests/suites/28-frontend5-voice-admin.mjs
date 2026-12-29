@@ -168,65 +168,116 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] Watch Together start/sync across two voice contexts', async () => {
-    const owner = await registerUser(world, 'f5wo', 'F5 Watch Host');
-    const member = await registerUser(world, 'f5wm', 'F5 Watch Member');
-    const guild = await createGuild(world, owner, 'F5 Watch');
-    await addMember(world, guild, owner, member);
+  await t.check('[M1] connected voice channel shows side-by-side text pane with Welcome card + composer (no activity UI)', async () => {
+    const owner = await registerUser(world, 'm1own', 'M1 Voice Owner');
+    const guild = await createGuild(world, owner, 'M1 Voice');
     const voiceRes = await createChannel(world, owner.token, guild.id, {
-      name: `qa-watch-${world.tag}`,
+      name: `qa-m1-${world.tag}`,
       type: 2,
     });
-    eq(voiceRes.status, 201, 'watch voice channel create');
+    eq(voiceRes.status, 201, 'M1 voice channel create');
     const voice = voiceRes.data;
-    const a = await newPage(browser, { token: owner.token });
-    const b = await newPage(browser, { token: member.token });
+    const p = await newPage(browser, { token: owner.token });
     try {
-      const url = `${world.web}/channels/${guild.id}/${voice.id}`;
-      await Promise.all([
-        a.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
-        b.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }),
-      ]);
-      await Promise.all([
-        a.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
-        b.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 }),
-      ]);
-      await joinVoice(a.page);
-      await joinVoice(b.page);
-
-      await a.page.click('[data-testid="voice-toggle-activity"]');
-      await a.page.waitForSelector('[data-testid="watch-together"]', { timeout: 10000 });
-      const videoUrl = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
-      await a.page.fill('input[aria-label="Watch Together video URL"]', videoUrl);
-      await a.page.locator('[data-testid="watch-together"] button[type="submit"]').click();
-      const panelText = async (pg) =>
-        pg.locator('[data-testid="watch-together"]').innerText().catch(() => '<no panel>');
-      await a.page.waitForSelector('[data-testid="watch-together"] .watch-stage', { timeout: 10000 });
-      try {
-        await a.page.waitForSelector('.watch-state:has-text("Playing")', { timeout: 10000 });
-      } catch (e) {
-        throw new Error(`A watch state timeout: ${JSON.stringify((await panelText(a.page)).slice(0, 300))}`);
-      }
-
-      await b.page.click('[data-testid="voice-toggle-activity"]');
-      await b.page.waitForSelector('[data-testid="watch-together"] .watch-stage', { timeout: 10000 });
-      try {
-        await b.page.waitForSelector('.watch-state:has-text("Playing")', { timeout: 10000 });
-      } catch (e) {
-        throw new Error(`B watch state timeout: ${JSON.stringify((await panelText(b.page)).slice(0, 300))}`);
-      }
-      includes(await b.page.locator('.watch-host').innerText(), 'Host controls playback', 'non-host label');
-
-      await a.page.locator('.watch-controls button', { hasText: /^Pause$/ }).click();
-      await b.page.waitForSelector('.watch-state:has-text("Paused")', { timeout: 10000 });
-      return `host started ${videoUrl}; viewer saw Playing then Paused in sync`;
+      await p.page.goto(`${world.web}/channels/${guild.id}/${voice.id}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await p.page.waitForSelector('.voice-lobby button:has-text("Join Voice")', { timeout: 20000 });
+      await p.page.click('.voice-lobby button:has-text("Join Voice")');
+      await p.page.waitForSelector('[data-voice-call] [data-voice-tile]', { timeout: 15000 });
+      // Two-pane: tiles + call bar on the left, text pane on the right, at the same time.
+      await p.page.waitForSelector('[data-testid="voice-text-panel"]', { timeout: 10000 });
+      const geo = await p.page.evaluate(() => {
+        const main = document.querySelector('.voice-pane-main');
+        const side = document.querySelector('.voice-side-panels');
+        const panel = document.querySelector('[data-testid="voice-text-panel"]');
+        const mr = main ? main.getBoundingClientRect() : null;
+        const sr = side ? side.getBoundingClientRect() : null;
+        return {
+          side: !!side,
+          sideW: sr ? Math.round(sr.width) : 0,
+          mainRight: mr ? Math.round(mr.right) : 0,
+          sideLeft: sr ? Math.round(sr.left) : 0,
+          sideRight: sr ? Math.round(sr.right) : 0,
+          vw: window.innerWidth,
+          welcome: panel ? panel.innerText : '',
+          welcomeCard: !!document.querySelector('[data-testid="voice-text-welcome"]'),
+          composer: !!document.querySelector('.voice-text-composer input'),
+          toggleText: !!document.querySelector('[data-testid="voice-toggle-text"]'),
+          toggleActivity: !!document.querySelector('[data-testid="voice-toggle-activity"]'),
+          chooseActivity: !!document.querySelector('[data-testid="voice-choose-activity"]'),
+          watchTogether: !!document.querySelector('[data-testid="watch-together"]'),
+        };
+      });
+      assert(geo.side && geo.sideW >= 280, `no side text pane (${JSON.stringify(geo)})`);
+      eq(geo.sideLeft, geo.mainRight, 'text pane sits beside the call view, not below/over it');
+      eq(geo.sideRight, geo.vw, 'text pane reaches the right edge');
+      assert(geo.welcomeCard, 'Welcome start-of-channel card missing');
+      assert(geo.composer, 'text pane composer missing');
+      includes(geo.welcome, `Welcome to ${voice.name}!`, 'welcome card title');
+      includes(geo.welcome, `This is the start of the ${voice.name} channel.`, 'welcome card subtitle');
+      assert(geo.toggleText, 'text-pane toggle button missing');
+      eq(geo.toggleActivity, false, 'Choose Activity / Watch Together toggle still present');
+      eq(geo.chooseActivity, false, 'Choose Activity button still present');
+      eq(geo.watchTogether, false, 'Watch Together panel still present');
+      // Composer posts into the voice channel's text chat.
+      await p.page.fill('.voice-text-composer input', `hello from two-pane ${world.tag}`);
+      await p.page.click('.voice-text-composer button[type="submit"]');
+      await p.page.waitForSelector('.voice-text-msg', { timeout: 10000 });
+      includes(await p.page.locator('.voice-text-list').innerText(), `hello from two-pane ${world.tag}`, 'message in side pane');
+      return `side pane ${geo.sideW}px beside call view (left ${geo.sideLeft} = main right ${geo.mainRight}); Welcome to ${voice.name}! card + composer; message posted; no activity controls`;
     } finally {
-      await a.ctx.close();
-      await b.ctx.close();
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[M2] no activity-era UI left in account privacy, guild safety setup, or voice controls', async () => {
+    const owner = await registerUser(world, 'm2own', 'M2 Owner');
+    const guild = await createGuild(world, owner, 'M2 Guild');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      // Account settings → Data & Privacy: no Activity Privacy card.
+      await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.click('button[aria-label="User settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      const privacyBtn = p.page.locator('.settings-nav-item, button', { hasText: /Data & Privacy/i }).first();
+      if (await privacyBtn.count()) await privacyBtn.click();
+      await p.page.waitForSelector('.settings-section', { timeout: 10000 });
+      const privacyText = await p.page.locator('.settings-section').innerText();
+      assert(!/Activity Privacy/i.test(privacyText), 'Activity Privacy card still in Data & Privacy');
+      assert(!/Share your activity/i.test(privacyText), 'Share your activity row still present');
+      assert(!/Display current activity as a status message/i.test(privacyText), 'current activity row still present');
+      assert(!/Sync your activity to your profile/i.test(privacyText), 'sync activity row still present');
+      eq(await p.page.locator('[data-testid="activity-privacy-card"]').count(), 0, 'activity-privacy-card gone');
+      await p.page.keyboard.press('Escape');
+      await sleep(300);
+
+      // Guild Settings → Safety Setup: no Activity Alerts, other safety rows intact.
+      await p.page.goto(`${world.web}/channels/${guild.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.click('button[aria-label="Server settings"], [data-testid="server-settings"]').catch(async () => {
+        await p.page.click('.guild-name');
+      });
+      await p.page.waitForSelector('.gs-modal, [data-testid="guild-settings"]', { timeout: 10000 }).catch(() => {});
+      const safetyNav = p.page.locator('button, .gs-nav-item', { hasText: /Safety Setup/i }).first();
+      if (await safetyNav.count()) {
+        await safetyNav.click();
+        await sleep(500);
+        const body = await p.page.locator('.gs-modal, [data-testid="guild-settings"]').innerText().catch(() => '');
+        assert(!/Activity Alerts/i.test(body), 'Activity Alerts still in Safety Setup');
+        assert(!/Safety Notifications Channel/i.test(body), 'Activity Alerts channel row still present');
+        includes(body, 'Verification Level', 'Verification Level still present');
+        includes(body, 'Sensitive content filters', 'Sensitive content filters still present');
+      }
+      return 'account Data & Privacy has no Activity Privacy card; Safety Setup has no Activity Alerts (Verification Level + content filters intact)';
+    } finally {
+      await p.ctx.close();
     }
   });
 
   await t.check('[F5] soundboard playback event reaches another voice participant', async () => {
+
     const owner = await registerUser(world, 'f5bo', 'F5 Board Host');
     const member = await registerUser(world, 'f5bm', 'F5 Board Member');
     const guild = await createGuild(world, owner, 'F5 Board');

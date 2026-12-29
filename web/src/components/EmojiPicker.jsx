@@ -1,3 +1,4 @@
+import { StickerRailIcon } from '../lib/stickerRailIcons.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORY_ICONS,
@@ -184,6 +185,7 @@ export default function EmojiPicker({
   const [gifPack, setGifPack] = useState(null); // active pack id or null
   const [gifFavorites, setGifFavorites] = useState(() => loadGifFavorites());
   const [gifFavoritesOpen, setGifFavoritesOpen] = useState(() => loadGifFavorites().length > 0);
+  const [gifFrequentOpen, setGifFrequentOpen] = useState(true);
   const [gifPackThumbs, setGifPackThumbs] = useState({});
   const [gifRecents, setGifRecents] = useState(() => loadRecentMedia(GIF_RECENT_KEY));
   const [stickerRecents, setStickerRecents] = useState(() => loadRecentMedia(STICKER_RECENT_KEY));
@@ -608,7 +610,7 @@ export default function EmojiPicker({
                   setStickerCategory(entry.cat);
                 }}
               >
-                <span aria-hidden="true">{entry.glyph}</span>
+                <StickerRailIcon cat={entry.cat} />
               </button>
             ) : (
               <button
@@ -815,9 +817,11 @@ export default function EmojiPicker({
                 >
                   <span className="gif-strip-star" aria-hidden="true">★</span>
                   <span className="gif-strip-label">Favorites</span>
-                  <span className="gif-favorites-count" aria-hidden="true">
-                    {gifFavorites.length ? gifFavorites.length : ''}
-                  </span>
+                  {gifFavorites.length ? (
+                    <span className="gif-favorites-badge" aria-hidden="true">
+                      {gifFavorites.length}
+                    </span>
+                  ) : null}
                   <span className="gif-strip-chevron" aria-hidden="true">{gifFavoritesOpen ? '▾' : '▸'}</span>
                 </button>
                 {gifFavoritesOpen ? (
@@ -874,11 +878,18 @@ export default function EmojiPicker({
             ) : null}
             {!gifPackObj && !query.trim() ? (
               <div className="gif-frequently" data-testid="gif-frequently-used">
-                <div className="gif-strip-row gif-frequently-head">
+                <button
+                  type="button"
+                  className={`gif-strip-row gif-frequently-head ${gifFrequentOpen ? 'open' : ''}`}
+                  data-testid="gif-frequently-row"
+                  aria-expanded={gifFrequentOpen}
+                  onClick={() => setGifFrequentOpen((v) => !v)}
+                >
                   <span className="gif-strip-clock" aria-hidden="true">🕘</span>
                   <span className="gif-strip-label">Frequently Used</span>
-                </div>
-                {gifRecents.length ? (
+                  <span className="gif-strip-chevron" aria-hidden="true">{gifFrequentOpen ? '▾' : '▸'}</span>
+                </button>
+                {gifFrequentOpen ? (gifRecents.length ? (
                 <div className="gif-grid gif-frequently-grid">
                   {gifRecents.map((item, idx) => (
                     <div className="gif-cell-wrap" key={`freq-${item.id || item.slug || idx}`}>
@@ -901,7 +912,7 @@ export default function EmojiPicker({
                 </div>
                 ) : (
                   <div className="gif-frequently-empty">GIFs you send show up here.</div>
-                )}
+                )) : null}
               </div>
             ) : null}
             {gifConfigError ? (

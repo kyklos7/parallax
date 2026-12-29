@@ -42,7 +42,6 @@ const clients = new Set();
 /** @type {Map<string, {userId: string, guildId: string|null, channelId: string, selfMute: boolean, selfDeaf: boolean, video: boolean, streaming: boolean, ws: WebSocket}>} */
 const voiceStates = new Map();
 const stageRequests = new Map(); // channelId -> Map<userId, requestedAt>
-const activities = new Map(); // channelId -> activity state
 
 export function getStatusForUser(userId) {
   return getStatus(userId);
@@ -207,7 +206,7 @@ function publicVoiceState(s) {
 }
 
 // ---------------------------------------------------------------------------
-// Stage channels + activities helpers (exported for REST routes)
+// Stage channel helpers (exported for REST routes)
 // ---------------------------------------------------------------------------
 
 export function getStageState(channelId) {
@@ -268,26 +267,6 @@ export function removeStageSpeaker(channelId, userId) {
   return { ok: true, state: getStageState(channelId) };
 }
 
-export function getActivity(channelId) {
-  const a = activities.get(channelId);
-  if (!a) return null;
-  return { kind: a.kind, url: a.url, positionMs: a.positionMs, playing: a.playing, hostId: a.hostId, startedAt: a.startedAt, updatedAt: a.updatedAt };
-}
-
-function broadcastActivity(channelId, activity) {
-  const channel = getChannelRow(channelId);
-  if (!channel) return;
-  broadcastChannel(channel, { type: 'ACTIVITY_STATE_UPDATE', data: { channelId, activity } });
-}
-
-function stopActivityIfHost(channelId, userId) {
-  const a = activities.get(channelId);
-  if (a && a.hostId === userId) {
-    activities.delete(channelId);
-    broadcastActivity(channelId, null);
-  }
-}
-
 /** Moderator voice state changes (server mute/deaf/move). Returns public state or null. */
 export function moderateVoiceState(guildId, targetUserId, patch = {}) {
   const st = voiceStates.get(targetUserId);
@@ -311,7 +290,6 @@ export function moderateVoiceState(guildId, targetUserId, patch = {}) {
   if (patch.channelId !== undefined && patch.channelId !== null && patch.channelId !== oldChannel) {
     const dest = getChannelRow(String(patch.channelId));
     if (!dest || dest.guild_id !== guildId || ![2, 13].includes(dest.type)) return { error: 'Invalid voice channel' };
-    stopActivityIfHost(oldChannel, targetUserId);
     st.channelId = dest.id;
     st.suppress = dest.type === 13;
     st.prioritySpeaker = false;
@@ -336,7 +314,6 @@ export function disconnectVoiceUser(guildId, targetUserId) {
   if (!st || st.guildId !== guildId) return false;
   const oldChannel = getChannelRow(st.channelId);
   voiceStates.delete(targetUserId);
-  stopActivityIfHost(st.channelId, targetUserId);
   broadcastVoiceState({
     userId: targetUserId,
     guildId,
@@ -385,7 +362,6 @@ function clearVoice(client, { announce = true } = {}) {
   voiceStates.delete(client.userId);
   const reqs = stageRequests.get(st.channelId);
   if (reqs) reqs.delete(client.userId);
-  stopActivityIfHost(st.channelId, client.userId);
   if (announce) {
     const cleared = {
       userId: st.userId,
@@ -774,7 +750,6 @@ export function initHub(server) {
             channelId: state.channelId,
             states: voiceStatesInChannel(state.channelId),
             stage: channel.type === 13 ? getStageState(channel.id) : null,
-            activity: getActivity(channel.id),
           },
         });
         broadcastVoiceState(state);
@@ -874,94 +849,6 @@ export function initHub(server) {
             userId: user.id,
           },
         });
-        return;
-      }
-
-      if (type === 'ACTIVITY_START' || type === 'ACTIVITY_UPDATE' || type === 'ACTIVITY_STOP') {
-        const nowAct = Date.now();
-        if (!client.activityWindow || client.activityWindow.resetAt <= nowAct) {
-          client.activityWindow = { count: 0, resetAt: nowAct + 60000 };
-        }
-        client.activityWindow.count += 1;
-        if (client.activityWindow.count > 60) {
-          sendErr('Rate limited', 4029);
-          return;
-        }
-        const channelId = String(data.channelId || '');
-        const channel = getChannelRow(channelId);
-        if (!channel) {
-          sendErr('Unknown Channel');
-          return;
-        }
-        let canManage = false;
-        if (channel.guild_id) {
-          if (!isMember(channel.guild_id, user.id) || !canChannel(channel, user.id, PERMS.VIEW_CHANNEL)) {
-            sendErr('Missing Access');
-            return;
-          }
-          canManage = canChannel(channel, user.id, PERMS.MANAGE_CHANNELS) || canChannel(channel, user.id, PERMS.MOVE_MEMBERS);
-          if (type === 'ACTIVITY_START' && !canChannel(channel, user.id, PERMS.USE_EMBEDDED_ACTIVITIES)) {
-            sendErr('Missing Permissions');
-            return;
-          }
-        } else if (!isDmMember(channel.id, user.id) || dmRequestBlocks(channel.id, user.id)) {
-          sendErr('Missing Access');
-          return;
-        }
-        const myState = voiceStates.get(user.id);
-        if (!myState || myState.channelId !== channel.id) {
-          sendErr('Join the voice channel first');
-          return;
-        }
-        const cur = activities.get(channel.id);
-        if (type === 'ACTIVITY_START') {
-          const kind = String(data.activity || 'watch_together').slice(0, 32);
-          let url = data.url === undefined || data.url === null ? null : String(data.url).trim().slice(0, 512);
-          if (kind === 'watch_together') {
-            if (!url || !/^https?:\/\//i.test(url)) {
-              sendErr('url must be an http(s) URL');
-              return;
-            }
-          }
-          const positionMs = Number.isFinite(Number(data.positionMs)) && Number(data.positionMs) >= 0 ? Math.trunc(Number(data.positionMs)) : 0;
-          const playing = data.playing === undefined ? true : !!data.playing;
-          const now = Date.now();
-          activities.set(channel.id, { kind, url, positionMs, playing, hostId: user.id, startedAt: now, updatedAt: now });
-          broadcastActivity(channel.id, getActivity(channel.id));
-          return;
-        }
-        if (!cur) {
-          sendErr('No active activity');
-          return;
-        }
-        if (cur.hostId !== user.id && !canManage) {
-          sendErr('Only the host can update the activity');
-          return;
-        }
-        if (type === 'ACTIVITY_STOP') {
-          activities.delete(channel.id);
-          broadcastActivity(channel.id, null);
-          return;
-        }
-        if (Object.prototype.hasOwnProperty.call(data, 'playing')) cur.playing = !!data.playing;
-        if (Object.prototype.hasOwnProperty.call(data, 'positionMs')) {
-          const p = Number(data.positionMs);
-          if (!Number.isFinite(p) || p < 0) {
-            sendErr('Invalid positionMs');
-            return;
-          }
-          cur.positionMs = Math.trunc(p);
-        }
-        if (Object.prototype.hasOwnProperty.call(data, 'url')) {
-          const url = data.url === null ? null : String(data.url).trim().slice(0, 512);
-          if (url && !/^https?:\/\//i.test(url)) {
-            sendErr('url must be an http(s) URL');
-            return;
-          }
-          cur.url = url;
-        }
-        cur.updatedAt = Date.now();
-        broadcastActivity(channel.id, getActivity(channel.id));
         return;
       }
 

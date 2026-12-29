@@ -9,7 +9,6 @@ import {
   addStageRequest,
   addStageSpeaker,
   disconnectVoiceUser,
-  getActivity,
   getStageState,
   getVoiceState,
   moderateVoiceState,
@@ -155,15 +154,6 @@ router.delete('/api/channels/:id/stage/speakers/:uid', authRequired, (req, res) 
   if (!out.ok) throw httpError(400, out.reason);
   writeAudit(channel.guild_id, req.user.id, 'STAGE_SPEAKER_REMOVE', req.params.uid, 'member', { channelId: channel.id });
   res.json(out.state);
-});
-
-// ---------------------------------------------------------------------------
-// Activity state (REST read for sync; mutations over WS)
-// ---------------------------------------------------------------------------
-
-router.get('/api/channels/:id/activity', authRequired, (req, res) => {
-  const channel = requireChannelAccess(req.params.id, req.user.id);
-  res.json({ channelId: channel.id, activity: getActivity(channel.id) });
 });
 
 export default router;

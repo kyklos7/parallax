@@ -9858,14 +9858,24 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .gs-members-btn:hover { background: var(--hover, rgba(255,255,255,0.08)); }
 .gs-prune-btn { height: 32px; background: var(--input-bg, #1e1f22); border: 1px solid var(--border-strong, #1e1f22); color: #f23f43; font-weight: 600; font-size: 12px; border-radius: 6px; padding: 0 10px; }
 .gs-prune-btn:hover, .gs-prune-btn.active { background: rgba(242, 63, 67, 0.12); }
-.gs-members-table { border-collapse: collapse; }
+.gs-members-table { border-collapse: collapse; table-layout: fixed; width: 100%; }
 .gs-members-table thead th {
   padding: 8px 10px; font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0;
   color: var(--text-strong, #f2f3f5); border-bottom: 1px solid var(--border, rgba(255,255,255,0.06));
   vertical-align: bottom;
 }
-.gs-members-table thead th.gs-col-check { width: 36px; padding-right: 2px; }
-.gs-members-table thead th.gs-col-menu { width: 64px; }
+.gs-members-table thead th.gs-col-check,
+.gs-members-table td.gs-col-check { width: 38px; padding-right: 2px; }
+.gs-members-table thead th.gs-col-menu,
+.gs-members-table td.gs-col-menu { width: 64px; }
+/* Explicit column widths keep the table inside the settings pane at 1440x900
+   (it used to size to content and push "View New Members" off-screen). */
+.gs-members-table th:nth-child(3), .gs-members-table td:nth-child(3) { width: 116px; }
+.gs-members-table th:nth-child(4), .gs-members-table td:nth-child(4) { width: 124px; }
+.gs-members-table th:nth-child(5), .gs-members-table td:nth-child(5) { width: 104px; }
+.gs-members-table th:nth-child(6), .gs-members-table td:nth-child(6) { width: 96px; }
+.gs-members-table th:nth-child(7), .gs-members-table td:nth-child(7) { width: 92px; }
+.gs-members-table th, .gs-members-table td { overflow: hidden; text-overflow: ellipsis; }
 .gs-members-table td { padding: 8px 10px; font-size: 12px; }
 .gs-members-table tbody tr { cursor: default; }
 .gs-members-table tbody tr.checked { background: rgba(88, 101, 242, 0.08); }
@@ -9873,9 +9883,9 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .gs-col-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--blurple, #5865f2); margin: 0; vertical-align: middle; }
 .gs-col-check { width: 36px; }
 .gs-th-btn {
-  display: inline-flex; align-items: center; gap: 4px; background: transparent; border: none;
-  color: var(--text-strong, #f2f3f5); font: inherit; font-weight: 600; font-size: 12px;
-  padding: 0; cursor: pointer; text-align: left; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 3px; background: transparent; border: none;
+  color: var(--text-strong, #f2f3f5); font: inherit; font-weight: 600; font-size: 11.5px;
+  padding: 0; cursor: pointer; text-align: left; white-space: nowrap; max-width: 100%; overflow: hidden;
 }
 .gs-th-btn:hover { color: #fff; }
 .gs-sort-glyph { color: var(--muted-2, #949ba4); opacity: 0.7; flex: 0 0 auto; }

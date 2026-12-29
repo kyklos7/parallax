@@ -88,6 +88,29 @@ import {
   permColor,
   setPerm,
 } from '../lib/constants.js';
+import { BrandGlyph } from '../lib/brandGlyphs.jsx';
+
+// Brand list for the Add Connection requirement modal (Linked Roles).
+const ROLE_LINK_BRANDS = [
+  { type: 'bluesky', label: 'Bluesky', color: '#0285ff' },
+  { type: 'crunchyroll', label: 'Crunchyroll', color: '#f47521' },
+  { type: 'github', label: 'GitHub', color: '#24292f' },
+  { type: 'reddit', label: 'Reddit', color: '#ff4500' },
+  { type: 'x', label: 'X', color: '#111111' },
+  { type: 'google', label: 'Google', color: '#1a73e8' },
+  { type: 'amazonmusic', label: 'Amazon Music', color: '#1f6f5c' },
+  { type: 'epic', label: 'Epic Games', color: '#2f2d2e' },
+  { type: 'facebook', label: 'Facebook', color: '#1877f2' },
+  { type: 'roblox', label: 'Roblox', color: '#e2231a' },
+  { type: 'twitch', label: 'Twitch', color: '#9146ff' },
+  { type: 'youtube', label: 'YouTube', color: '#ff0000' },
+  { type: 'steam', label: 'Steam', color: '#1b2838' },
+  { type: 'spotify', label: 'Spotify', color: '#1db954' },
+  { type: 'xbox', label: 'Xbox', color: '#107c10' },
+  { type: 'playstation', label: 'PlayStation', color: '#003791' },
+  { type: 'riot', label: 'Riot Games', color: '#d32936' },
+];
+
 
 // Discord's Server Profile trait chip row suggestions (server personality).
 const TRAIT_SUGGESTIONS = [
@@ -1628,18 +1651,22 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
                         </button>
                       </div>
                       <div className="gs-conn-grid">
-                        {['Bluesky', 'Crunchyroll', 'GitHub', 'Reddit', 'X', 'Google', 'Crunchyroll', 'Amazon Music', 'Epic Games', 'Facebook', 'Roblox', 'Twitch', 'YouTube', 'Steam', 'Spotify', 'Xbox', 'PlayStation', 'Riot Games'].map((name, i) => (
+                        {ROLE_LINK_BRANDS.map((b) => (
                           <button
                             type="button"
-                            key={`${name}-${i}`}
+                            key={b.type}
                             className="gs-conn-tile"
-                            title={name}
+                            data-testid={`gs-conn-${b.type}`}
+                            title={b.label}
+                            aria-label={b.label}
                             onClick={() => {
-                              toast(`${name} connection requirement added`, 'success');
+                              toast(`${b.label} connection requirement added`, 'success');
                               setAddConnOpen(false);
                             }}
                           >
-                            {name.slice(0, 2)}
+                            <span className="gs-conn-logo" style={{ background: b.color }}>
+                              <BrandGlyph type={b.type} size={22} />
+                            </span>
                           </button>
                         ))}
                       </div>

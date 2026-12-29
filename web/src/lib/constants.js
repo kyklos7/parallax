@@ -271,6 +271,13 @@ export const CONNECTION_TYPES = [
   'epic',
   'riot',
   'blizzard',
+  'xbox',
+  'playstation',
+  'facebook',
+  'google',
+  'amazonmusic',
+  'bluesky',
+  'crunchyroll',
   'website',
   'other',
 ];

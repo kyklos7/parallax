@@ -15445,3 +15445,18 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   opacity: 0.75;
   cursor: not-allowed;
 }
+
+/* Connections: real brand logos inside glyph tiles (Simple Icons paths). */
+.conn-brand-glyph .brand-glyph-svg { display: block; width: 20px; height: 20px; }
+.conn-brand-name { text-align: center; line-height: 1.15; }
+.conn-brand-tile { min-width: 0; }
+.gs-conn-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.gs-conn-logo .brand-glyph-svg { display: block; }

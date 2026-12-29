@@ -42,6 +42,7 @@ import {
 } from '../api.js';
 import { mediaUrl } from '../api.js';
 import { CONNECTION_TYPES } from '../lib/constants.js';
+import { BrandGlyph, brandGlyph } from '../lib/brandGlyphs.jsx';
 import { storageGet, storageSet } from '../lib/storage.js';
 
 function b64urlToBuf(str) {
@@ -1144,24 +1145,51 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
 // form below and focuses the Display name field; the existing form remains the
 // way to enter the handle/URL (OAuth handshakes are not wired in Parallax).
 const CONNECTION_BRANDS = [
-  { type: 'github', label: 'GitHub', glyph: 'GH', color: '#24292f' },
-  { type: 'twitch', label: 'Twitch', glyph: 'TW', color: '#9146ff' },
-  { type: 'youtube', label: 'YouTube', glyph: 'YT', color: '#ff0000' },
-  { type: 'spotify', label: 'Spotify', glyph: 'SP', color: '#1db954' },
-  { type: 'steam', label: 'Steam', glyph: 'ST', color: '#1b2838' },
-  { type: 'x', label: 'X', glyph: 'X', color: '#111111' },
-  { type: 'reddit', label: 'Reddit', glyph: 'RD', color: '#ff4500' },
-  { type: 'tiktok', label: 'TikTok', glyph: 'TT', color: '#111111' },
-  { type: 'roblox', label: 'Roblox', glyph: 'RB', color: '#e2231a' },
-  { type: 'epic', label: 'Epic Games', glyph: 'EP', color: '#2f2d2e' },
-  { type: 'riot', label: 'Riot Games', glyph: 'RG', color: '#d32936' },
-  { type: 'blizzard', label: 'Blizzard', glyph: 'BZ', color: '#0067b3' },
+  { type: 'github', label: 'GitHub', color: '#24292f' },
+  { type: 'twitch', label: 'Twitch', color: '#9146ff' },
+  { type: 'youtube', label: 'YouTube', color: '#ff0000' },
+  { type: 'spotify', label: 'Spotify', color: '#1db954' },
+  { type: 'steam', label: 'Steam', color: '#1b2838' },
+  { type: 'x', label: 'X', color: '#111111' },
+  { type: 'reddit', label: 'Reddit', color: '#ff4500' },
+  { type: 'tiktok', label: 'TikTok', color: '#111111' },
+  { type: 'roblox', label: 'Roblox', color: '#e2231a' },
+  { type: 'epic', label: 'Epic Games', color: '#2f2d2e' },
+  { type: 'riot', label: 'Riot Games', color: '#d32936' },
+  { type: 'blizzard', label: 'Blizzard', color: '#0067b3' },
+  { type: 'xbox', label: 'Xbox', color: '#107c10' },
+  { type: 'playstation', label: 'PlayStation', color: '#003791' },
+  { type: 'facebook', label: 'Facebook', color: '#1877f2' },
+  { type: 'google', label: 'Google', color: '#1a73e8' },
+  { type: 'amazonmusic', label: 'Amazon Music', color: '#1f6f5c' },
+  { type: 'bluesky', label: 'Bluesky', color: '#0285ff' },
+  { type: 'crunchyroll', label: 'Crunchyroll', color: '#f47521' },
   { type: 'website', label: 'Website', glyph: 'WWW', color: '#4e5058' },
   { type: 'other', label: 'Other', glyph: '+', color: '#4e5058' },
 ];
 const BRAND_BY_TYPE = Object.fromEntries(CONNECTION_BRANDS.map((b) => [b.type, b]));
 function brandMeta(type) {
-  return BRAND_BY_TYPE[String(type || '').toLowerCase()] || { label: String(type || 'Other'), glyph: String(type || '?').slice(0, 2).toUpperCase(), color: '#4e5058' };
+  const key = String(type || '').toLowerCase();
+  const b = BRAND_BY_TYPE[key];
+  if (b) return b;
+  return { label: String(type || 'Other'), glyph: String(type || '?').slice(0, 2).toUpperCase(), color: '#4e5058' };
+}
+
+// Tile inner: real brand logo when we have one, letter glyph otherwise.
+function BrandMark({ type, className = '' }) {
+  const meta = brandMeta(type);
+  if (brandGlyph(type)) {
+    return (
+      <span className={`conn-brand-glyph ${className}`} style={{ background: meta.color }} aria-hidden="true">
+        <BrandGlyph type={type} size={20} />
+      </span>
+    );
+  }
+  return (
+    <span className={`conn-brand-glyph ${className}`} style={{ background: meta.color }} aria-hidden="true">
+      {meta.glyph || meta.label.slice(0, 2).toUpperCase()}
+    </span>
+  );
 }
 
 export function ConnectionsSection({ toast }) {
@@ -1254,9 +1282,7 @@ export function ConnectionsSection({ toast }) {
               data-testid={`conn-brand-${b.type}`}
               onClick={() => pickBrand(b.type)}
             >
-              <span className="conn-brand-glyph" style={{ background: b.color }} aria-hidden="true">
-                {b.glyph}
-              </span>
+              <BrandMark type={b.type} />
               <span className="conn-brand-name">{b.label}</span>
             </button>
           ))}
@@ -1265,9 +1291,7 @@ export function ConnectionsSection({ toast }) {
 
       <form className="sec-block conn-form" onSubmit={add} data-testid="conn-add-form">
         <div className="conn-form-head">
-          <span className="conn-brand-glyph conn-form-glyph" style={{ background: brandMeta(type).color }} aria-hidden="true">
-            {brandMeta(type).glyph}
-          </span>
+          <BrandMark type={type} className="conn-form-glyph" />
           <strong>{brandMeta(type).label}</strong>
           <select aria-label="Connection type" value={type} onChange={(e) => setType(e.target.value)}>
             {CONNECTION_TYPES.map((t) => (
@@ -1307,9 +1331,7 @@ export function ConnectionsSection({ toast }) {
         const brand = brandMeta(c.type);
         return (
           <div className={`conn-card ${c.visibility ? '' : 'conn-card-hidden'}`} key={c.id} data-testid={`conn-card-${c.type}`}>
-            <span className="conn-brand-glyph conn-card-glyph" style={{ background: brand.color }} aria-hidden="true">
-              {brand.glyph}
-            </span>
+            <BrandMark type={c.type} className="conn-card-glyph" />
             <span className="conn-card-main">
               <strong className="conn-card-name">{c.name}</strong>
               <span className="conn-card-sub">

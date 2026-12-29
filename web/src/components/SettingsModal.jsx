@@ -7,6 +7,7 @@ import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  DoorIcon,
   EditIcon,
   GearIcon,
   GiftIcon,
@@ -30,6 +31,7 @@ import BadgesSection from './BadgesSection.jsx';
 import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
 import { AccountPage, AccountStatusBlock, FamilyCenterBlock, DataPrivacyPage, MessagingPermissionsPage } from './UserSettingsPages.jsx';
+import { SystemPage, LanguageTimePage, DeveloperPage } from './SystemSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
@@ -60,8 +62,8 @@ const SECTIONS = [
   { id: 'appearance', label: 'Appearance', group: 'App Settings', icon: <SmileIcon size={18} /> },
   { id: 'accessibility', label: 'Accessibility', group: 'App Settings', icon: <SmileIcon size={18} /> },
   { id: 'voice', label: 'Voice & Video', group: 'App Settings', icon: <MicIcon size={18} /> },
-  { id: 'keybinds', label: 'Keybinds', group: 'App Settings', icon: <KeyboardIcon size={18} /> },
-  { id: 'language', label: 'Language', group: 'App Settings', icon: <GearIcon size={18} /> },
+  { id: 'system', label: 'System', group: 'App Settings', icon: <KeyboardIcon size={18} /> },
+  { id: 'language', label: 'Language & Time', group: 'App Settings', icon: <GearIcon size={18} /> },
   { id: 'advanced', label: 'Advanced', group: 'App Settings', icon: <GearIcon size={18} /> },
   // App Settings
   { id: 'streamer', label: 'Streamer Mode', group: 'App Settings', icon: <VideoIcon size={18} /> },
@@ -609,7 +611,9 @@ export default function SettingsModal({
   } else if (section === 'connections') {
     content = <ConnectionsSection toast={onLogoutLegacyToast} />;
   } else if (section === 'language') {
-    content = <LanguageSection toast={onLogoutLegacyToast} />;
+    content = <LanguageTimePage toast={onLogoutLegacyToast} />;
+  } else if (section === 'system') {
+    content = <SystemPage toast={onLogoutLegacyToast} />;
   } else if (section === 'appearance') {
     content = (
       <AppearanceSection
@@ -882,16 +886,7 @@ export default function SettingsModal({
       </div>
     );
   } else if (section === 'developer') {
-    content = (
-      <div className="settings-section">
-        <LocalPrefToggle
-          storageKey="parallax_developer_mode"
-          label="Developer Mode"
-          hint="Show copy ID actions and developer tooling across the app."
-        />
-        <p className="settings-muted">Parallax web client</p>
-      </div>
-    );
+    content = <DeveloperPage />;
   } else {
     content = (
       <div className="settings-section">
@@ -904,6 +899,15 @@ export default function SettingsModal({
     <div className="settings-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="settings-card" role="dialog" aria-modal="true" aria-label="User settings">
         <nav className="settings-nav" aria-label="Settings sections">
+          <div className="settings-nav-search">
+            <SearchIcon size={14} />
+            <input
+              aria-label="Search settings"
+              placeholder="Search"
+              value={sectionSearch}
+              onChange={(e) => setSectionSearch(e.target.value)}
+            />
+          </div>
           <div className="settings-nav-scroll">
             {SECTION_GROUPS.map((groupName) => {
               const items = visibleSections.filter((s) => s.group === groupName);
@@ -944,6 +948,17 @@ export default function SettingsModal({
             {visibleSections.length === 0 ? (
               <div className="settings-nav-empty">No sections match “{sectionSearch}”.</div>
             ) : null}
+          </div>
+          <div className="settings-nav-foot">
+            <button type="button" className="settings-nav-logout" onClick={() => onLogout?.()}>
+              <DoorIcon size={16} /> Log Out
+            </button>
+            <div className="settings-nav-build">
+              Parallax web · v0.2.0
+            </div>
+            <div className="settings-nav-legal">
+              <a href="#privacy">Privacy Policy</a> · <a href="#terms">Terms of Service</a>
+            </div>
           </div>
         </nav>
         <div className="settings-content" tabIndex={0}>

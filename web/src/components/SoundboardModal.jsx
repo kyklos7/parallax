@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CloseIcon, SearchIcon, VolumeIcon, PlusIcon, UploadIcon } from '../icons.jsx';
-import { fetchSoundboard, mediaUrl, uploadSound } from '../api.js';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CloseIcon, SearchIcon, VolumeIcon, PlusIcon } from '../icons.jsx';
+import { fetchSoundboard } from '../api.js';
 
 const DISCORD_SOUNDS = [
   { id: 'ds-quack', name: 'quack', emoji: '🦆' },
@@ -52,8 +52,7 @@ export default function SoundboardModal({ guildId, channelId, sendGateway, onClo
       return { frequently: true, server: true, discord: true, extras: true };
     }
   });
-  const [adding, setAdding] = useState(false);
-  const fileRef = useRef(null);
+
 
   useEffect(() => {
     fetchSoundboard(guildId)

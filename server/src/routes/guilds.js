@@ -106,7 +106,7 @@ router.post('/api/guilds', authRequired, (req, res) => {
     ).run(id, id, DEFAULT_EVERYONE_PERMS.toString(), now);
     const generalId = snowflake();
     db.prepare(
-      'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, ?, ?, 0, 0, ?, 0, NULL, NULL, NULL, ?)'
+      'INSERT INTO channels (id, guild_id, name, type, position, topic, parent_id, owner_id, thread_metadata, created_at) VALUES (?, ?, ?, 0, 0, ?, NULL, NULL, NULL, ?)'
     ).run(generalId, id, 'general', '', now);
     db.prepare('UPDATE guilds SET system_channel_id = ? WHERE id = ?').run(generalId, id);
   });
@@ -219,13 +219,6 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     sets.push('verification_level = ?');
     args.push(v);
     changes.verificationLevel = { before: guild.verification_level || 0, after: v };
-  }
-  if (Object.prototype.hasOwnProperty.call(body, 'explicitContentFilter')) {
-    const v = Number(body.explicitContentFilter);
-    if (!Number.isInteger(v) || v < 0 || v > 2) throw httpError(400, 'explicitContentFilter must be 0-2');
-    sets.push('explicit_content_filter = ?');
-    args.push(v);
-    changes.explicitContentFilter = { before: guild.explicit_content_filter || 0, after: v };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'mfaModeration')) {
     sets.push('mfa_moderation = ?');

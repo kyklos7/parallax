@@ -66,7 +66,6 @@ router.post('/api/guilds/:id/channels', authRequired, (req, res) => {
   const name = normalizeChannelName(body.name, type);
   const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 1024) : '';
   const parentId = type === 4 ? null : validateParent(guild.id, body.parentId);
-  const nsfw = body.nsfw ? 1 : 0;
   const id = snowflake();
   const now = Date.now();
   let position;
@@ -77,9 +76,9 @@ router.post('/api/guilds/:id/channels', authRequired, (req, res) => {
       db.prepare('SELECT COALESCE(MAX(position), -1) AS m FROM channels WHERE guild_id = ?').get(guild.id).m + 1;
   }
   db.prepare(
-    `INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`
-  ).run(id, guild.id, name, type, position, topic, nsfw, parentId, now);
+    `INSERT INTO channels (id, guild_id, name, type, position, topic, parent_id, owner_id, thread_metadata, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`
+  ).run(id, guild.id, name, type, position, topic, parentId, now);
   const channel = channelPublic(getChannelRow(id));
   writeAudit(guild.id, req.user.id, 'CHANNEL_CREATE', id, 'channel', { name: { after: name }, type: { after: type } });
   broadcastChannel(getChannelRow(id), { type: 'CHANNEL_CREATE', data: channel });
@@ -210,11 +209,6 @@ router.patch('/api/channels/:id', authRequired, (req, res) => {
     sets.push('topic = ?');
     args.push(topic);
     changes.topic = { before: channel.topic || '', after: topic };
-  }
-  if (Object.prototype.hasOwnProperty.call(body, 'nsfw')) {
-    sets.push('nsfw = ?');
-    args.push(body.nsfw ? 1 : 0);
-    changes.nsfw = { after: !!body.nsfw };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'accent')) {
     let accent = body.accent === null || body.accent === '' ? null : String(body.accent).trim();

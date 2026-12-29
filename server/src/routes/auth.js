@@ -50,18 +50,13 @@ function authResponse(auth) {
 router.post('/api/auth/register', asyncRoute(async (req, res) => {
   const body = req.body || {};
   const { username, email, password, displayName } = validateRegistration(body);
-  let dob = null;
-  if (body.dob !== undefined && body.dob !== null && body.dob !== '') {
-    dob = String(body.dob).trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) throw httpError(400, 'dob must be YYYY-MM-DD');
-  }
   const termsAcceptedAt = body.termsAccepted || body.terms === true ? Date.now() : null;
   const id = snowflake();
   const now = Date.now();
   try {
     db.prepare(
-      'INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at, dob, terms_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(id, username, email, hashPassword(password), displayName, null, now, dob, termsAcceptedAt);
+      'INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at, terms_accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).run(id, username, email, hashPassword(password), displayName, null, now, termsAcceptedAt);
   } catch (err) {
     if (uniqueViolation(err)) {
       throw httpError(409, 'Username or email is already in use');

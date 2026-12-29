@@ -103,9 +103,6 @@ export function userWithLivePresence(row, { fallbackPreference = false } = {}) {
 
 export function memberPublic(row) {
   if (!row) return null;
-  const profile = db
-    .prepare('SELECT avatar, banner, bio FROM guild_member_profiles WHERE guild_id = ? AND user_id = ?')
-    .get(row.guild_id, row.id);
   return {
     user: userWithLivePresence(row),
     nickname: row.nickname || null,
@@ -114,7 +111,6 @@ export function memberPublic(row) {
     joinMethod: row.join_method || null,
     timeoutUntil: row.timeout_until || null,
     status: getVisibleStatus(row.id),
-    profile: profile ? { avatar: profile.avatar || null, banner: profile.banner || null, bio: profile.bio || '' } : null,
   };
 }
 
@@ -205,7 +201,6 @@ export function channelPublic(row) {
     position: row.position,
     parentId: row.parent_id || null,
     topic: row.topic || '',
-    nsfw: !!row.nsfw,
     slowmode: row.slowmode || 0,
     status: row.status || null,
     accent: row.accent || null,
@@ -258,7 +253,6 @@ export function guildSummary(guildId) {
     vanityCode: g.vanity_code || null,
     voiceRegion: g.voice_region || 'auto',
     verificationLevel: g.verification_level || 0,
-    explicitContentFilter: g.explicit_content_filter || 0,
     mfaModeration: !!g.mfa_moderation,
     automodAlertChannelId: g.automod_alert_channel_id || null,
     showMembersChannelList: !!g.show_members_channel_list,

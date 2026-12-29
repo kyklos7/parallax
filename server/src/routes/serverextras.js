@@ -1,8 +1,8 @@
 import express from 'express';
-import { db, getChannelRow, getGuildRow, getMessageRow, getUserRow, isMember, guildMemberIds, writeAudit } from '../db.js';
+import { db, getChannelRow, getGuildRow, getMessageRow, getUserRow, guildMemberIds, writeAudit } from '../db.js';
 import { authRequired } from '../auth.js';
 import { cleanText, httpError, snowflake } from '../util.js';
-import { memberPublicById, userWithLivePresence } from '../serialize.js';
+import { userWithLivePresence } from '../serialize.js';
 import { broadcastGuild, broadcastMessageEvent } from '../hub.js';
 import { insertSystemMessage, resolveSystemChannel, usernameOf } from '../system.js';
 import { requireGuildMember } from '../helpers.js';
@@ -419,50 +419,6 @@ router.patch('/api/guilds/:id/theme', authRequired, (req, res) => {
   ).run(guild.id, accent, gradient, Date.now());
   const payload = themePublic(guild.id);
   broadcastGuild(guild.id, { type: 'GUILD_THEME_UPDATE', data: payload });
-  res.json(payload);
-});
-
-// ---------------------------------------------------------------------------
-// Per-server member profiles (A20)
-// ---------------------------------------------------------------------------
-
-function memberProfilePublic(guildId, userId) {
-  if (!isMember(guildId, userId)) throw httpError(404, 'Unknown Member');
-  const row = db.prepare('SELECT * FROM guild_member_profiles WHERE guild_id = ? AND user_id = ?').get(guildId, userId);
-  return {
-    guildId,
-    userId,
-    avatar: (row && row.avatar) || null,
-    banner: (row && row.banner) || null,
-    bio: (row && row.bio) || '',
-  };
-}
-
-router.get('/api/guilds/:id/members/:userId/profile', authRequired, (req, res) => {
-  requireGuildMember(req.params.id, req.user.id);
-  res.json(memberProfilePublic(req.params.id, req.params.userId));
-});
-
-router.patch('/api/guilds/:id/members/:userId/profile', authRequired, (req, res) => {
-  const guild = requireGuildMember(req.params.id, req.user.id);
-  if (req.params.userId !== req.user.id) requireGuildPerm(guild.id, req.user.id, PERMS.MANAGE_NICKNAMES);
-  if (!isMember(guild.id, req.params.userId)) throw httpError(404, 'Unknown Member');
-  const cur = memberProfilePublic(guild.id, req.params.userId);
-  const body = req.body || {};
-  const avatar = Object.prototype.hasOwnProperty.call(body, 'avatar')
-    ? (typeof body.avatar === 'string' && body.avatar.trim() ? body.avatar.trim().slice(0, 512) : null)
-    : cur.avatar;
-  const banner = Object.prototype.hasOwnProperty.call(body, 'banner')
-    ? (typeof body.banner === 'string' && body.banner.trim() ? body.banner.trim().slice(0, 512) : null)
-    : cur.banner;
-  const bio = Object.prototype.hasOwnProperty.call(body, 'bio') ? String(body.bio || '').trim().slice(0, 190) : cur.bio;
-  db.prepare(
-    `INSERT INTO guild_member_profiles (guild_id, user_id, avatar, banner, bio) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(guild_id, user_id) DO UPDATE SET avatar = excluded.avatar, banner = excluded.banner, bio = excluded.bio`
-  ).run(guild.id, req.params.userId, avatar, banner, bio);
-  const payload = memberProfilePublic(guild.id, req.params.userId);
-  const member = memberPublicById(guild.id, req.params.userId);
-  if (member) broadcastGuild(guild.id, { type: 'GUILD_MEMBER_UPDATE', data: { guildId: guild.id, member } });
   res.json(payload);
 });
 

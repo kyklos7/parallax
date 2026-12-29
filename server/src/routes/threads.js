@@ -139,8 +139,8 @@ router.post('/api/channels/:id/threads', authRequired, (req, res) => {
   if (content.length > 2000) throw httpError(400, 'content must be at most 2000 characters');
   const create = db.transaction(() => {
     db.prepare(
-      `INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at)
-       VALUES (?, ?, ?, ?, ?, '', 0, ?, ?, ?, ?)`
+      `INSERT INTO channels (id, guild_id, name, type, position, topic, parent_id, owner_id, thread_metadata, created_at)
+       VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?)`
     ).run(id, parent.guild_id, name, type, maxPos, parent.id, req.user.id, JSON.stringify(meta), now);
     addThreadMember(id, req.user.id);
     if (content) {

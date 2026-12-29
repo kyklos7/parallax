@@ -313,7 +313,7 @@ router.post('/api/dms', authRequired, (req, res) => {
   const now = Date.now();
   const create = db.transaction(() => {
     db.prepare(
-      'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 1, 0, NULL, 0, NULL, NULL, NULL, ?)'
+      'INSERT INTO channels (id, guild_id, name, type, position, topic, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 1, 0, NULL, NULL, NULL, NULL, ?)'
     ).run(id, '', now);
     db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, req.user.id, now);
     db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, target.id, now);
@@ -388,7 +388,7 @@ router.post('/api/group-dms', authRequired, (req, res) => {
   const now = Date.now();
   const create = db.transaction(() => {
     db.prepare(
-      'INSERT INTO channels (id, guild_id, name, type, position, topic, nsfw, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 3, 0, NULL, 0, NULL, ?, NULL, ?)'
+      'INSERT INTO channels (id, guild_id, name, type, position, topic, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 3, 0, NULL, NULL, ?, NULL, ?)'
     ).run(id, name, req.user.id, now);
     if (icon) db.prepare('UPDATE channels SET icon = ? WHERE id = ?').run(icon, id);
     for (const uid of ids) {

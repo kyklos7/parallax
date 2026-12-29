@@ -515,16 +515,6 @@ if (db.pragma('user_version', { simple: true }) < 7) {
     addColumn('guilds', 'vanity_code', 'vanity_code TEXT');
     db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_guilds_vanity ON guilds(vanity_code) WHERE vanity_code IS NOT NULL;
-      CREATE TABLE IF NOT EXISTS guild_templates (
-        code TEXT PRIMARY KEY,
-        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        description TEXT,
-        creator_id TEXT NOT NULL,
-        snapshot TEXT NOT NULL,
-        uses INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
-      );
       CREATE TABLE IF NOT EXISTS soundboard_sounds (
         id TEXT PRIMARY KEY,
         guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
@@ -552,7 +542,6 @@ if (db.pragma('user_version', { simple: true }) < 8) {
     addColumn('users', 'token_version', 'token_version INTEGER NOT NULL DEFAULT 0');
     addColumn('users', 'allow_dms', "allow_dms TEXT NOT NULL DEFAULT 'everyone'");
     addColumn('users', 'activity', 'activity TEXT');
-    addColumn('users', 'dob', 'dob TEXT');
     addColumn('users', 'terms_accepted_at', 'terms_accepted_at INTEGER');
     addColumn('users', 'deleted_at', 'deleted_at INTEGER');
     addColumn('messages', 'tts', 'tts INTEGER NOT NULL DEFAULT 0');
@@ -721,14 +710,6 @@ if (db.pragma('user_version', { simple: true }) < 8) {
         accent TEXT,
         gradient TEXT,
         updated_at INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS guild_member_profiles (
-        guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        avatar TEXT,
-        banner TEXT,
-        bio TEXT,
-        PRIMARY KEY (guild_id, user_id)
       );
       CREATE TABLE IF NOT EXISTS dm_requests (
         id TEXT PRIMARY KEY,
@@ -927,6 +908,23 @@ if (db.pragma('user_version', { simple: true }) < 28) {
     db.pragma('user_version = 28');
   });
   migrate();
+}
+
+// v29: Remove out-of-scope features — date of birth, per-server profiles,
+// server templates (user-created snapshots + starter gallery) and the channel
+// nsfw/age-restriction flag.
+if (db.pragma('user_version', { simple: true }) < 29) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    if (hasColumn('users', 'dob')) db.exec('ALTER TABLE users DROP COLUMN dob');
+    if (hasColumn('channels', 'nsfw')) db.exec('ALTER TABLE channels DROP COLUMN nsfw');
+    if (hasColumn('guilds', 'explicit_content_filter')) db.exec('ALTER TABLE guilds DROP COLUMN explicit_content_filter');
+    db.exec('DROP TABLE IF EXISTS guild_member_profiles');
+    db.exec('DROP TABLE IF EXISTS guild_templates');
+    db.pragma('user_version = 29');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
 }
 
 if (db.pragma('user_version', { simple: true }) < 23) {
@@ -1174,7 +1172,6 @@ if (db.pragma('user_version', { simple: true }) < 12) {
   const migrate = db.transaction(() => {
     addColumn('channels', 'status', 'status TEXT');
     addColumn('guilds', 'verification_level', 'verification_level INTEGER NOT NULL DEFAULT 0');
-    addColumn('guilds', 'explicit_content_filter', 'explicit_content_filter INTEGER NOT NULL DEFAULT 0');
     addColumn('guilds', 'mfa_moderation', 'mfa_moderation INTEGER NOT NULL DEFAULT 0');
     addColumn('guilds', 'automod_alert_channel_id', 'automod_alert_channel_id TEXT');
     db.pragma('user_version = 12');

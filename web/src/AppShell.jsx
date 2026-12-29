@@ -6034,6 +6034,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [searchOpen, setSearchOpen] = useState(false);
   const [threadPanel, setThreadPanel] = useState(null);
   const [threadSearchTarget, setThreadSearchTarget] = useState(null);
+  const [threads, setThreads] = useState([]);
   const [serverPrivacyOpen, setServerPrivacyOpen] = useState(false);
   const [threadsInboxOpen, setThreadsInboxOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
@@ -6719,6 +6720,25 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, [guildId]);
 
   const activeGuild = guilds.find((g) => g.id === guildId) || null;
+
+  useEffect(() => {
+    if (!guildId) {
+      setThreads([]);
+      return undefined;
+    }
+    let alive = true;
+    const loadThreads = () => {
+      fetchGuildThreads(guildId, { filter: 'active' })
+        .then((list) => alive && setThreads(Array.isArray(list) ? list : []))
+        .catch(() => {});
+    };
+    loadThreads();
+    const timer = setInterval(loadThreads, 20000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [guildId]);
   const channels = activeGuild?.channels || [];
   const activeChannel = channels.find((c) => c.id === channelId) || null;
   const activeDm = dmId ? dms.find((c) => c.id === dmId) || null : null;

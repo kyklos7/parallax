@@ -131,7 +131,9 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
         setError(entityType === 3 ? 'Enter where the event takes place' : 'Pick a voice channel');
         return;
       }
-      setStep(2);
+      // Defer the step swap one tick so the click that triggered it finishes
+      // before the Next button is replaced in place.
+      setTimeout(() => setStep(2), 60);
       return;
     }
     if (step === 2) {
@@ -140,7 +142,7 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
         setError(msg);
         return;
       }
-      setStep(3);
+      setTimeout(() => setStep(3), 60);
     }
   }
 

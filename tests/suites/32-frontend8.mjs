@@ -304,6 +304,7 @@ export default async function frontend8Suite({ world, browser, t }) {
       eq(prefs.highContrast, true, 'stored highContrast');
 
       await p.page.click('.settings-nav-item:has-text("Appearance")');
+      await p.page.click('[data-testid="appearance-tab-app-icon"]');
       await p.page.waitForSelector('[data-testid="app-icon-forest"]', { timeout: 8000 });
       await p.page.click('[data-testid="app-icon-forest"]');
       await p.page.waitForSelector('.settings-unsaved', { timeout: 5000 });

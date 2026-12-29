@@ -359,10 +359,21 @@ export default async function frontend7UiSuite({ world, browser, t }) {
       await threadRow.waitFor({ timeout: 10000 });
       await threadRow.click();
       await p.page.waitForSelector('.thread-chat', { timeout: 10000 });
+      // Opening a thread auto-joins it (Discord behavior); the Join Thread button
+      // is only shown if the join has not landed yet.
       const badge = p.page.locator('[data-testid="thread-joined-badge"]');
+      await p.page.waitForFunction(
+        () =>
+          !!document.querySelector('[data-testid="thread-joined-badge"]') ||
+          [...document.querySelectorAll('.thread-chat button')].some((b) =>
+            (b.textContent || '').includes('Join Thread')
+          ),
+        null,
+        { timeout: 10000 }
+      );
       if ((await badge.count()) === 0) {
         const joinBtn = p.page.locator('.thread-chat button', { hasText: 'Join Thread' });
-        if ((await joinBtn.count()) > 0) await joinBtn.click();
+        if (await joinBtn.count()) await joinBtn.click({ timeout: 4000 }).catch(() => {});
       }
       await badge.waitFor({ timeout: 10000 });
       assert(/joined/i.test(await badge.innerText()), `thread badge text ${await badge.innerText()}`);

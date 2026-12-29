@@ -235,6 +235,55 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M8] Accessibility rail items open separate section pages (Text Readability, Visual Density, Color & Contrast, Reduced Motion, Audio & Screen Reader)', async () => {
+    const owner = await registerUser(world, 'm8own', 'M8 Owner');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.click('button[aria-label="User settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("Accessibility")');
+      await p.page.waitForSelector('[data-testid="accessibility-page"]', { timeout: 10000 });
+      const rail = await p.page.evaluate(() => [...document.querySelectorAll('.settings-subnav-a11y button')].map((b) => b.innerText.trim()));
+      eq(rail.length, 5, `rail subnav count: ${rail.join(', ')}`);
+      const visible = () =>
+        p.page.evaluate(() =>
+          [...document.querySelectorAll('.a11y-section')].filter((s) => !s.hidden && s.offsetParent !== null).map((s) => s.querySelector('.a11y-section-title')?.innerText.trim() || '')
+        );
+      eq((await visible()).join('|'), 'Text Readability', 'only Text Readability shown by default');
+      // Each rail item switches to its own single-section page.
+      const expected = [
+        ['visual-density', 'Visual Density'],
+        ['color-contrast', 'Color & Contrast'],
+        ['reduced-motion', 'Reduced Motion'],
+        ['audio-reader', 'Audio & Screen Reader'],
+        ['text-readability', 'Text Readability'],
+      ];
+      for (const [id, title] of expected) {
+        await p.page.click(`[data-testid="a11y-rail-${id}"]`);
+        await p.page.waitForFunction(
+          (t) => {
+            const shown = [...document.querySelectorAll('.a11y-section')].filter((s) => !s.hidden);
+            return shown.length === 1 && shown[0].querySelector('.a11y-section-title')?.innerText.trim() === t;
+          },
+          title,
+          { timeout: 5000 }
+        );
+        assert(await p.page.locator(`[data-testid="a11y-rail-${id}"]`).getAttribute('aria-selected') === 'true', `${title} rail item active`);
+      }
+      // Controls remain functional on their own pages.
+      await p.page.click('[data-testid="a11y-rail-color-contrast"]');
+      await p.page.waitForSelector('[data-testid="a11y-high-contrast"]', { timeout: 5000 });
+      assert(await p.page.locator('[data-testid="a11y-high-contrast"]').isVisible(), 'high contrast toggle visible on Color & Contrast page');
+      await p.page.click('[data-testid="a11y-rail-reduced-motion"]');
+      await p.page.waitForSelector('[data-testid="a11y-reduce-motion"]', { timeout: 5000 });
+      assert(await p.page.locator('[data-testid="a11y-sync-motion"]').isVisible(), 'sync with computer toggle visible on Reduced Motion page');
+      return `5 rail routes switch single-section pages: ${expected.map((e) => e[1]).join(', ')}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M7] System > Default Keybinds has Navigation, Drag and Drop, Chat, Voice and Video, Miscellaneous groups', async () => {
     const owner = await registerUser(world, 'm7own', 'M7 Owner');
     const p = await newPage(browser, { token: owner.token });

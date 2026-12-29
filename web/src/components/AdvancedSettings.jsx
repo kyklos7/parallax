@@ -82,7 +82,7 @@ export default function AdvancedSettings({ draft, onChange, user, toast }) {
       <div className="sec-block">
         <SwitchRow
           label="Show IDs"
-          hint="Marks elements with their Discord-style snowflake IDs where available (useful when reporting bugs)."
+          hint="Marks elements with their Parallax-style snowflake IDs where available (useful when reporting bugs)."
           checked={!!(draft.advanced && draft.advanced.showIds)}
           onChange={(v) => set({ advanced: { ...(draft.advanced || {}), showIds: v } })}
         />

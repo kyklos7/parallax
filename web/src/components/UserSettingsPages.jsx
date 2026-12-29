@@ -2,12 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { updateProfile, disableAccount, deleteAccount } from '../api.js';
 import { storageGet, storageSet } from '../lib/storage.js';
 
-function Toggle({ label, hint, checked, onChange, testId }) {
+function Toggle({ label, hint, hintExtra, checked, onChange, testId }) {
   return (
     <label className="settings-toggle-row app-toggle-row" data-testid={testId}>
       <span className="settings-toggle-copy">
         <span className="settings-row-label">{label}</span>
-        {hint ? <span className="settings-row-hint">{hint}</span> : null}
+        {hint ? (
+          <span className="settings-row-hint">
+            {hint}
+            {hintExtra ? <> {hintExtra}</> : null}
+          </span>
+        ) : null}
       </span>
       <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="settings-switch">
@@ -290,6 +295,11 @@ export function DataPrivacyPage({ user, toast }) {
           <Toggle
             label="Use data to improve Parallax"
             hint="Allow Parallax to use and process my information to understand and improve Parallax's services."
+            hintExtra={
+              <a className="us-inline-link" href="https://support.parallax.kyklos.dev" target="_blank" rel="noreferrer">
+                Learn more
+              </a>
+            }
             checked={prefs.improve !== false}
             onChange={(v) => setPrefs({ ...prefs, improve: v })}
             testId="data-privacy-improve"
@@ -297,6 +307,11 @@ export function DataPrivacyPage({ user, toast }) {
           <Toggle
             label="Use data to personalize my Parallax experience"
             hint="Allows Parallax to use information, such as who you talk to and what you play, to personalize Parallax for you."
+            hintExtra={
+              <a className="us-inline-link" href="https://support.parallax.kyklos.dev" target="_blank" rel="noreferrer">
+                Learn more
+              </a>
+            }
             checked={prefs.personalize !== false}
             onChange={(v) => setPrefs({ ...prefs, personalize: v })}
             testId="data-privacy-personalize"
@@ -308,6 +323,17 @@ export function DataPrivacyPage({ user, toast }) {
             onChange={(v) => setPrefs({ ...prefs, discoverWeb: v })}
             testId="data-privacy-discoverWeb"
           />
+          <div className="us-info-note us-adult-note" data-testid="data-privacy-adult-note">
+            <span className="us-info-icon" aria-hidden="true">
+              i
+            </span>
+            <span>
+              Showing message content can only be turned on if you're in the adult age group.{' '}
+              <a className="us-inline-link" href="https://support.parallax.kyklos.dev" target="_blank" rel="noreferrer">
+                Learn more
+              </a>
+            </span>
+          </div>
           <Toggle
             label="Use my voice in others' Clips"
             hint="Other people's Clips can include your voice. Your voice can also be used on their device to help auto-clip the best moments to save."

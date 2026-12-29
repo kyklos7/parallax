@@ -58,6 +58,10 @@ export default function ProfilePopout({
   onOpenBadges = null,
   onEditProfile = null,
   onEditServerProfile = null,
+  accounts = [],
+  onSwitchAccount = null,
+  onAddAccount = null,
+  onManageAccounts = null,
 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -71,6 +75,7 @@ export default function ProfilePopout({
   const [bioClamped, setBioClamped] = useState(false);
   const [mutualOpen, setMutualOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   const bioRef = useRef(null);
   const moreWrapRef = useRef(null);
   const user = member && member.user ? member.user : null;
@@ -588,6 +593,74 @@ export default function ProfilePopout({
           <button type="button" className="profile-edit-btn" onClick={() => onEditProfile()}>
             Edit Profile
           </button>
+        ) : null}
+        {isSelf && onSwitchAccount ? (
+          <div className="profile-accounts" data-testid="profile-accounts">
+            <button
+              type="button"
+              className="profile-accounts-toggle"
+              aria-expanded={accountsOpen}
+              data-testid="profile-accounts-toggle"
+              onClick={() => setAccountsOpen((v) => !v)}
+            >
+              <MembersIcon size={16} /> Switch Accounts
+              <span className="profile-accounts-chevron" aria-hidden="true">{accountsOpen ? '▾' : '▸'}</span>
+            </button>
+            {accountsOpen ? (
+              <div className="profile-accounts-list" role="menu" data-testid="profile-accounts-list">
+                {(accounts || []).map((a) => {
+                  const cur = a.id === (user && user.id);
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="menuitem"
+                      className={`profile-accounts-row ${cur ? 'active' : ''}`}
+                      data-testid={`profile-account-${a.id}`}
+                      onClick={() => {
+                        if (!cur) onSwitchAccount?.(a.id);
+                        setAccountsOpen(false);
+                      }}
+                    >
+                      <Avatar user={{ id: a.id, username: a.username, displayName: a.displayName, avatar: a.avatar }} size={28} status="online" />
+                      <span className="profile-accounts-copy">
+                        <span className="profile-accounts-name">{a.displayName || a.username || 'Account'}</span>
+                        {a.username ? <span className="profile-accounts-tag">@{a.username}</span> : null}
+                      </span>
+                      {cur ? <CheckIcon size={16} /> : null}
+                    </button>
+                  );
+                })}
+                <div className="profile-accounts-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="profile-accounts-row profile-accounts-action"
+                  data-testid="profile-accounts-add"
+                  onClick={() => {
+                    setAccountsOpen(false);
+                    onAddAccount?.();
+                  }}
+                >
+                  Add an Account
+                </button>
+                {onManageAccounts ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="profile-accounts-row profile-accounts-action"
+                    data-testid="profile-accounts-manage"
+                    onClick={() => {
+                      setAccountsOpen(false);
+                      onManageAccounts();
+                    }}
+                  >
+                    Manage Accounts
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
         {onEditServerProfile && guild && (isSelf || canManageNicknames) ? (
           <button

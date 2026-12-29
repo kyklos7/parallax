@@ -11211,7 +11211,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               )}
             </div>
             <div className="pins-foot">
-              <strong>ProTip:</strong> Users with the 'Pin Messages' permission can pin a message from its context menu.
+              <strong>Protip:</strong> Users with the &apos;Pin Messages&apos; permission can pin a message from its context menu.
             </div>
           </aside>
         </div>
@@ -11451,6 +11451,23 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onEditProfile={() => {
             setProfilePopout(null);
             setEditProfileOpen(true);
+          }}
+          accounts={accounts || []}
+          onSwitchAccount={(id) => {
+            if (id === user.id) return;
+            const ok = onSwitchAccount?.(id);
+            if (ok) {
+              setProfilePopout(null);
+              showToast(`Switched to ${(accounts || []).find((a) => a.id === id)?.displayName || 'account'}`, 'success');
+            }
+          }}
+          onAddAccount={() => {
+            setProfilePopout(null);
+            onAddAccount?.();
+          }}
+          onManageAccounts={() => {
+            setProfilePopout(null);
+            setAccountsModal(true);
           }}
           onEditServerProfile={(g) => {
             setProfilePopout(null);

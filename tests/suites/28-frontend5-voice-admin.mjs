@@ -436,6 +436,52 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M4c] Sticker search filters packs; GIF tiles have a ★ toggle feeding Favorites', async () => {
+    const owner = await registerUser(world, 'xr4cown', 'M4c Owner');
+    const guild = await createGuild(world, owner, 'M4c Guild');
+    const gen = await createChannel(world, owner.token, guild.id, { name: 'm4c-general', type: 0 });
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.click('button[aria-label="Sticker"]');
+      await p.page.waitForSelector('.emoji-picker', { timeout: 10000 });
+      await p.page.waitForSelector('.sticker-cell', { timeout: 10000 });
+      eq(await p.page.inputValue('.emoji-search input'), '', 'sticker search starts empty');
+      eq(await p.page.locator('.emoji-search input').getAttribute('placeholder'), 'Search stickers', 'sticker search placeholder');
+      const all = await p.page.locator('.sticker-cell').count();
+      assert(all >= 16, `expected the built-in sticker packs, got ${all}`);
+      await p.page.fill('.emoji-search input', 'rocket');
+      await p.page.waitForFunction(() => document.querySelectorAll('.sticker-cell').length === 1, null, { timeout: 6000 });
+      eq(await p.page.locator('.sticker-cell').first().getAttribute('data-sticker'), 'Rocket', 'search result sticker');
+      includes(await p.page.locator('.emoji-scroll').innerText(), 'SPACE JUNK', 'search keeps pack header');
+      await p.page.fill('.emoji-search input', 'zzznope');
+      await p.page.waitForSelector('[data-testid="sticker-search-empty"]', { timeout: 6000 });
+      eq(await p.page.locator('.sticker-cell').count(), 0, 'no sticker cells for a miss');
+      await p.page.fill('.emoji-search input', '');
+      await p.page.waitForFunction((n) => document.querySelectorAll('.sticker-cell').length === n, all, { timeout: 6000 });
+
+      // GIF tab: star toggles favorite and the Favorites grid shows it.
+      await p.page.click('button:has-text("GIFs")');
+      await p.page.waitForSelector('[data-testid="gif-item"]', { timeout: 15000 });
+      const stars = await p.page.locator('.gif-cell-wrap [data-testid="gif-fav-star"]').count();
+      const items = await p.page.locator('[data-testid="gif-item"]').count();
+      eq(stars, items, 'every GIF tile has a star toggle');
+      await p.page.evaluate(() => localStorage.removeItem('parallax_gif_favorites'));
+      await p.page.locator('.gif-cell-wrap [data-testid="gif-fav-star"]').first().click({ force: true });
+      await p.page.waitForSelector('[data-testid="gif-favorites-grid"]', { timeout: 6000 });
+      eq(await p.page.locator('[data-testid="gif-fav-item"]').count(), 1, 'favorite added to Favorites grid');
+      const stored = await p.page.evaluate(() => JSON.parse(localStorage.getItem('parallax_gif_favorites') || '[]').length);
+      eq(stored, 1, 'favorite persisted');
+      await p.page.locator('[data-testid="gif-favorites-grid"] [data-testid="gif-fav-star"]').first().click({ force: true });
+      await p.page.waitForSelector('[data-testid="gif-favorites-panel"]', { timeout: 6000 });
+      eq(await p.page.locator('[data-testid="gif-fav-item"]').count(), 0, 'unfavorited removed');
+      return `sticker search: "rocket" → 1 cell (Space Junk), miss → empty state, placeholder "Search stickers"; GIF: ${items} tiles each with ★, favorite lands in Favorites grid and persists`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M4b] Members table rows render full height with full-text cells at 1440 and 1920', async () => {
     const owner = await registerUser(world, 'xr4bow', 'M4b Owner');
     const another = await registerUser(world, 'xr4bom', 'M4b Member');

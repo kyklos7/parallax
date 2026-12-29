@@ -21,7 +21,6 @@ export default async function guildInviteSuite({ world, browser, t }) {
 
     await t.check('A creates server via UI and lands in #general', async () => {
       await a.page.click('.no-guild button:has-text("Create a server")');
-      await a.page.click('[data-testid="create-server-own"]');
       await a.page.waitForSelector('#server-name', { timeout: 10000 });
       await a.page.fill('#server-name', world.guild.name);
       await a.page.click('.modal-actions button[type="submit"]');

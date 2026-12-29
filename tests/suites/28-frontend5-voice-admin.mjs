@@ -336,8 +336,17 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
         const fr = foot.getBoundingClientRect();
         const btns = [...foot.querySelectorAll('button')].map((b) => b.innerText.trim());
         const fieldLabels = [...panel.querySelectorAll('.fp-label')].map((n) => n.innerText.trim());
+        const fieldRects = [...panel.querySelectorAll('.fp-field')].map((f) => {
+          const r = f.getBoundingClientRect();
+          return { label: (f.querySelector('.fp-label')?.innerText || '').trim(), bottom: Math.round(r.bottom), visible: r.top >= 0 && r.bottom <= window.innerHeight };
+        });
+        const bodyEl = panel.querySelector('.fp-body');
+        const fieldRects2 = fieldRects;
         const inInput = panel.querySelector('input[aria-label="In channel"]');
         return {
+          fieldRects: fieldRects2,
+          allFieldsVisible: fieldRects2.every((f) => f.visible),
+          playsScroll: bodyEl ? bodyEl.scrollHeight > bodyEl.clientHeight + 2 : false,
           panel: [Math.round(pr.left), Math.round(pr.top), Math.round(pr.width), Math.round(pr.height)],
           vw: window.innerWidth,
           vh: window.innerHeight,
@@ -356,6 +365,12 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       // Modal is centered and smaller than the viewport, not docked to the side pane.
       assert(geo.panel[2] <= 600, `filters panel not modal-sized: ${geo.panel}`);
       assert(geo.panel[1] > 0 && geo.panel[0] > 0, `filters panel not centered: ${geo.panel}`);
+      // Every field (incl. Date/Author Type/Pinned) is visible without scrolling.
+      for (const want of ['From', 'In', 'Has', 'Mentions', 'Date', 'Author Type', 'Pinned']) {
+        assert(geo.fieldLabels.includes(want), `missing "${want}" field (${geo.fieldLabels.join(', ')})`);
+      }
+      assert(geo.allFieldsVisible, `fields below the fold: ${JSON.stringify(geo.fieldRects)}`);
+      assert(geo.playsScroll === false, 'field list still scrolls');
       // Esc closes it.
       await p.page.keyboard.press('Escape');
       await p.page.waitForFunction(() => !document.querySelector('[data-testid="filters-panel"]'), null, { timeout: 8000 });
@@ -520,6 +535,8 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
           labels: tiles.map((t) => t.getAttribute('title')),
           inView: gr.right <= window.innerWidth && gr.left >= 0,
           clear: document.querySelectorAll('.conn-brand-tile .conn-brand-glyph').length,
+          logos: document.querySelectorAll('.conn-brand-tile .brand-glyph-svg').length,
+          logoHasPath: [...document.querySelectorAll('.conn-brand-tile .brand-glyph-svg path')].every((p) => (p.getAttribute('d') || '').length > 40),
         };
       });
       assert(grid.tiles >= 12, `brand grid too small: ${grid.tiles}`);
@@ -527,7 +544,12 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       includes(grid.labels.join(','), 'Twitch', 'brand Twitch');
       includes(grid.labels.join(','), 'Spotify', 'brand Spotify');
       includes(grid.labels.join(','), 'YouTube', 'brand YouTube');
+      for (const b of ['Xbox', 'PlayStation', 'Facebook', 'Google', 'Amazon Music']) {
+        includes(grid.labels.join(','), b, `brand ${b}`);
+      }
       eq(grid.clear, grid.tiles, 'each brand tile has a brand glyph');
+      assert(grid.logos >= 18, `brand logo SVGs too few: ${grid.logos}/${grid.tiles}`);
+      assert(grid.logoHasPath, 'brand logo SVG path empty');
       assert(grid.inView, 'brand grid overflows horizontally');
 
       // Pick a brand, add a connection, and confirm the connected card renders.
@@ -626,7 +648,23 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       assert(!/Safety Notifications Channel/i.test(body), 'Activity Alerts channel row still present');
       includes(body, 'Verification Level', 'Verification Level still present');
       includes(body, 'Sensitive content filters', 'Sensitive content filters still present');
-      return 'account Data & Privacy has no Activity Privacy card; Safety Setup has no Activity Alerts (Verification Level + content filters intact)';
+      await p.page.keyboard.press('Escape');
+      await sleep(300);
+
+      // Server Privacy modal (server menu → Privacy Settings): no activity rows.
+      await p.page.click('button[aria-label="Server menu"]');
+      await p.page.waitForSelector('.guild-menu-item', { timeout: 8000 });
+      await p.page.locator('.guild-menu-item', { hasText: 'Privacy Settings' }).click();
+      await p.page.waitForSelector('[data-testid="server-privacy-modal"]', { timeout: 10000 });
+      const spText = await p.page.locator('[data-testid="server-privacy-modal"]').innerText();
+      assert(!/Share my activity/i.test(spText), 'Server Privacy modal still has Share my activity');
+      assert(!/Activity joining/i.test(spText), 'Server Privacy modal still has Activity joining');
+      assert(!/activity/i.test(spText), `Server Privacy modal still mentions activity: ${spText}`);
+      includes(spText, 'Direct Messages', 'Direct Messages row missing');
+      includes(spText, 'Message requests', 'Message requests row missing');
+      eq(await p.page.locator('[data-testid^="server-privacy-activity"], [data-testid^="server-privacy-joining"]').count(), 0, 'activity toggles gone');
+      await p.page.keyboard.press('Escape');
+      return 'Data & Privacy has no Activity Privacy card; Safety Setup has no Activity Alerts; Server Privacy modal has only Direct Messages + Message requests (no activity rows)';
     } finally {
       await p.ctx.close();
     }

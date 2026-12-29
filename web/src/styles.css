@@ -4826,7 +4826,10 @@ a:hover {
   overflow-y: auto;
 }
 
-.gs-member-row {
+/* Legacy list-row styling (div-based member lists). Kept out of <tr> rows:
+   a `tr.gs-member-row` must stay a table-row (bug: display:flex collapsed the
+   Members table rows to ~38px and squeezed cells to one character). */
+.gs-member-row:not(tr) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4836,13 +4839,29 @@ a:hover {
   color: var(--text-normal);
 }
 
-.gs-member-row:hover {
+.gs-member-row:not(tr):hover {
   background: var(--hover);
 }
 
-.gs-member-row.active {
+.gs-member-row:not(tr).active {
   background: var(--hover-strong);
 }
+
+/* Members table rows: real table layout so each cell shows its full text. */
+.gs-members-table tr.gs-member-row {
+  display: table-row;
+  padding: 0;
+  border-radius: 0;
+}
+.gs-members-table tr.gs-member-row > td {
+  display: table-cell;
+  vertical-align: middle;
+  height: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gs-members-table tr.gs-member-row > td:first-child { padding-left: 10px; }
 
 .gs-member-names {
   display: flex;

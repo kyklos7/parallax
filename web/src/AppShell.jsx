@@ -11188,9 +11188,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   <div className="pins-empty-art" aria-hidden="true">
                     <PinIcon size={40} />
                   </div>
-                  <div className="pins-empty-title">This channel doesn't have any pinned messages… yet</div>
-                  <div className="pins-empty-sub">
-                    Hover over a message and select the pin icon to pin it here.
+                  <div className="pins-empty-title">This channel doesn't have any pinned messages... yet.</div>
+                  <div className="pins-empty-sub pins-empty-tip">
+                    <strong>Protip:</strong> Users with the &apos;Pin Messages&apos; permission can pin a message from its
+                    context menu.
                   </div>
                 </div>
               ) : (

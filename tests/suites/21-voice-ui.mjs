@@ -164,6 +164,40 @@ export default async function voiceUiSuite({ world, browser, t }) {
       return `ring modal (caller ${v1.displayName}) accepted; DM strip shows ${countA} tiles with both names`;
     });
 
+    await t.check('[B1] DM call More popover opens on-screen and its items are clickable', async () => {
+      await pageA.click('[data-testid="voice-more"]');
+      await pageA.waitForSelector('[data-testid="voice-more-popover"]', { timeout: 8000 });
+      const geo = await pageA.evaluate(() => {
+        const el = document.querySelector('[data-testid="voice-more-popover"]');
+        const r = el.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const inView = r.left >= 0 && r.top >= 0 && r.right <= vw && r.bottom <= vh;
+        const labels = [...el.querySelectorAll('button, label')].map((n) => n.innerText.trim());
+        const grid = [...el.querySelectorAll('label')].find((n) => /Grid View/i.test(n.innerText));
+        let gridClickable = false;
+        if (grid) {
+          const cr = grid.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            Math.max(1, Math.min(vw - 1, (cr.left + cr.right) / 2)),
+            Math.max(1, Math.min(vh - 1, (cr.top + cr.bottom) / 2))
+          );
+          gridClickable = !!hit && (grid === hit || grid.contains(hit) || hit.contains(grid));
+        }
+        return { rect: [r.left, r.top, r.width, r.height], vw, vh, inView, gridClickable, labels };
+      });
+      eq(geo.inView, true, `popover rect off-screen: ${JSON.stringify(geo.rect)} in ${geo.vw}x${geo.vh}`);
+      eq(geo.gridClickable, true, 'Grid View row covered by another element');
+      for (const label of ['Grid View', 'Region', 'Voice & Video Settings']) {
+        assert(
+          geo.labels.some((t) => t.includes(label)),
+          `popover missing "${label}" (${geo.labels.join(' | ')})`
+        );
+      }
+      await pageA.click('[data-testid="voice-more"]');
+      return `More popover in viewport (${geo.rect.map((n) => Math.round(n)).join(',')}) with Grid View/Region/Voice & Video Settings clickable`;
+    });
+
     await t.check('[K2] no page errors during voice UI smoke', async () => {
       const list = [
         ...a.errors.page,

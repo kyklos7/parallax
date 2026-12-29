@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useVoice, useVoiceDevices } from './useVoice.js';
 import { playSound } from '../lib/sounds.js';
 import { mediaUrl } from '../api.js';
@@ -961,6 +962,56 @@ function CameraPopover({ client, snap, onClose, onOpenSettings }) {
   );
 }
 
+
+// Voice control popovers are portaled to <body> so ancestors with
+// overflow:hidden (the DM chat pane / compact strip) can never clip them and
+// they stay inside the viewport at any size. Positioned above the anchor,
+// flipping below when there is not enough room above.
+function AnchoredPopover({ anchorRef, align = 'left', hostRef, children }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState(null);
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchorRef.current;
+      const el = ref.current;
+      if (!a || !el) return;
+      const ar = a.getBoundingClientRect();
+      const pr = el.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const margin = 8;
+      let top = ar.top - pr.height - 12;
+      if (top < margin) top = ar.bottom + 12;
+      if (top + pr.height > vh - margin) top = Math.max(margin, vh - pr.height - margin);
+      let left = align === 'right' ? ar.right - pr.width : ar.left - 8;
+      left = Math.max(margin, Math.min(left, vw - pr.width - margin));
+      setPos({ top: Math.round(top), left: Math.round(left) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [anchorRef, align]);
+
+  return createPortal(
+    <div
+      ref={(node) => {
+        ref.current = node;
+        if (hostRef) hostRef.current = node;
+      }}
+      className="vcb-portal"
+      style={pos ? { position: 'fixed', top: pos.top, left: pos.left, zIndex: 2000 } : { position: 'fixed', top: 0, left: 0, visibility: 'hidden', zIndex: 2000 }}
+    >
+      {children}
+    </div>,
+    document.body
+  );
+}
+
 function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings, onInvite, compact }) {
   const [regionOpen, setRegionOpen] = useState(false);
   return (
@@ -1074,11 +1125,16 @@ export function VoiceControls({
   const snap = snapshot || live;
   const [popover, setPopover] = useState(null); // 'mic' | 'camera' | 'more'
   const wrapRef = useRef(null);
+  const micAnchor = useRef(null);
+  const camAnchor = useRef(null);
+  const moreAnchor = useRef(null);
+  const popRef = useRef(null);
 
   useEffect(() => {
     if (!popover) return undefined;
     const onDown = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setPopover(null);
+      const inPop = popRef.current && popRef.current.contains(e.target);
+      if (wrapRef.current && !wrapRef.current.contains(e.target) && !inPop) setPopover(null);
     };
     const onKey = (e) => {
       if (e.key === 'Escape') setPopover(null);
@@ -1114,7 +1170,7 @@ export function VoiceControls({
   return (
     <div className={`voice-controls ${compact ? 'voice-controls-compact' : ''} ${className}`} role="group" aria-label="Call controls" ref={wrapRef}>
       {/* mic group */}
-      <div className="vcb-group">
+      <div className="vcb-group" ref={micAnchor}>
         <button
           type="button"
           className={`voice-btn voice-btn-split vcb-mic-main ${snap.selfMute ? 'voice-btn-off' : ''}`}
@@ -1138,12 +1194,14 @@ export function VoiceControls({
           <ChevronIcon size={13} />
         </button>
         {popover === 'mic' ? (
-          <MicPopover client={client} snap={snap} compact={compact} onClose={() => setPopover(null)} onOpenSettings={onOpenSettings} />
+          <AnchoredPopover anchorRef={micAnchor} hostRef={popRef}>
+            <MicPopover client={client} snap={snap} compact={compact} onClose={() => setPopover(null)} onOpenSettings={onOpenSettings} />
+          </AnchoredPopover>
         ) : null}
       </div>
 
       {/* camera group */}
-      <div className="vcb-group vcb-optional">
+      <div className="vcb-group vcb-optional" ref={camAnchor}>
         <button
           type="button"
           className={`voice-btn voice-btn-split vcb-cam-main ${snap.video ? 'voice-btn-on' : 'voice-btn-off'}`}
@@ -1167,7 +1225,9 @@ export function VoiceControls({
           <ChevronIcon size={13} />
         </button>
         {popover === 'camera' ? (
-          <CameraPopover client={client} snap={snap} onClose={() => setPopover(null)} onOpenSettings={onOpenSettings} />
+          <AnchoredPopover anchorRef={camAnchor} hostRef={popRef}>
+            <CameraPopover client={client} snap={snap} onClose={() => setPopover(null)} onOpenSettings={onOpenSettings} />
+          </AnchoredPopover>
         ) : null}
       </div>
 
@@ -1204,7 +1264,7 @@ export function VoiceControls({
         </div>
       ) : null}
 
-      <div className="vcb-group">
+      <div className="vcb-group" ref={moreAnchor}>
         <button
           type="button"
           className={`voice-btn ${popover === 'more' ? 'voice-btn-on' : ''}`}
@@ -1217,15 +1277,17 @@ export function VoiceControls({
           <MoreDotsIcon size={iconSize} />
         </button>
         {popover === 'more' ? (
-          <MorePopover
-            snap={snap}
-            callPrefs={callPrefs}
-            patchCallPrefs={patchCallPrefs}
-            compact={compact}
-            onClose={() => setPopover(null)}
-            onOpenSettings={onOpenSettings}
-            onInvite={hideInvite ? null : onInvite}
-          />
+          <AnchoredPopover anchorRef={moreAnchor} align="right" hostRef={popRef}>
+            <MorePopover
+              snap={snap}
+              callPrefs={callPrefs}
+              patchCallPrefs={patchCallPrefs}
+              compact={compact}
+              onClose={() => setPopover(null)}
+              onOpenSettings={onOpenSettings}
+              onInvite={hideInvite ? null : onInvite}
+            />
+          </AnchoredPopover>
         ) : null}
       </div>
 

@@ -15361,15 +15361,16 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   position: relative;
   inset: auto;
   width: min(560px, calc(100vw - 32px));
-  height: min(640px, calc(100dvh - 48px));
-  max-height: 640px;
+  /* Fill most of the viewport so the field list fits; footer stays pinned. */
+  height: min(840px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
   border-left: 0;
   border-radius: 8px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55);
   overflow: hidden;
 }
 .filters-modal-overlay .fp-head {
-  padding: 18px 18px 14px;
+  padding: 16px 16px 12px;
   border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
 }
 .filters-modal-overlay .fp-head h3 {
@@ -15379,15 +15380,23 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .filters-modal-overlay .fp-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 16px 18px;
+  gap: 12px;
+  padding: 14px 16px 10px;
   overflow-y: auto;
   flex: 1 1 auto;
   min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
-.filters-modal-overlay .fp-label { font-size: 14px; font-weight: 700; margin-bottom: 2px; }
-.filters-modal-overlay .fp-desc { font-size: 12px; margin-top: 0; }
-.filters-modal-overlay .fp-control input { height: 38px; font-size: 14px; }
+.filters-modal-overlay .fp-body::-webkit-scrollbar { width: 8px; }
+.filters-modal-overlay .fp-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 4px;
+}
+.filters-modal-overlay .fp-field { gap: 2px; }
+.filters-modal-overlay .fp-label { font-size: 14px; font-weight: 700; margin-bottom: 0; line-height: 1.25; }
+.filters-modal-overlay .fp-desc { font-size: 12px; margin: 0 0 2px; line-height: 1.2; }
+.filters-modal-overlay .fp-control input { height: 36px; font-size: 14px; }
 .filters-modal-overlay .fp-date-add {
   height: 38px;
   justify-content: center;
@@ -15396,7 +15405,8 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   font-weight: 600;
 }
 .filters-modal-overlay .fp-foot {
-  padding: 14px 18px;
+  flex: 0 0 auto;
+  padding: 14px 16px;
   border-top: 1px solid var(--border, rgba(255, 255, 255, 0.06));
   background: var(--modal);
   gap: 10px;

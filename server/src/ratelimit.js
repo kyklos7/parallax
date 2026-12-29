@@ -98,6 +98,16 @@ export function authRateLimit(req, res, next) {
     if (enforceRateLimit(req, res, 'auth:login', 200, 60000)) return;
     return next();
   }
+  if (/^\/api\/auth\/email\/verify\/resend$/.test(path)) {
+    if (enforceRateLimit(req, res, 'auth:verify-resend', 6, 60000)) return;
+    return next();
+  }
+  // Verification confirms carry a 64-hex single-use token; they get a generous
+  // bucket so a shared-IP signup wave (QA suite) is not throttled like resets.
+  if (/^\/api\/auth\/email\/verify\/confirm$/.test(path)) {
+    if (enforceRateLimit(req, res, 'auth:verify-confirm', 400, 60000)) return;
+    return next();
+  }
   if (/^\/api\/auth\/(password-reset|email\/verify)/.test(path)) {
     if (enforceRateLimit(req, res, 'auth:reset', 20, 60000)) return;
     return next();

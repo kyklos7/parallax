@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import { db } from './db.js';
 import { UPLOAD_DIR, ROOT_DIR } from './config.js';
 import authRoutes from './routes/auth.js';
+import googleRoutes from './routes/google.js';
+import qaRoutes from './routes/qa.js';
 import socialRoutes from './routes/social.js';
 import guildRoutes from './routes/guilds.js';
 import channelRoutes from './routes/channels.js';
@@ -133,6 +135,8 @@ for (const dir of stickerDirs) {
 }
 
 app.use(authRoutes);
+app.use(googleRoutes);
+app.use(qaRoutes);
 app.use(socialRoutes);
 app.use(guildRoutes);
 app.use(channelRoutes);

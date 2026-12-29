@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,6 +31,16 @@ export async function resolveEndpoints() {
 export function createWorld(endpoints = {}) {
   const tag = `${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
   const password = 'qa-password-123';
+  // Key for the QA mailbox endpoint (reserved-domain mail only). Read from env,
+  // or from the ops file the service uses, so the suite needs no extra setup.
+  let qaInboxKey = process.env.QA_INBOX_KEY || '';
+  if (!qaInboxKey) {
+    try {
+      qaInboxKey = fs.readFileSync('/home/ubuntu/parallax-ops/qa_inbox.key', 'utf8').trim();
+    } catch {
+      qaInboxKey = '';
+    }
+  }
   const mk = (prefix, label) => {
     const username = `qa_${prefix}_${tag}`;
     return {
@@ -44,6 +55,7 @@ export function createWorld(endpoints = {}) {
     web: (endpoints.web || DEFAULT_WEB).replace(/\/+$/, ''),
     api: (endpoints.api || DEFAULT_API).replace(/\/+$/, ''),
     dnsMapped: !!endpoints.dnsMapped,
+    qaInboxKey,
     tag,
     artifactsDir: ARTIFACTS_DIR,
     password,

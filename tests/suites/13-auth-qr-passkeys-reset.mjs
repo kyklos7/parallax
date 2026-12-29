@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api } from '../lib/helpers.mjs';
+import { api, extractMailToken, qaMailbox } from '../lib/helpers.mjs';
 import { registerUser, sleep } from '../lib/p2.mjs';
 
 /** Shared-IP auth:reset bucket can be saturated by other lanes/tests; honor Retry-After. */
@@ -229,30 +229,98 @@ export default async function authQrPasskeysResetSuite({ world, browser: _browse
     return 'wrong 401; change 200; old session 401; old password 401/new 200';
   });
 
-  await t.check('[A5] email verify request → confirm single-use', async () => {
+  await t.check('[A5] email verify request: mailed, no token in response, single-use confirm', async () => {
+    const unverifiedEmail = `p3unv_${world.tag}@example.com`;
+    const reg = await apiResetRetry(world, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        username: `qa_p3unv_${world.tag}`.slice(0, 32),
+        email: unverifiedEmail,
+        displayName: 'P3 Unverified',
+        password: verifyUser.password,
+      },
+    });
+    eq(reg.status, 201, 'register unverified');
+    eq(reg.data.emailVerificationRequired, true, 'register verification flag');
+    assert(reg.data.token, 'register token missing');
+    const regToken = reg.data.token;
+    const mail = await qaMailbox(world, unverifiedEmail);
+    assert(mail, 'registration verification mail missing from QA mailbox');
+    const mailToken = extractMailToken(mail, 'verify-email');
+    assert(mailToken, 'registration verification token missing in mail');
+
+    // A new request for an unverified account is mailed, returns no secrets.
     const req = await apiResetRetry(world, '/api/auth/email/verify/request', {
       method: 'POST',
-      token: verifyUser.token,
+      token: regToken,
       body: {},
     });
     eq(req.status, 200, 'email verify request');
-    assert(req.data.token, 'verify token missing');
-    includes(req.data.verifyUrl || '', req.data.token, 'verifyUrl');
-    eq(req.data.delivery, 'mailer-not-configured', 'delivery marker');
+    assert(!req.data.token, `verify request leaked token: ${req.text.slice(0, 160)}`);
+    assert(!req.data.verifyUrl, 'verify request leaked verifyUrl');
+    assert(typeof req.data.delivery === 'string' && req.data.delivery.length > 0, 'delivery marker missing');
+    const freshMail = await qaMailbox(world, unverifiedEmail);
+    const freshToken = extractMailToken(freshMail, 'verify-email');
+    assert(freshToken && freshToken !== mailToken, 'resend did not issue a new token');
+
     const confirm = await apiResetRetry(world, '/api/auth/email/verify/confirm', {
       method: 'POST',
-      body: { token: req.data.token },
+      body: { token: freshToken },
     });
     eq(confirm.status, 200, 'email verify confirm');
     eq(confirm.data.verified, true, 'verified flag');
-    const me = await api(world, '/api/users/@me', { token: verifyUser.token });
+    const me = await api(world, '/api/users/@me', { token: regToken });
     eq(me.data.emailVerified, true, 'user emailVerified');
     const reuse = await apiResetRetry(world, '/api/auth/email/verify/confirm', {
       method: 'POST',
-      body: { token: req.data.token },
+      body: { token: freshToken },
     });
     eq(reuse.status, 400, 'verify token reuse');
-    return 'verified true; token single-use';
+
+    // Verified accounts get an idempotent no-mail answer.
+    const again = await apiResetRetry(world, '/api/auth/email/verify/request', {
+      method: 'POST',
+      token: regToken,
+      body: {},
+    });
+    eq(again.status, 200, 'already-verified request');
+    eq(again.data.alreadyVerified, true, 'alreadyVerified flag');
+    return 'no token/verifyUrl in response; mail carries token; confirm single-use; verified idempotent';
+  });
+
+  await t.check('[A5] resend-verification endpoint: rate-limited per account, works for unverified session', async () => {
+    const email = `p3resend_${world.tag}@example.com`;
+    const reg = await apiResetRetry(world, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        username: `qa_p3rsnd_${world.tag}`.slice(0, 32),
+        email,
+        displayName: 'P3 Resend',
+        password: 'qa-password-123',
+      },
+    });
+    eq(reg.status, 201, 'register resend user');
+    const token = reg.data.token;
+    const before = extractMailToken(await qaMailbox(world, email), 'verify-email');
+    const r1 = await api(world, '/api/auth/email/verify/resend', { method: 'POST', token, body: {} });
+    assert([200, 429].includes(r1.status), `resend status ${r1.status}`);
+    if (r1.status === 200) {
+      const after = extractMailToken(await qaMailbox(world, email), 'verify-email');
+      assert(after && after !== before, 'resend did not issue a fresh token');
+    }
+    // Hammer the per-account bucket (3 / 10 min) until it 429s.
+    let hit429 = null;
+    for (let i = 0; i < 8; i++) {
+      const r = await api(world, '/api/auth/email/verify/resend', { method: 'POST', token, body: {} });
+      if (r.status === 429) {
+        hit429 = r;
+        break;
+      }
+    }
+    assert(hit429, 'resend never rate-limited');
+    assert(Number(hit429.headers?.['retry-after']) >= 1, 'resend Retry-After missing');
+    eq(hit429.data?.error, 'Too many requests', 'resend 429 error');
+    return `resend 200 then 429 with Retry-After ${hit429.headers?.['retry-after']}s`;
   });
 
   await t.check('[K2][A2] rate limit 429 + Retry-After (auth:reset IP bucket)', async () => {

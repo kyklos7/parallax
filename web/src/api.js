@@ -462,8 +462,16 @@ export const confirmPasswordReset = (token, newPassword) =>
   api('/api/auth/password-reset/confirm', { method: 'POST', body: { token, newPassword }, token: '' });
 export const requestEmailVerification = () =>
   api('/api/auth/email/verify/request', { method: 'POST', body: {} });
+export const resendEmailVerification = () =>
+  api('/api/auth/email/verify/resend', { method: 'POST', body: {} });
 export const confirmEmailVerification = (token) =>
   api('/api/auth/email/verify/confirm', { method: 'POST', body: { token }, token: '' });
+export const googleStatus = () => api('/api/auth/google/status', { token: '' });
+export const googleLinkStart = (returnTo = '/') =>
+  api('/api/auth/google/link', { method: 'POST', body: { returnTo } });
+export const googleUnlink = () => api('/api/auth/google/unlink', { method: 'POST', body: {} });
+export const exchangeGoogleTicket = (ticket) =>
+  api('/api/auth/google/exchange', { method: 'POST', body: { ticket }, token: '' });
 export const passkeyLoginOptions = (username) =>
   api('/api/auth/passkeys/options', { method: 'POST', body: username ? { username } : {}, token: '' });
 export const passkeyLogin = (challenge, response) =>

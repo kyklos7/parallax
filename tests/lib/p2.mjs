@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { api } from './helpers.mjs';
+import { api, verifyEmailViaMailbox } from './helpers.mjs';
 import { httpsText, makeLookup } from './net.mjs';
 import { assert } from './harness.mjs';
 
@@ -128,6 +128,10 @@ export async function registerUser(world, prefix, label) {
     await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
   }
   assert(res.status === 201, `register ${prefix}: expected 201, got ${res.status}: ${res.text.slice(0, 160)}`);
+  // Compulsory email verification: read the link from the QA mailbox and verify
+  // before returning. authRequired reads email_verified from the DB, so the
+  // session token issued at registration becomes usable as soon as it is set.
+  await verifyEmailViaMailbox(world, email);
   return {
     prefix,
     username,

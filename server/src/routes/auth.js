@@ -1,7 +1,9 @@
 import express from 'express';
 import crypto from 'node:crypto';
 import { db, getUserRow } from '../db.js';
-import { authRequired, hashPassword, hashToken, issueAuth, verifyPassword } from '../auth.js';
+import { authRequired, authRequiredPending, authPayload, hashPassword, hashToken, issueAuth, verifyPassword } from '../auth.js';
+import { issueEmailToken, findEmailToken, consumeEmailToken, VERIFY_TTL_MS, RESET_TTL_MS } from '../emailTokens.js';
+import { sendVerificationEmail } from '../mailer.js';
 import { cleanText, httpError, normalizeHexColor, publicUser, customStatusPublic, snowflake } from '../util.js';
 import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
 import { uploadImage, saveUploadedFile } from '../storage.js';
@@ -36,7 +38,16 @@ function uniqueViolation(err) {
   return err && typeof err.code === 'string' && err.code.startsWith('SQLITE_CONSTRAINT');
 }
 
-router.post('/api/auth/register', (req, res) => {
+/**
+ * Common login response. Unverified accounts still receive a restricted token so
+ * the client can reach /verify-email and resend; every other route refuses it
+ * with 403 EMAIL_NOT_VERIFIED until the email is confirmed.
+ */
+function authResponse(auth) {
+  return authPayload(auth, selfUser);
+}
+
+router.post('/api/auth/register', async (req, res) => {
   const body = req.body || {};
   const { username, email, password, displayName } = validateRegistration(body);
   let dob = null;
@@ -57,8 +68,21 @@ router.post('/api/auth/register', (req, res) => {
     }
     throw err;
   }
+  // Compulsory email verification: the account starts unverified. A session is
+  // issued so the client can land on /verify-email and request a resend; every
+  // other authenticated route rejects with 403 EMAIL_NOT_VERIFIED until verified.
+  let emailDelivery = 'not-requested';
+  const { token, expiresAt } = issueEmailToken(id, 'email_verify', VERIFY_TTL_MS);
+  const delivery = await sendVerificationEmail({ to: email, username, token });
+  emailDelivery = delivery.delivery;
   const auth = issueAuth(getUserRow(id), req);
-  res.status(201).json({ token: auth.token, user: selfUser(auth.user) });
+  res.status(201).json({
+    token: auth.token,
+    user: selfUser(auth.user),
+    emailVerificationRequired: true,
+    verificationExpiresAt: expiresAt,
+    emailDelivery,
+  });
 });
 
 router.post('/api/auth/login', (req, res) => {
@@ -91,7 +115,7 @@ router.post('/api/auth/login', (req, res) => {
     return;
   }
   const auth = issueAuth(user, req);
-  res.json({ token: auth.token, user: selfUser(auth.user) });
+  res.json(authResponse(auth));
 });
 
 router.post('/api/auth/login/2fa', (req, res) => {
@@ -134,10 +158,10 @@ router.post('/api/auth/login/2fa', (req, res) => {
   if (usedStep !== null) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(usedStep, user.id);
   db.prepare('UPDATE login_challenges SET used = 1 WHERE id = ?').run(ch.id);
   const auth = issueAuth(user, req);
-  res.json({ token: auth.token, user: selfUser(auth.user) });
+  res.json(authResponse(auth));
 });
 
-router.get('/api/users/@me', authRequired, (req, res) => {
+router.get('/api/users/@me', authRequiredPending, (req, res) => {
   res.json(selfUser(req.user));
 });
 

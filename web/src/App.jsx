@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import AppShell from './AppShell.jsx';
 import {
   api,
+  API_BASE,
   approveQrLogin,
   confirmEmailVerification,
   confirmPasswordReset,
@@ -13,6 +14,8 @@ import {
   fetchMe,
   fetchInvite,
   getToken,
+  googleStatus,
+  exchangeGoogleTicket,
   joinInvite,
   loginUser,
   mediaUrl,
@@ -21,13 +24,14 @@ import {
   pollQrLogin,
   registerUser,
   requestPasswordReset,
+  resendEmailVerification,
   setToken,
 } from './api.js';
 import { signInWithPasskey } from './lib/webauthn.js';
 import { applyTheme, loadTheme } from './lib/theme.js';
 import { applyAppearancePrefs, loadAppearancePrefs } from './lib/prefs.js';
 import { storageGet, storageSet } from './lib/storage.js';
-import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner } from './icons.jsx';
+import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner, GoogleGlyph } from './icons.jsx';
 import DiscoveryView from './components/DiscoveryView.jsx';
 import TemplatePage from './components/TemplatePage.jsx';
 import VanityPage from './components/VanityPage.jsx';
@@ -158,6 +162,7 @@ function InvitePeek({ code }) {
 
 function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
   const isLogin = mode === 'login';
+  const [googleReady, setGoogleReady] = useState(false);
   const [values, setValues] = useState({
     email: '',
     displayName: '',
@@ -177,6 +182,23 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
   const [qrNonce, setQrNonce] = useState(0);
 
   const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }));
+
+  useEffect(() => {
+    let alive = true;
+    googleStatus()
+      .then((s) => alive && setGoogleReady(!!(s && s.configured)))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Surface errors a Google round-trip bounced back with (?google_error=...).
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const e = sp.get('google_error_message') || sp.get('google_error');
+    if (e) setError(String(e).replace(/_/g, ' '));
+  }, []);
 
   // Live QR login: create a one-time request, then poll until the signed-in
   // phone approves it (the poll response carries the session token once).
@@ -277,11 +299,16 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
           ...(values.terms ? { termsAccepted: true } : {}),
         });
       }
-      onAuth(res.token, res.user, { remember });
+      onAuth(res.token, res.user, { remember, account: res });
     } catch (err) {
       setError(err.message || 'Something went wrong. Please try again.');
       setBusy(false);
     }
+  }
+
+  function googleStart() {
+    const back = window.location.pathname + window.location.search;
+    window.location.href = `${API_BASE}/api/auth/google/start?returnTo=${encodeURIComponent(back || '/')}`;
   }
 
   return (
@@ -304,6 +331,17 @@ function AuthPage({ mode, onAuth, navigate, notice, inviteCode }) {
               <div className="auth-error" role="alert">
                 {error}
               </div>
+            ) : null}
+            {googleReady ? (
+              <>
+                <button type="button" className="btn auth-google" onClick={googleStart}>
+                  <GoogleGlyph size={18} />
+                  <span>Sign in with Google</span>
+                </button>
+                <div className="auth-divider" role="separator">
+                  <span>OR</span>
+                </div>
+              </>
             ) : null}
             <form onSubmit={submit} autoComplete="on">
               {isLogin ? (
@@ -732,10 +770,11 @@ function ResetPasswordPage({ initialToken = '', navigate, setNotice }) {
   );
 }
 
-function VerifyEmailPage({ initialToken = '', navigate, setNotice }) {
+function VerifyEmailPage({ initialToken = '', navigate, setNotice, user, onVerified, resend }) {
   const [token, setToken] = useState(initialToken || '');
   const [state, setState] = useState('idle');
   const [error, setError] = useState('');
+  const [notice, setLocalNotice] = useState('');
 
   async function confirm() {
     setError('');
@@ -745,14 +784,60 @@ function VerifyEmailPage({ initialToken = '', navigate, setNotice }) {
     }
     setState('busy');
     try {
-      await confirmEmailVerification(token.trim());
+      const res = await confirmEmailVerification(token.trim());
       setState('done');
       setNotice && setNotice('Email verified.');
+      // The signed-in account becomes usable immediately.
+      if (typeof onVerified === 'function') onVerified(res && res.user);
     } catch (err) {
       setError((err && err.message) || 'That verification token is invalid or expired.');
       setState('idle');
     }
   }
+
+  // Auto-confirm when the page was opened from the emailed link.
+  useEffect(() => {
+    if (!initialToken) return undefined;
+    let alive = true;
+    setState('busy');
+    confirmEmailVerification(initialToken.trim())
+      .then((res) => {
+        if (!alive) return;
+        setState('done');
+        setNotice && setNotice('Email verified.');
+        if (typeof onVerified === 'function') onVerified(res && res.user);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setError((err && err.message) || 'That verification token is invalid or expired.');
+        setState('idle');
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialToken]);
+
+  async function resendNow() {
+    if (!resend) return;
+    setError('');
+    setLocalNotice('');
+    setState('resending');
+    try {
+      const out = await resend();
+      setLocalNotice(
+        out && out.delivery === 'sent'
+          ? 'Verification email sent. Check your inbox.'
+          : 'Verification email sent. Check your inbox (delivery may be logged only on this server).'
+      );
+      setState('idle');
+    } catch (err) {
+      setError((err && err.message) || 'Could not send the verification email.');
+      setState('idle');
+    }
+  }
+
+  const pending = user && user.emailVerified === false;
 
   return (
     <AuthScaffold>
@@ -762,21 +847,43 @@ function VerifyEmailPage({ initialToken = '', navigate, setNotice }) {
           <div className="auth-notice auth-sent" role="status">
             Your email is verified. You can head back to Parallax.
           </div>
-          <button type="button" className="btn btn-primary auth-submit" onClick={() => navigate('/login')}>
+          <button
+            type="button"
+            className="btn btn-primary auth-submit"
+            onClick={() => navigate(user ? '/' : '/login')}
+          >
             Continue
           </button>
         </>
       ) : (
         <>
-          <p className="auth-sub">Paste your verification token to finish verifying your email.</p>
+          {pending ? (
+            <p className="auth-sub">
+              We sent a verification link to <strong>{user.email}</strong>. Open it to activate your account. The link expires in
+              24 hours.
+            </p>
+          ) : (
+            <p className="auth-sub">Paste your verification token to finish verifying your email.</p>
+          )}
           {error ? (
             <div className="auth-error" role="alert">
               {error}
             </div>
           ) : null}
+          {notice ? (
+            <div className="auth-notice auth-sent" role="status">
+              {notice}
+            </div>
+          ) : null}
+          {pending ? (
+            <button type="button" className="btn btn-primary auth-submit" disabled={state !== 'idle'} onClick={resendNow}>
+              {state === 'resending' ? 'Sending…' : 'Resend Verification Email'}
+            </button>
+          ) : null}
+          <p className="auth-sub">Or paste the token from the email:</p>
           <label htmlFor="verify-token">VERIFICATION TOKEN</label>
-          <input id="verify-token" value={token} onChange={(e) => setToken(e.target.value)} autoFocus={!initialToken} />
-          <button type="button" className="btn btn-primary auth-submit" disabled={state === 'busy'} onClick={confirm}>
+          <input id="verify-token" value={token} onChange={(e) => setToken(e.target.value)} autoFocus={!initialToken && !pending} />
+          <button type="button" className="btn btn-primary auth-submit" disabled={state !== 'idle' && state !== 'resending'} onClick={confirm}>
             {state === 'busy' ? 'Verifying…' : 'Verify Email'}
           </button>
           <p className="auth-switch">
@@ -1158,12 +1265,19 @@ export default function App() {
     };
   }, [token, user]);
 
-  const onAuth = useCallback((newToken, newUser, opts) => {
-    setToken(newToken, opts || {});
-    setTokenState(newToken);
-    setUser(newUser);
-    setNotice('');
-  }, []);
+  const onAuth = useCallback(
+    (newToken, newUser, opts) => {
+      setToken(newToken, opts || {});
+      setTokenState(newToken);
+      setUser(newUser);
+      setNotice('');
+      // Compulsory email verification: land on the verify screen until confirmed.
+      if (newUser && newUser.emailVerified === false && !newUser.bot) {
+        navigate('/verify-email', { replace: true });
+      }
+    },
+    [navigate]
+  );
 
   const clearSession = useCallback(
     (message) => {
@@ -1223,12 +1337,59 @@ export default function App() {
     }
   }, [route.name, route.code, navigate]);
 
+  // Google OAuth returns to the SPA with a one-time ?google_ticket=...; swap it
+  // for a normal session token and drop the parameter from the URL.
+  useEffect(() => {
+    if (!path) return undefined;
+    const sp = new URLSearchParams(window.location.search);
+    const ticket = sp.get('google_ticket');
+    if (!ticket) return undefined;
+    sp.delete('google_ticket');
+    const clean = window.location.pathname + (sp.toString() ? `?${sp.toString()}` : '');
+    window.history.replaceState(null, '', clean);
+    exchangeGoogleTicket(ticket)
+      .then((res) => {
+        if (res && res.token) {
+          onAuth(res.token, res.user);
+          if (res.user && res.user.emailVerified === false) navigate('/verify-email', { replace: true });
+          else if (res.returnTo && res.returnTo !== '/') navigate(res.returnTo, { replace: true });
+        }
+      })
+      .catch((err) => {
+        setNotice((err && err.message) || 'Google sign-in failed. Please try again.');
+        navigate('/login', { replace: true });
+      });
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+
   if (checking) return <Splash />;
+
+  // Compulsory email verification: an unverified session only sees the gate.
+  const unverified = !!(token && user && user.emailVerified === false && !user.bot);
+  if (unverified && route.name !== 'verify-email') {
+    return (
+      <>
+        <VerifyEmailPage
+          initialToken=""
+          navigate={navigate}
+          setNotice={setNotice}
+          user={user}
+          resend={resendEmailVerification}
+          onVerified={(updated) => {
+            if (updated) setUser(updated);
+            else fetchMe().then(setUser).catch(() => {});
+          }}
+        />
+        {toastEl}
+      </>
+    );
+  }
 
   if (route.name === 'login' || route.name === 'register') {
     if (token && user) {
       // Already signed in.
-      navigate('/', { replace: true });
+      navigate(user.emailVerified === false ? '/verify-email' : '/', { replace: true });
       return <Splash />;
     }
     return <AuthPage mode={route.name} onAuth={onAuth} navigate={navigate} notice={notice} inviteCode={inviteCode} />;
@@ -1284,7 +1445,19 @@ export default function App() {
   if (route.name === 'reset')
     return <ResetPasswordPage initialToken={route.token} navigate={navigate} setNotice={setNotice} />;
   if (route.name === 'verify-email')
-    return <VerifyEmailPage initialToken={route.token} navigate={navigate} setNotice={setNotice} />;
+    return (
+      <VerifyEmailPage
+        initialToken={route.token}
+        navigate={navigate}
+        setNotice={setNotice}
+        user={user}
+        resend={token ? resendEmailVerification : null}
+        onVerified={(updated) => {
+          if (updated) setUser(updated);
+          else if (token) fetchMe().then(setUser).catch(() => {});
+        }}
+      />
+    );
   if (route.name === 'qr') {
     if (!token || !user) {
       return (

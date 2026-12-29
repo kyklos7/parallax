@@ -101,17 +101,10 @@ export function AccountInfoRows({ user, onChangeField, toast }) {
         <span className="us-info-value">
           {user.email ? `••••••••${String(user.email).slice(-10)}` : 'No email set'}
           {user.email ? <button type="button" className="link-btn us-reveal" onClick={() => toast?.(user.email, 'success')}>Reveal</button> : null}
+          {user.email ? (
+            <span className="us-email-state">{user.emailVerified ? 'Verified' : 'Not verified'}</span>
+          ) : null}
         </span>
-        <button type="button" className="btn btn-secondary btn-small">
-          Edit
-        </button>
-      </div>
-      <div className="us-info-row">
-        <span className="us-info-label">Phone Number</span>
-        <span className="us-info-value">•••••••••9999</span>
-        <button type="button" className="btn btn-secondary btn-small">
-          Edit
-        </button>
       </div>
     </div>
   );

@@ -78,8 +78,29 @@ export function issueAuth(user, req) {
   return { token: signToken(fresh, sessionId), sessionId, user: fresh };
 }
 
+/** Standard auth response: token + user + whether the account still must verify its email. */
+export function authPayload(auth, serializeUser) {
+  const verified = !!auth.user.email_verified;
+  return {
+    token: auth.token,
+    user: serializeUser(auth.user),
+    emailVerificationRequired: !verified,
+    ...(verified ? {} : { verifyEmailPath: '/verify-email' }),
+  };
+}
+
 export function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+/**
+ * Compulsory email verification: an account is unusable until its email is verified.
+ * Bots are exempt. Existing accounts were backfilled to verified=1 by migration v26.
+ */
+export function needsEmailVerification(user) {
+  if (!user) return false;
+  if (user.is_bot) return false;
+  return !user.email_verified;
 }
 
 export function bearerToken(req) {
@@ -94,37 +115,62 @@ export function botToken(req) {
   return null;
 }
 
-export function authRequired(req, res, next) {
+function authenticate(req) {
   const btok = botToken(req);
   if (btok) {
     const hash = crypto.createHash('sha256').update(btok).digest('hex');
     const bot = db.prepare('SELECT * FROM bots WHERE token_hash = ?').get(hash);
-    if (!bot) return res.status(401).json({ error: 'Unauthorized' });
+    if (!bot) return { error: 'Unauthorized' };
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.user_id);
-    if (!user) return res.status(401).json({ error: 'Unauthorized' });
-    req.user = user;
-    req.bot = bot;
-    req.userPublic = publicUser(user);
-    return next();
+    if (!user) return { error: 'Unauthorized' };
+    return { user, bot };
   }
   const token = bearerToken(req);
   const payload = token ? verifyToken(token) : null;
-  if (!payload) return res.status(401).json({ error: 'Unauthorized' });
+  if (!payload) return { error: 'Unauthorized' };
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.sub);
-  if (!user) return res.status(401).json({ error: 'Unauthorized' });
-  if (user.disabled) return res.status(401).json({ error: 'Account disabled' });
+  if (!user) return { error: 'Unauthorized' };
+  if (user.disabled) return { error: 'Account disabled' };
   if ((user.token_version || 0) !== (payload.tv || 0)) {
-    return res.status(401).json({ error: 'Session expired' });
+    return { error: 'Session expired' };
   }
+  let session = null;
   if (payload.sid) {
-    const session = db.prepare('SELECT * FROM sessions WHERE id = ? AND user_id = ?').get(payload.sid, user.id);
-    if (!session || session.revoked) return res.status(401).json({ error: 'Session revoked' });
-    if (!session.last_seen_at || Date.now() - session.last_seen_at > 60000) {
-      db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(Date.now(), session.id);
-    }
-    req.sessionId = payload.sid;
+    session = db.prepare('SELECT * FROM sessions WHERE id = ? AND user_id = ?').get(payload.sid, user.id);
+    if (!session || session.revoked) return { error: 'Session revoked' };
   }
+  return { user, payload, session };
+}
+
+function attach(req, auth) {
+  const { user, bot, payload, session } = auth;
+  if (session && (!session.last_seen_at || Date.now() - session.last_seen_at > 60000)) {
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(Date.now(), session.id);
+  }
+  if (payload?.sid) req.sessionId = payload.sid;
+  if (bot) req.bot = bot;
   req.user = user;
   req.userPublic = publicUser(user);
+}
+
+export function authRequired(req, res, next) {
+  const auth = authenticate(req);
+  if (auth.error) return res.status(401).json({ error: auth.error });
+  if (needsEmailVerification(auth.user)) {
+    return res.status(403).json({ error: 'Email not verified', code: 'EMAIL_NOT_VERIFIED' });
+  }
+  attach(req, auth);
+  return next();
+}
+
+/**
+ * Authenticates the bearer/bot token but allows a pending (unverified) account.
+ * Only use on routes an unverified session must reach: reading its own user,
+ * requesting/resending the verification email, and logging out.
+ */
+export function authRequiredPending(req, res, next) {
+  const auth = authenticate(req);
+  if (auth.error) return res.status(401).json({ error: auth.error });
+  attach(req, auth);
   return next();
 }

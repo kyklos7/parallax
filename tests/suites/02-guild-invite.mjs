@@ -1,7 +1,7 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
 import {
   api,
-  fillRegister,
+  fillRegisterAndVerify,
   meViaApi,
   messageRow,
   newPage,
@@ -156,7 +156,7 @@ export default async function guildInviteSuite({ world, browser, t }) {
     await t.check('B registers via invite link and auto-joins server', async () => {
       await pageB.click('.auth-switch a');
       await pageB.waitForSelector('#email', { timeout: 10000 });
-      await fillRegister(pageB, world.B);
+      await fillRegisterAndVerify(pageB, world, world.B);
       await pageB.waitForURL((u) => /^\/channels\/\d+\/\d+$/.test(u.pathname), { timeout: 25000 });
       await waitForChannelHeader(pageB, 'general', 15000);
       const m = new URL(pageB.url()).pathname.match(/^\/channels\/(\d+)\/(\d+)$/);

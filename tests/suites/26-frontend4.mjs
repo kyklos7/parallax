@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api, fillRegister, newPage, waitForNoGuild } from '../lib/helpers.mjs';
+import { api, fillRegister, fillRegisterAndVerify, newPage, waitForNoGuild } from '../lib/helpers.mjs';
 import {
   addMember,
   createGuild,
@@ -59,7 +59,7 @@ export default async function frontend4Suite({ world, browser, t }) {
     try {
       await p.page.goto(`${world.web}/register`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('#email', { timeout: 15000 });
-      await fillRegister(p.page, {
+      await fillRegisterAndVerify(p.page, world, {
         email,
         displayName: `QA UI Reg ${world.tag}`,
         username,
@@ -75,7 +75,8 @@ export default async function frontend4Suite({ world, browser, t }) {
       const me = await api(world, '/api/users/@me', { token });
       eq(me.status, 200, 'registered token works');
       eq(me.data.username, username, 'registered username');
-      return `UI register sent dob=2000-01-01 termsAccepted=true; user ${username}`;
+      eq(me.data.emailVerified, true, 'registered emailVerified');
+      return `UI register sent dob=2000-01-01 termsAccepted=true; user ${username} verified via email`;
     } finally {
       await p.ctx.close();
     }

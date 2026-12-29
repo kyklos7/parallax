@@ -9,15 +9,19 @@ import {
 import { db, getUserRow, getUserByUsername, getFriendIds, getReadStates } from '../db.js';
 import {
   authRequired,
+  authRequiredPending,
   createSession,
   hashPassword,
   hashToken,
   issueAuth,
+  authPayload,
   verifyPassword,
   revokeSession,
   revokeAllSessions,
   signToken,
 } from '../auth.js';
+import { issueEmailToken, findEmailToken, consumeEmailToken, VERIFY_TTL_MS, RESET_TTL_MS } from '../emailTokens.js';
+import { sendPasswordResetEmail, sendVerificationEmail } from '../mailer.js';
 import { cleanText, httpError, publicUser, snowflake } from '../util.js';
 import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
 import { generateTotpSecret, verifyTotpStep, otpauthUrl } from '../totp.js';
@@ -188,7 +192,7 @@ router.post('/api/auth/refresh', authRequired, (req, res) => {
   res.json({ token, user: selfUser(req.user) });
 });
 
-router.post('/api/auth/logout', authRequired, (req, res) => {
+router.post('/api/auth/logout', authRequiredPending, (req, res) => {
   if (req.sessionId) {
     revokeSession(req.user.id, req.sessionId);
     kickSessions(req.user.id, { sessionIds: [req.sessionId] });
@@ -200,7 +204,7 @@ router.post('/api/auth/logout', authRequired, (req, res) => {
   res.status(204).end();
 });
 
-router.post('/api/auth/logout-all', authRequired, (req, res) => {
+router.post('/api/auth/logout-all', authRequiredPending, (req, res) => {
   revokeAllSessions(req.user.id, null);
   db.prepare('UPDATE users SET token_version = token_version + 1 WHERE id = ?').run(req.user.id);
   kickSessions(req.user.id, { all: true });
@@ -226,21 +230,14 @@ router.post('/api/users/@me/password', authRequired, (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/api/auth/password-reset/request', (req, res) => {
+router.post('/api/auth/password-reset/request', async (req, res) => {
   const email = String((req.body || {}).email || '').trim().toLowerCase();
   if (!email) throw httpError(400, 'email is required');
   const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
   if (user && !user.deleted_at) {
-    const token = crypto.randomBytes(32).toString('hex');
-    const now = Date.now();
-    const expiresAt = now + 30 * 60 * 1000;
-    db.prepare(
-      'INSERT INTO auth_tokens (id, user_id, type, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
-    ).run(snowflake(), user.id, 'password_reset', hashToken(token), expiresAt, now);
-    // No mailer configured: the token is written to the service journal only (never returned to the caller).
-    console.log(
-      `[parallax] password-reset token issued for user=${user.id} email=${email} expiresAt=${expiresAt} delivery=mailer-not-configured token=${token}`
-    );
+    const { token } = issueEmailToken(user.id, 'password_reset', RESET_TTL_MS);
+    // Token never leaves the server except inside the email itself.
+    await sendPasswordResetEmail({ to: email, username: user.username, token });
   }
   res.json({ ok: true });
 });
@@ -253,52 +250,57 @@ router.post('/api/auth/password-reset/confirm', (req, res) => {
   if (typeof next !== 'string' || next.length < 6 || next.length > 128) {
     throw httpError(400, 'Password must be 6-128 characters');
   }
-  const row = db
-    .prepare("SELECT * FROM auth_tokens WHERE token_hash = ? AND type = 'password_reset' AND used = 0")
-    .get(hashToken(token));
-  if (!row || row.expires_at < Date.now()) throw httpError(400, 'Invalid or expired reset token');
+  const row = findEmailToken(token, 'password_reset');
+  if (!row) throw httpError(400, 'Invalid or expired reset token');
   const user = getUserRow(row.user_id);
   if (!user || user.deleted_at) throw httpError(400, 'Invalid reset token');
   db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(
     hashPassword(next),
     user.id
   );
-  db.prepare('UPDATE auth_tokens SET used = 1 WHERE id = ?').run(row.id);
+  consumeEmailToken(row);
   revokeAllSessions(user.id, null);
   kickSessions(user.id, { all: true });
   res.json({ ok: true });
 });
 
-router.post('/api/auth/email/verify/request', authRequired, (req, res) => {
+router.post('/api/auth/email/verify/request', authRequiredPending, async (req, res) => {
   if (req.user.email_verified) {
     res.json({ ok: true, alreadyVerified: true });
     return;
   }
-  const token = crypto.randomBytes(24).toString('hex');
-  const now = Date.now();
-  const expiresAt = now + 24 * 60 * 60 * 1000;
-  db.prepare(
-    'INSERT INTO auth_tokens (id, user_id, type, token_hash, expires_at, used, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)'
-  ).run(snowflake(), req.user.id, 'email_verify', hashToken(token), expiresAt, now);
-  res.json({
-    ok: true,
-    token,
-    expiresAt,
-    verifyUrl: `${baseUrl()}/verify-email?token=${token}`,
-    delivery: 'mailer-not-configured',
-  });
+  const { token, expiresAt } = issueEmailToken(req.user.id, 'email_verify', VERIFY_TTL_MS);
+  // The email is the only channel that carries the token. Never return it here.
+  const delivery = await sendVerificationEmail({ to: req.user.email, username: req.user.username, token });
+  res.json({ ok: true, expiresAt, delivery: delivery.delivery });
+});
+
+// Resend verification email for a signed-in-but-unverified account. Same bucket
+// as the other email routes (20/min per IP) plus a per-account cooldown.
+router.post('/api/auth/email/verify/resend', authRequiredPending, async (req, res) => {
+  if (req.user.email_verified) {
+    res.json({ ok: true, alreadyVerified: true });
+    return;
+  }
+  if (enforceRateLimit(req, res, 'auth:resend', 3, 10 * 60 * 1000, { byUserId: req.user.id })) return;
+  const { token, expiresAt } = issueEmailToken(req.user.id, 'email_verify', VERIFY_TTL_MS);
+  const delivery = await sendVerificationEmail({ to: req.user.email, username: req.user.username, token });
+  res.json({ ok: true, expiresAt, delivery: delivery.delivery });
 });
 
 router.post('/api/auth/email/verify/confirm', (req, res) => {
   const token = String((req.body || {}).token || '');
   if (!token) throw httpError(400, 'token is required');
-  const row = db
-    .prepare("SELECT * FROM auth_tokens WHERE token_hash = ? AND type = 'email_verify' AND used = 0")
-    .get(hashToken(token));
-  if (!row || row.expires_at < Date.now()) throw httpError(400, 'Invalid or expired verification token');
+  const row = findEmailToken(token, 'email_verify');
+  if (!row) throw httpError(400, 'Invalid or expired verification token');
   db.prepare('UPDATE users SET email_verified = 1 WHERE id = ?').run(row.user_id);
-  db.prepare('UPDATE auth_tokens SET used = 1 WHERE id = ?').run(row.id);
-  res.json({ verified: true });
+  consumeEmailToken(row);
+  const user = getUserRow(row.user_id);
+  res.json({
+    verified: true,
+    user: user ? selfUser(user) : undefined,
+    ...(user ? { emailVerificationRequired: false } : {}),
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -325,7 +327,7 @@ router.post('/api/auth/reactivate', (req, res) => {
   }
   if (user.disabled) db.prepare('UPDATE users SET disabled = 0 WHERE id = ?').run(user.id);
   const auth = issueAuth(getUserRow(user.id), req);
-  res.json({ token: auth.token, user: selfUser(auth.user) });
+  res.json(authPayload(auth, selfUser));
 });
 
 router.delete('/api/users/@me', authRequired, (req, res) => {
@@ -743,7 +745,7 @@ router.post('/api/auth/passkeys/login', async (req, res, next) => {
     );
     db.prepare('DELETE FROM passkey_challenges WHERE challenge = ?').run(challenge);
     const auth = issueAuth(user, req);
-    res.json({ token: auth.token, user: selfUser(auth.user) });
+    res.json(authPayload(auth, selfUser));
   } catch (err) {
     next(err.status ? err : httpError(401, err.message || 'Passkey verification failed'));
   }
@@ -799,6 +801,7 @@ router.get('/api/auth/qr/:id', (req, res) => {
       status: 'consumed',
       token: row.token,
       user: user ? selfUser(user) : null,
+      ...(user && !user.email_verified ? { emailVerificationRequired: true, verifyEmailPath: '/verify-email' } : {}),
     });
     return;
   }

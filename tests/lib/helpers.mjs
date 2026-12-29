@@ -34,13 +34,87 @@ export async function registerViaApi(world, user) {
     },
   });
   assert(res.status === 201, `API register expected 201, got ${res.status}: ${res.text.slice(0, 200)}`);
-  return { token: res.data.token, user: res.data.user };
+  // Compulsory email verification: confirm the address via the QA mailbox so the
+  // returned token is usable on the rest of the suite.
+  const token = await waitForMailToken(world, user.email, 'verify-email');
+  assert(token, `no verification token in QA mailbox for ${user.email}`);
+  const confirm = await api(world, '/api/auth/email/verify/confirm', { method: 'POST', body: { token } });
+  assert(confirm.status === 200, `verify confirm for ${user.email}: ${confirm.status} ${confirm.text.slice(0, 160)}`);
+  return { token: res.data.token, user: confirm.data?.user || res.data.user, delivery: res.data.emailDelivery };
 }
 
 export async function meViaApi(world, token) {
   const res = await api(world, '/api/users/@me', { token });
   assert(res.status === 200, `GET /api/users/@me expected 200, got ${res.status}`);
   return res.data;
+}
+
+/**
+ * Read the most recent QA mail (reserved-domain recipients only) and pull the
+ * verification/reset link out of it. Requires the service env QA_INBOX_KEY.
+ */
+export async function qaMailbox(world, to) {
+  const res = await api(world, `/api/qa/mailbox?to=${encodeURIComponent(String(to).toLowerCase())}`, {
+    headers: { 'X-QA-Key': world.qaInboxKey || process.env.QA_INBOX_KEY || '' },
+  });
+  if (res.status !== 200) return null;
+  const list = (res.data && res.data.messages) || [];
+  return list[0] || null;
+}
+
+export function extractMailToken(message, kind = 'verify-email') {
+  if (!message || !message.body) return '';
+  const re = new RegExp(`/${kind}\\?token=([a-f0-9]+)`);
+  const m = String(message.body).match(re);
+  return m ? m[1] : '';
+}
+
+/** Poll the QA mailbox until a token for that kind of mail shows up. */
+export async function waitForMailToken(world, email, kind = 'verify-email') {
+  let token = '';
+  for (let attempt = 0; attempt < 25 && !token; attempt++) {
+    const msg = await qaMailbox(world, email);
+    token = extractMailToken(msg, kind);
+    if (!token) await new Promise((r) => setTimeout(r, 200));
+  }
+  return token;
+}
+
+/**
+ * After a UI registration the app shows /verify-email for the pending account.
+ * Read the token from the QA mailbox, confirm it, and return to the app.
+ */
+export async function verifyUiRegistration(page, world, email, { expectPath = '/' } = {}) {
+  await page.waitForSelector('h1:has-text("Verify your email")', { timeout: 20000 });
+  const token = await waitForMailToken(world, email, 'verify-email');
+  assert(token, `no verification token in QA mailbox for ${email}`);
+  await page.goto(`${world.web}/verify-email?token=${encodeURIComponent(token)}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await page.waitForSelector('.auth-notice.auth-sent', { timeout: 20000 });
+  const cont = page.locator('button:has-text("Continue")').first();
+  if (await cont.count()) await cont.click();
+  await page.waitForURL((u) => u.pathname === expectPath, { timeout: 20000 });
+  return token;
+}
+
+/**
+ * Finish email verification for a freshly registered QA user by reading the mail
+ * from the QA mailbox. Reserved-domain mail never leaves the server, so this is
+ * deterministic and does not require a live send.
+ */
+export async function verifyEmailViaMailbox(world, email) {
+  let token = '';
+  for (let attempt = 0; attempt < 20 && !token; attempt++) {
+    const msg = await qaMailbox(world, email);
+    token = extractMailToken(msg, 'verify-email');
+    if (!token) await new Promise((r) => setTimeout(r, 200));
+  }
+  assert(token, `no verification token in QA mailbox for ${email} (is QA_INBOX_KEY set on the server?)`);
+  const res = await api(world, '/api/auth/email/verify/confirm', { method: 'POST', body: { token } });
+  assert(res.status === 200, `verify confirm for ${email} expected 200, got ${res.status}: ${res.text.slice(0, 160)}`);
+  return true;
 }
 
 /** Open a browser context/page with optional pre-seeded auth token. */
@@ -82,6 +156,26 @@ export async function fillRegister(page, user) {
   if (await page.locator('#dob').count()) await page.fill('#dob', '2000-01-01');
   if (await page.locator('#terms').count()) await page.check('#terms');
   await page.click('button[type="submit"]');
+}
+
+/**
+ * Register through the UI and finish the compulsory email verification step.
+ * The app lands on /verify-email; the link comes from the QA mailbox.
+ */
+export async function fillRegisterAndVerify(page, world, user) {
+  await fillRegister(page, user);
+  await page.waitForSelector('h1:has-text("Verify your email")', { timeout: 20000 });
+  const token = await waitForMailToken(world, user.email, 'verify-email');
+  assert(token, `no verification token in QA mailbox for ${user.email}`);
+  await page.goto(`${world.web}/verify-email?token=${encodeURIComponent(token)}`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 30000,
+  });
+  await page.waitForSelector('.auth-notice.auth-sent', { timeout: 20000 });
+  const cont = page.locator('button:has-text("Continue")').first();
+  if (await cont.count()) await cont.click();
+  await page.waitForURL((u) => u.pathname === '/', { timeout: 20000 });
+  return token;
 }
 
 export async function waitForNoGuild(page, timeout = 20000) {

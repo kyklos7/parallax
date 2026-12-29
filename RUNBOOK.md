@@ -24,6 +24,7 @@ Last updated: 2026-12-28 (UTC)
 - WorkingDirectory: `/home/ubuntu/parallax/server`
 - ExecStart: `/usr/bin/node /home/ubuntu/parallax/server/src/index.js`
 - Environment: `NODE_ENV=production`, `PORT=2053`, `HOST=0.0.0.0`, `PARALLAX_ROOT=/home/ubuntu/parallax`
+- Secret env file: `~/.config/systemd/user/parallax.service` contains `EnvironmentFile=/home/ubuntu/parallax-ops/oauth.env` (chmod 600; holds `RESEND_KEY`, `RESEND_FROM`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `QA_INBOX_KEY`).
 - Config defaults (`server/src/config.js`): `PARALLAX_DATA_DIR`, `PARALLAX_UPLOAD_DIR`, `PARALLAX_CERT_DIR`, `PARALLAX_DB`, `JWT_SECRET`, `TLS_KEY`, `TLS_CERT`, `JWT_TTL`.
 
 Commands:
@@ -45,6 +46,76 @@ curl -sk https://127.0.0.1:2053/api/health
 # public health (use --resolve if local DNS lags)
 curl -s https://parallax-api.kyklos.dev/api/health
 ```
+
+## Auth: email (Resend) + Google OAuth
+
+See also `AUTH_MAIL.md` for the endpoint tables and behaviour rules.
+
+### Env vars
+
+Set in `/home/ubuntu/parallax-ops/oauth.env` (chmod 600), loaded by the unit via
+`EnvironmentFile=/home/ubuntu/parallax-ops/oauth.env`. After editing the file, either
+`systemctl --user restart parallax.service` (env files are re-read on start) or
+`daemon-reload` + restart if the unit file also changed.
+
+| Var | Value / default | Purpose |
+| --- | --- | --- |
+| `RESEND_KEY` | `re_...` (send scope) | Resend API key |
+| `RESEND_FROM` | `Parallax <noreply@kyklos.dev>` | From header |
+| `RESEND_API_URL` | `https://api.resend.com/emails` | Optional override |
+| `GOOGLE_CLIENT_ID` | `...apps.googleusercontent.com` | OAuth client |
+| `GOOGLE_CLIENT_SECRET` | `GOCSPX-...` | OAuth secret |
+| `GOOGLE_REDIRECT_URI` | `https://parallax-api.kyklos.dev/api/auth/google/callback` | Must match Google console exactly |
+| `QA_INBOX_KEY` | random hex (also in `/home/ubuntu/parallax-ops/qa_inbox.key`) | Auth for the reserved-domain QA mailbox |
+
+### Resend domain / DNS records (zone `kyklos.dev`)
+
+Resend → Domains → `kyklos.dev`. Status must be **Verified**; these are the records (all DNS-only,
+no proxy):
+
+| Type | Name | Value |
+| --- | --- | --- |
+| TXT | `resend._domainkey` | DKIM key from the Resend dashboard (`p=...`) |
+| MX | `send.kyklos.dev` | `feedback-smtp.<region>.amazonses.com` (priority 10) |
+| TXT | `send.kyklos.dev` | `v=spf1 include:amazonses.com ~all` |
+
+`kyklos.dev` is verified as of 2026-12-29. If the domain is ever unverified or the key is invalid,
+Resend returns 403; the mailer logs the failure and the request still succeeds (no crash).
+
+### Google Cloud console
+
+Credentials → OAuth client (Web application) → **Authorized redirect URIs** must contain:
+
+```
+https://parallax-api.kyklos.dev/api/auth/google/callback
+```
+
+(API host, not the web host: `parallax.kyklos.dev` is static Pages.) OAuth consent screen: scopes
+`openid email profile`; add test users or publish as needed. With `GOOGLE_CLIENT_ID`/
+`GOOGLE_CLIENT_SECRET` unset the Google routes return 503 and the UI hides the button
+(`GET /api/auth/google/status` → `{configured:false}`).
+
+### Email verification
+
+- New users are `email_verified=0` and gated (`403 EMAIL_NOT_VERIFIED` on all routes except
+  `/api/users/@me`, logout and verification requests). Login returns
+  `emailVerificationRequired: true`; the SPA goes to `/verify-email`.
+- Existing accounts were backfilled `email_verified=1` by migration v26.
+- No API response ever contains a verification or reset token; only the email does.
+- Reserved domains (`example.com`, `*.test`, …) are not sent via Resend but stored in `mail_outbox`
+  and readable at `GET /api/qa/mailbox?to=<addr>` with `X-QA-Key: $QA_INBOX_KEY` (404 if unset).
+
+### How to test
+
+```bash
+cd /home/ubuntu/parallax && node tests/run.mjs
+QA_ONLY=01,13 node tests/run.mjs          # auth + verification suite
+curl -s https://parallax-api.kyklos.dev/api/auth/google/status
+curl -s https://parallax-api.kyklos.dev/api/health
+```
+
+Live mail check: register with a real inbox you control and confirm `emailDelivery=sent` and the
+arrival of the verify link; confirming the token un-gates `/api/guilds`.
 
 ## Backups and restore
 

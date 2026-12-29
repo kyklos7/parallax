@@ -855,6 +855,49 @@ if (db.pragma('user_version', { simple: true }) < 25) {
   migrate();
 }
 
+// v26: Google OAuth linking + OAuth state table + verify existing accounts.
+if (db.pragma('user_version', { simple: true }) < 26) {
+  const migrate = db.transaction(() => {
+    addColumn('users', 'google_id', 'google_id TEXT');
+    addColumn('users', 'google_linked_at', 'google_linked_at INTEGER');
+    addColumn('users', 'google_email', 'google_email TEXT');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS oauth_states (
+        state TEXT PRIMARY KEY,
+        intent TEXT NOT NULL DEFAULT 'login',
+        user_id TEXT,
+        return_to TEXT NOT NULL DEFAULT '/',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_id ON users(google_id) WHERE google_id IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS oauth_tickets (
+        ticket TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        return_to TEXT NOT NULL DEFAULT '/',
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS mail_outbox (
+        id TEXT PRIMARY KEY,
+        to_email TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_mail_outbox_to ON mail_outbox(to_email, created_at DESC);
+    `);
+    // Existing accounts predate compulsory email verification: mark them verified
+    // so nobody who already uses Parallax is locked out. Only run the backfill on
+    // the migration step itself (fresh installs have no users yet).
+    db.prepare("UPDATE users SET email_verified = 1 WHERE email_verified = 0 AND deleted_at IS NULL").run();
+    db.pragma('user_version = 26');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

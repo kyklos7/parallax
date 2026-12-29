@@ -22,6 +22,9 @@ import {
   fetchMessageRequests,
   fetchPasskeys,
   fetchSessions,
+  googleLinkStart,
+  googleStatus as googleStatusApi,
+  googleUnlink as googleUnlinkApi,
   ignoreMessageRequest,
   patchConnection,
   passkeyRegistrationOptions,
@@ -108,6 +111,8 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
   const [emailInfo, setEmailInfo] = useState(null);
   const [emailToken, setEmailToken] = useState('');
   const [qrStatus, setQrStatus] = useState('');
+  const [googleStatus, setGoogleStatus] = useState(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -300,8 +305,9 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
     try {
       const res = await requestEmailVerification();
       setEmailInfo(res || {});
-      setEmailToken((res && res.token) || '');
-      toast?.('Verification email ready', 'success');
+      setEmailToken('');
+      toast?.('Verification email sent', 'success');
+      await onRefreshUser?.();
     } catch (err) {
       setError(err.message || 'Could not start email verification');
     } finally {
@@ -323,6 +329,47 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
       setError(err.message || 'That verification token is invalid or expired');
     } finally {
       setEmailBusy(false);
+    }
+  }
+
+  async function loadGoogle() {
+    try {
+      const s = await googleStatusApi();
+      setGoogleStatus(s || { configured: false, linked: false });
+    } catch {
+      setGoogleStatus({ configured: false, linked: false });
+    }
+  }
+
+  useEffect(() => {
+    loadGoogle();
+  }, []);
+
+  async function connectGoogle() {
+    setGoogleBusy(true);
+    setError('');
+    try {
+      const res = await googleLinkStart('/');
+      if (res && res.url) window.location.href = res.url;
+      else setError('Could not start Google linking.');
+    } catch (err) {
+      setError(err.message || 'Could not start Google linking.');
+      setGoogleBusy(false);
+    }
+  }
+
+  async function unlinkGoogle() {
+    setGoogleBusy(true);
+    setError('');
+    try {
+      await googleUnlinkApi();
+      await loadGoogle();
+      await onRefreshUser?.();
+      toast?.('Google unlinked', 'success');
+    } catch (err) {
+      setError(err.message || 'Could not unlink Google.');
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -439,15 +486,10 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
         {emailInfo && !user.emailVerified ? (
           <div className="sec-email-verify">
             <p className="settings-muted">
-              {emailInfo.delivery === 'mailer-not-configured'
-                ? "Email delivery isn't set up on this server yet, so verify with the link or token below."
-                : 'Check your inbox for the verification link, or paste the token here.'}
+              {emailInfo.delivery === 'sent'
+                ? 'Check your inbox for the verification link, or paste the token here.'
+                : "Email delivery is logged on this server only right now. Check the link in the log, or paste the token here."}
             </p>
-            {emailInfo.verifyUrl ? (
-              <a className="sec-verify-url" href={emailInfo.verifyUrl} target="_blank" rel="noreferrer noopener">
-                {emailInfo.verifyUrl}
-              </a>
-            ) : null}
             <div className="sec-row">
               <input
                 aria-label="Email verification token"
@@ -466,6 +508,36 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
             </div>
           </div>
         ) : null}
+      </div>
+
+      <div className="settings-subhead">Google</div>
+      <div className="sec-block" data-testid="google-account">
+        {googleStatus && !googleStatus.configured ? (
+          <p className="settings-muted">Google sign-in is not enabled on this server.</p>
+        ) : googleStatus && googleStatus.linked ? (
+          <>
+            <div className="sec-row">
+              <span className="sec-row-main">
+                <strong>{googleStatus.googleEmail || user.email || 'Google account'}</strong>
+                <span className="settings-muted">Linked to Google</span>
+              </span>
+              <span className="gs-role-tag">linked</span>
+              <button type="button" className="btn btn-ghost btn-small" disabled={googleBusy} onClick={unlinkGoogle}>
+                {googleBusy ? 'Working…' : 'Unlink'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="sec-row">
+            <span className="sec-row-main">
+              <strong>Google</strong>
+              <span className="settings-muted">Sign in to Parallax with your Google account.</span>
+            </span>
+            <button type="button" className="btn btn-primary btn-small" disabled={googleBusy} onClick={connectGoogle}>
+              {googleBusy ? 'Working…' : 'Connect Google'}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="settings-subhead">Two-Factor Authentication</div>

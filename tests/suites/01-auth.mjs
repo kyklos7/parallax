@@ -1,9 +1,11 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
 import {
-  fillRegister,
+  api,
+  fillRegisterAndVerify,
   meViaApi,
   newPage,
   registerViaApi,
+  waitForMailToken,
   waitForNoGuild,
 } from '../lib/helpers.mjs';
 
@@ -22,18 +24,19 @@ export default async function authSuite({ world, browser, t }) {
     });
 
     await t.check('register new user A via UI', async () => {
-      await fillRegister(page, world.A);
+      await fillRegisterAndVerify(page, world, world.A);
       await waitForNoGuild(page, 20000);
       const token = await page.evaluate(() => localStorage.getItem('parallax_token') || '');
       assert(token.length > 20, 'auth token was not stored in localStorage');
       const user = await meViaApi(world, token);
       eq(user.username, world.A.username, 'registered username');
       eq(user.displayName, world.A.displayName, 'registered displayName');
+      eq(user.emailVerified, true, 'registered email verified');
       world.tokens.A = token;
       world.users.A = user;
       const path = new URL(page.url()).pathname;
       eq(path, '/', 'post-register path');
-      return `user ${world.A.username} registered, landed ${path}`;
+      return `user ${world.A.username} registered and email-verified, landed ${path}`;
     });
 
     await t.check('signed-in user visiting /login is redirected to app', async () => {
@@ -90,6 +93,39 @@ export default async function authSuite({ world, browser, t }) {
       world.users.X = res.user;
       eq(res.user.displayName, world.X.displayName, 'stored displayName');
       return `user ${world.X.username} with payload displayName created via API`;
+    });
+
+    await t.check('unverified account is gated: login returns verification flag, app routes 403', async () => {
+      const email = `qa_gate_${world.tag}@example.com`;
+      const username = `qa_gate_${world.tag}`.slice(0, 32);
+      const reg = await api(world, '/api/auth/register', {
+        method: 'POST',
+        body: { username, email, displayName: 'QA Gate', password: world.password },
+      });
+      eq(reg.status, 201, 'register unverified user');
+      eq(reg.data.emailVerificationRequired, true, 'register flag');
+      assert(!reg.data.token === false, 'register token missing');
+      const blocked = await api(world, '/api/guilds', { token: reg.data.token });
+      eq(blocked.status, 403, 'gated route status');
+      eq(blocked.data?.code, 'EMAIL_NOT_VERIFIED', 'gated route code');
+      const login = await api(world, '/api/auth/login', {
+        method: 'POST',
+        body: { login: username, password: world.password },
+      });
+      eq(login.status, 200, 'login still succeeds with restricted token');
+      eq(login.data.emailVerificationRequired, true, 'login verification flag');
+      eq(login.data.verifyEmailPath, '/verify-email', 'login verify path');
+      assert(!login.data.token === false, 'login token missing');
+      const me = await api(world, '/api/users/@me', { token: login.data.token });
+      eq(me.status, 200, 'unverified can read own profile');
+      eq(me.data.emailVerified, false, 'profile unverified');
+      const token = await waitForMailToken(world, email, 'verify-email');
+      assert(token, 'no verification token in mailbox');
+      const confirm = await api(world, '/api/auth/email/verify/confirm', { method: 'POST', body: { token } });
+      eq(confirm.status, 200, 'verify confirm');
+      const ok = await api(world, '/api/guilds', { token: login.data.token });
+      eq(ok.status, 200, 'gated route allowed after verify');
+      return 'register/login flag emailVerificationRequired=true; /api/guilds 403 EMAIL_NOT_VERIFIED; 200 after verify';
     });
 
     await t.check('no page errors on auth pages', async () => {

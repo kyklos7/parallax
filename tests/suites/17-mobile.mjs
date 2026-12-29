@@ -74,7 +74,7 @@ export default async function mobileSuite({ world, browser, t }) {
       assert(probe.nav && probe.nav.display !== 'none', 'mobile bottom nav missing/hidden');
       eq(probe.topTitle, '#general', 'topbar title');
       eq(probe.topSub, guild.name, 'topbar subtitle');
-      eq(probe.tabs.map((x) => x.tab).join(','), 'messages,notifications,friends,you', 'tab ids');
+      eq(probe.tabs.map((x) => x.tab).join(','), 'messages,friends,you', 'tab ids');
       assert(probe.tabs.find((x) => x.tab === 'messages')?.active, 'messages tab not active');
       assert(probe.chat && Math.abs(probe.chat.x) <= 2 && Math.abs(probe.chat.w - WIDTH) <= 2, `chat rect ${JSON.stringify(probe.chat)}`);
       assert(probe.nav && probe.nav.y + probe.nav.h >= HEIGHT - 4, `bottom nav at ${probe.nav?.y}+${probe.nav?.h}`);

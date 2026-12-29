@@ -316,6 +316,44 @@ export function userGuildsDetail(userId) {
 // DMs / friends / read states
 // ---------------------------------------------------------------------------
 
+/** Discord-style server tag on DM recipients: the tag of a shared server, else the top role name. */
+export function dmServerTagFor(viewerId, otherId) {
+  if (!viewerId || !otherId) return null;
+  const shared = db
+    .prepare(
+      `SELECT g.id, g.tags, g.owner_id FROM guilds g
+       JOIN guild_members a ON a.guild_id = g.id AND a.user_id = ?
+       JOIN guild_members b ON b.guild_id = g.id AND b.user_id = ?
+       ORDER BY a.joined_at ASC LIMIT 1`
+    )
+    .get(viewerId, otherId);
+  if (!shared) return null;
+  let tags = [];
+  try {
+    tags = JSON.parse(shared.tags || '[]');
+  } catch {
+    tags = [];
+  }
+  if (Array.isArray(tags) && tags[0]) return String(tags[0]).replace(/^#/, '').slice(0, 8);
+  const role = db
+    .prepare(
+      `SELECT r.name, r.position FROM member_roles mr JOIN roles r ON r.id = mr.role_id
+       WHERE mr.guild_id = ? AND mr.user_id = ? AND r.id != ?
+       ORDER BY r.position DESC LIMIT 1`
+    )
+    .get(shared.id, otherId, shared.id);
+  return role && role.name ? String(role.name).replace(/^@/, '').slice(0, 8) : null;
+}
+
+function withDmTags(channel, viewerId) {
+  if (!channel || !Array.isArray(channel.recipients)) return channel;
+  channel.recipients = channel.recipients.map((u) => {
+    if (String(u.id) === String(viewerId)) return u;
+    return { ...u, serverTag: dmServerTagFor(viewerId, u.id) };
+  });
+  return channel;
+}
+
 export function dmChannelsForUser(userId) {
   const rows = db
     .prepare(
@@ -325,7 +363,7 @@ export function dmChannelsForUser(userId) {
     )
     .all(userId)
     .filter((row) => !dmRequestBlocks(row.id, userId));
-  return rows.map(channelPublic);
+  return rows.map((row) => withDmTags(channelPublic(row), userId));
 }
 
 export function friendRequestPublic(row) {
@@ -564,6 +602,25 @@ export function messagePublic(row, viewerId = null) {
     ? db.prepare('SELECT * FROM stickers WHERE id = ?').get(row.sticker_id)
     : null;
 
+  // Read receipt for the viewer's own DM messages: have all other members read up to it?
+  let readReceipt = null;
+  if (viewerId && String(row.author_id) === String(viewerId)) {
+    const chType = db.prepare('SELECT type FROM channels WHERE id = ?').get(row.channel_id);
+    if (chType && (chType.type === 1 || chType.type === 3)) {
+      const others = db
+        .prepare(
+          `SELECT rs.last_message_id AS last FROM dm_members dm
+           LEFT JOIN read_states rs ON rs.channel_id = dm.channel_id AND rs.user_id = dm.user_id
+           WHERE dm.channel_id = ? AND dm.user_id != ?`
+        )
+        .all(row.channel_id, viewerId);
+      if (others.length) {
+        const readCount = others.filter((o) => o.last && String(o.last) >= String(row.id)).length;
+        readReceipt = readCount >= others.length ? 'read' : readCount > 0 ? 'partial' : 'sent';
+      }
+    }
+  }
+
   const message = {
     id: row.id,
     channelId: row.channel_id,
@@ -589,6 +646,7 @@ export function messagePublic(row, viewerId = null) {
     reactions,
     mentions,
     pinned,
+    readReceipt,
   };
   if (row.nonce) message.nonce = row.nonce;
   return message;

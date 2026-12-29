@@ -2180,6 +2180,19 @@ function MessageRow({
                     <PinIcon size={12} />
                   </span>
                 ) : null}
+                {message.readReceipt && message.readReceipt !== 'sent' ? (
+                  <span
+                    className={`msg-receipt ${message.readReceipt === 'read' ? 'read' : 'partial'}`}
+                    title={message.readReceipt === 'read' ? 'Read' : 'Delivered'}
+                    aria-label={message.readReceipt === 'read' ? 'Read' : 'Delivered'}
+                    data-testid="msg-read-receipt"
+                  >
+                    <svg width="16" height="11" viewBox="0 0 16 11" fill="none" aria-hidden="true">
+                      <path d="M1 6l3.2 3.2L10 2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M6 9.2L10.8 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+                    </svg>
+                  </span>
+                ) : null}
               </div>
               <MessageAttachments
                 message={message}
@@ -2346,6 +2359,19 @@ function MessageRow({
             >
               <ReplyIcon size={18} />
             </button>
+            {onTogglePin ? (
+              <button
+                aria-label={message.pinned ? 'Unpin Message' : 'Pin Message'}
+                title={message.pinned ? 'Unpin Message' : 'Pin Message'}
+                data-testid="msg-hover-pin"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onTogglePin(message);
+                }}
+              >
+                <PinIcon size={18} />
+              </button>
+            ) : null}
             <button aria-label="More" title="More" onClick={(e) => onOpenMenu(message, e)}>
               <MoreIcon size={18} />
             </button>
@@ -10699,6 +10725,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           sendGateway={sendGateway}
           onClose={() => setSoundboardOpen(false)}
           toast={showToast}
+          guildName={activeGuild?.name || ''}
+          canManage={canManageChannels || hasPerm(myPerms, 31)}
+          onAddSound={() => {
+            setSoundboardOpen(false);
+            setGuildSettingsInitialSection('expressions');
+            setGuildSettingsOpen(true);
+          }}
         />
       ) : null}
       {threadsInboxOpen ? (

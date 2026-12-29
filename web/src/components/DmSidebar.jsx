@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import Avatar from '../Avatar.jsx';
-import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon } from '../icons.jsx';
+import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, StarIcon, ThreadIcon } from '../icons.jsx';
 import UserPanel from './UserPanel.jsx';
 import { useLongPress } from '../lib/touch.js';
 import { dmAvatarUser, dmChannelName, dmUnreadCount, isGroupDm, presenceLabel } from '../lib/dms.js';
@@ -11,11 +11,13 @@ function DmRow({ channel, user, active, unread, onSelect, onContextMenu, onToggl
   const other = channel.type === 1 ? (channel.recipients || []).find((u) => u.id !== user.id) : null;
   const status = other ? other.presence || 'offline' : null;
   const isGroup = channel.type === 3;
+  const membersCount = (channel.recipients || []).length;
   const statusLine = isGroup
-    ? `${(channel.recipients || []).length} Members`
+    ? `${membersCount} Members`
     : other && other.customStatus && (other.customStatus.emoji || other.customStatus.text)
       ? `${other.customStatus.emoji ? `${other.customStatus.emoji} ` : ''}${other.customStatus.text || ''}`.trim()
       : presenceLabel(status, other);
+  const tag = other && other.serverTag ? String(other.serverTag) : null;
   const lp = useLongPress(
     ({ clientX, clientY }) =>
       onContextMenu &&
@@ -38,7 +40,10 @@ function DmRow({ channel, user, active, unread, onSelect, onContextMenu, onToggl
     >
       <Avatar user={dmAvatarUser(channel, user)} size={32} status={isGroup ? null : status} />
       <span className="dm-row-text">
-        <span className="dm-row-name">{name}</span>
+        <span className="dm-row-name-line">
+          <span className="dm-row-name">{name}</span>
+          {tag ? <span className="dm-row-tag" title="Server tag">{tag.toUpperCase().slice(0, 8)}</span> : null}
+        </span>
         {statusLine ? <span className="dm-row-sub">{statusLine}</span> : null}
       </span>
       {unread ? <span className="dm-unread-badge">{unread > 99 ? '99+' : unread}</span> : null}
@@ -123,19 +128,27 @@ export default function DmSidebar({
         </button>
       </div>
 
-      <button
-        type="button"
-        className={`dm-nav-row ${friendsActive ? 'active' : ''}`}
-        onClick={onOpenFriends}
-      >
-        <MembersIcon size={20} />
-        <span>Friends</span>
-      {pendingCount ? (
-        <span className="dm-pending-badge" aria-label="Pending requests">
-          {pendingCount}
-        </span>
-      ) : null}
-      </button>
+      <div className="dm-tabs" role="tablist" aria-label="Direct messages tabs">
+        <button type="button" role="tab" className={`dm-tab ${friendsActive ? 'active' : ''}`} onClick={onOpenFriends}>
+          <MembersIcon size={20} />
+          <span>Friends</span>
+          {pendingCount ? (
+            <span className="dm-pending-badge" aria-label="Pending requests">
+              {pendingCount}
+            </span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="dm-tab dm-tab-muted"
+          onClick={() => onOpenSaved && onOpenSaved()}
+          title="Saved Messages"
+        >
+          <StarIcon size={20} />
+          <span>Saved</span>
+        </button>
+      </div>
 
       {pinnedRows.length ? <div className="dm-list-head">Pinned</div> : null}
       {pinnedRows.length ? (

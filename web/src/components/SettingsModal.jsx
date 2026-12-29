@@ -609,6 +609,7 @@ export default function SettingsModal({
         messageDisplay={messageDisplay}
         onMessageDisplayChange={onMessageDisplayChange}
         toast={onLogoutLegacyToast}
+        onOpenAccessibility={() => setSection('accessibility')}
       />
     );
   } else if (section === 'advanced') {

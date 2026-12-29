@@ -1914,6 +1914,11 @@ a:hover {
   letter-spacing: 0.03em;
 }
 
+/* Account settings status tags: use the brighter muted tone for AA contrast. */
+.sec-block .gs-role-tag {
+  color: var(--muted-2);
+}
+
 .auth-notice {
   margin-bottom: 14px;
   padding: 8px 10px;

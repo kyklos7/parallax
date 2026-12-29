@@ -313,6 +313,20 @@ export default async function finalUiSuite({ world, browser, t }) {
       eq(await p.page.locator('[data-testid="create-server-choose"], [data-testid^="server-template-"], a[href="/templates"]').count(), 0, 'no template picker in create-server');
       const modalText = await p.page.locator('.modal[role="dialog"]').first().innerText();
       assert(!/template/i.test(modalText), `template wording still in create-server modal: ${modalText.slice(0, 200)}`);
+      // "Have an invite already? / Join a Server" row is back at the bottom of the create modal.
+      const inviteRow = p.page.locator('.create-server-invite-row');
+      eq(await inviteRow.count(), 1, 'invite row present in create-server modal');
+      includes(await inviteRow.innerText(), 'Have an invite already?', 'invite row title');
+      const joinBtn = inviteRow.locator('.create-server-join');
+      includes(await joinBtn.innerText(), 'Join a Server', 'Join a Server button label');
+      await joinBtn.click();
+      await p.page.waitForSelector('#invite-input', { timeout: 10000 });
+      includes(await p.page.locator('.modal-title').first().innerText(), 'Join a server', 'Join a Server opens the join modal');
+      // Back to the add-server menu, then reopen the create form for the rest of the check.
+      await p.page.locator('.modal-actions button:has-text("Back")').click();
+      await p.page.waitForSelector('.server-options', { timeout: 8000 });
+      await p.page.locator('.server-option', { hasText: 'Create a server' }).click();
+      await p.page.waitForSelector('#server-name', { timeout: 10000 });
       await p.page.locator('input[aria-label="Upload server icon"]').setInputFiles([
         { name: 'qa-server-icon.png', mimeType: 'image/png', buffer: tinyPng() },
       ]);
@@ -350,7 +364,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       const names = detail.data.channels.map((c) => c.name);
       assert(names.includes('general'), `blank server missing #general: ${names.join(',')}`);
       eq(names.join(','), 'general', 'blank server has only #general (no starter channels)');
-      return `created ${guildName} with uploaded icon and a blank server (#general only); no template picker`;
+      return `created ${guildName} with uploaded icon and a blank server (#general only); invite row opens Join a Server; no template picker`;
     } finally {
       await p.ctx.close();
     }

@@ -10488,6 +10488,8 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 
 /* Create server: Discord choose screen */
 .create-server-join { width: 100%; justify-content: center; }
+.create-server-invite-row { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.create-server-invite-title { font-size: 14px; font-weight: 700; color: var(--text-strong); }
 
 @media (max-width: 760px) {
   .gs-boosts-layout { grid-template-columns: 1fr; }

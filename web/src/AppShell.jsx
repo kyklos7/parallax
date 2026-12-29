@@ -4829,7 +4829,7 @@ function AddServerModal({ onClose, goto }) {
   );
 }
 
-function CreateServerModal({ onClose, onSubmit }) {
+function CreateServerModal({ onClose, onSubmit, goto }) {
   const [name, setName] = useState('');
   const [iconFile, setIconFile] = useState(null);
   const [iconPreview, setIconPreview] = useState('');
@@ -4942,6 +4942,12 @@ function CreateServerModal({ onClose, onSubmit }) {
           </button>
         </div>
       </form>
+      <div className="create-server-invite-row">
+        <div className="create-server-invite-title">Have an invite already?</div>
+        <button type="button" className="btn btn-ghost create-server-join" onClick={() => goto('join')}>
+          Join a Server
+        </button>
+      </div>
     </Modal>
   );
 }
@@ -10822,7 +10828,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         />
       ) : null}
       {modal === 'add' ? <AddServerModal onClose={() => setModal(null)} goto={gotoModal} /> : null}
-      {modal === 'create' ? <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} /> : null}
+      {modal === 'create' ? (
+        <CreateServerModal onClose={() => setModal(null)} onSubmit={handleCreateServer} goto={gotoModal} />
+      ) : null}
       {modal === 'join' ? <JoinServerModal onClose={() => setModal(null)} onSubmit={handleJoinServer} goto={gotoModal} /> : null}
       {modal === 'channel' ? (
         <CreateChannelModal

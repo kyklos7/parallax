@@ -10490,6 +10490,16 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .create-server-join { width: 100%; justify-content: center; }
 .create-server-invite-row { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .create-server-invite-title { font-size: 14px; font-weight: 700; color: var(--text-strong); }
+.create-server-more { margin-top: 4px; }
+.create-server-more-hint { font-size: 12px; color: var(--muted, #949ba4); margin: 4px 0 8px; line-height: 1.4; }
+.create-server-more-grid { display: flex; flex-direction: column; gap: 8px; }
+.create-server-for-option { display: flex; align-items: center; gap: 8px; text-align: left; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-normal); cursor: pointer; }
+.create-server-for-option:hover { background: var(--hover); }
+.create-server-for-option.active { border-color: var(--blurple); background: rgba(88,101,242,.12); }
+.create-server-for-emoji { font-size: 20px; flex: 0 0 auto; }
+.create-server-for-copy { display: flex; flex-direction: column; min-width: 0; }
+.create-server-for-copy strong { font-size: 13px; color: var(--text-strong); }
+.create-server-for-copy span { font-size: 11px; color: var(--muted); line-height: 1.3; }
 
 @media (max-width: 760px) {
   .gs-boosts-layout { grid-template-columns: 1fr; }

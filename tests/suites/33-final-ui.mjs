@@ -327,6 +327,29 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.waitForSelector('.server-options', { timeout: 8000 });
       await p.page.locator('.server-option', { hasText: 'Create a server' }).click();
       await p.page.waitForSelector('#server-name', { timeout: 10000 });
+      // "Tell us more about your server" radio cards render and toggle (cosmetic only).
+      await p.page.waitForSelector('[data-testid="create-server-tell-us-more"]', { timeout: 8000 });
+      const more = p.page.locator('[data-testid="create-server-tell-us-more"]');
+      includes(await more.innerText(), 'For a club or community', 'community card label');
+      includes(await more.innerText(), 'For me and my friends', 'friends card label');
+      includes(await more.innerText(), 'Not sure? You can', 'skip hint');
+      eq(await more.locator('[role="radio"]').count(), 2, 'two server-for radio cards');
+      const community = p.page.locator('[data-testid="create-server-for-community"]');
+      const friends = p.page.locator('[data-testid="create-server-for-friends"]');
+      eq(await community.getAttribute('aria-checked'), 'false', 'community starts unchecked');
+      eq(await friends.getAttribute('aria-checked'), 'false', 'friends starts unchecked');
+      await community.click();
+      eq(await community.getAttribute('aria-checked'), 'true', 'community checked after click');
+      eq(await friends.getAttribute('aria-checked'), 'false', 'friends still unchecked');
+      await friends.click();
+      eq(await friends.getAttribute('aria-checked'), 'true', 'friends checked after click');
+      eq(await community.getAttribute('aria-checked'), 'false', 'community unchecked after switching');
+      await friends.click();
+      eq(await friends.getAttribute('aria-checked'), 'false', 'friends toggles off on re-click');
+      await community.click();
+      eq(await community.getAttribute('aria-checked'), 'true', 'community re-checked');
+      await more.locator('.link-btn', { hasText: 'skip this question for now' }).click();
+      eq(await community.getAttribute('aria-checked'), 'false', 'skip link clears the choice');
       await p.page.locator('input[aria-label="Upload server icon"]').setInputFiles([
         { name: 'qa-server-icon.png', mimeType: 'image/png', buffer: tinyPng() },
       ]);
@@ -364,7 +387,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       const names = detail.data.channels.map((c) => c.name);
       assert(names.includes('general'), `blank server missing #general: ${names.join(',')}`);
       eq(names.join(','), 'general', 'blank server has only #general (no starter channels)');
-      return `created ${guildName} with uploaded icon and a blank server (#general only); invite row opens Join a Server; no template picker`;
+      return `created ${guildName} with uploaded icon and a blank server (#general only); invite row opens Join a Server; Tell us more cards render + toggle; no template picker`;
     } finally {
       await p.ctx.close();
     }

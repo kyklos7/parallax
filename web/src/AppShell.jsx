@@ -4833,6 +4833,7 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
   const [name, setName] = useState('');
   const [iconFile, setIconFile] = useState(null);
   const [iconPreview, setIconPreview] = useState('');
+  const [serverFor, setServerFor] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -4931,6 +4932,45 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
             autoFocus
             required
           />
+        </div>
+        <div className="field create-server-more" data-testid="create-server-tell-us-more">
+          <label>TELL US MORE ABOUT YOUR SERVER</label>
+          <div className="create-server-more-hint">
+            In order to help you with your setup, is your new server for just a few friends or a larger community?
+          </div>
+          <div className="create-server-more-grid" role="radiogroup" aria-label="Tell us more about your server">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={serverFor === 'community'}
+              className={`create-server-for-option ${serverFor === 'community' ? 'active' : ''}`}
+              data-testid="create-server-for-community"
+              onClick={() => setServerFor(serverFor === 'community' ? null : 'community')}
+            >
+              <span className="create-server-for-emoji" aria-hidden="true">🌍</span>
+              <span className="create-server-for-copy">
+                <strong>For a club or community</strong>
+                <span>Onboarding, roles and discovery tools for larger groups.</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={serverFor === 'friends'}
+              className={`create-server-for-option ${serverFor === 'friends' ? 'active' : ''}`}
+              data-testid="create-server-for-friends"
+              onClick={() => setServerFor(serverFor === 'friends' ? null : 'friends')}
+            >
+              <span className="create-server-for-emoji" aria-hidden="true">💗</span>
+              <span className="create-server-for-copy">
+                <strong>For me and my friends</strong>
+                <span>A cozy spot with a few channels for you and your crew.</span>
+              </span>
+            </button>
+          </div>
+          <div className="settings-row-hint">
+            Not sure? You can <button type="button" className="link-btn" onClick={() => setServerFor(null)}>skip this question for now</button>.
+          </div>
         </div>
         {error ? <div className="field-error">{error}</div> : null}
         <div className="modal-actions">

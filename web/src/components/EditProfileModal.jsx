@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import { CloseIcon } from '../icons.jsx';
-import { mediaUrl } from '../api.js';
+import { mediaUrl, fetchMyBadges, fetchConnections } from '../api.js';
 import {
   AVATAR_DECORATIONS,
   DISPLAY_NAME_STYLES,
@@ -16,7 +16,7 @@ const BANNER_COLORS = [
   '#9B59B6', '#00A8FC', '#57F287', '#3BA55D', '#5865F2',
 ];
 
-function EditPreviewCard({ user, draft }) {
+function EditPreviewCard({ user, draft, badges = [], connections = [], onOpenFullSettings }) {
   const displayName = draft.displayName || user.displayName || user.username || 'Your Name';
   const accent = draft.accentColor || user.accentColor || '#5865F2';
   const previewUser = {
@@ -50,6 +50,21 @@ function EditPreviewCard({ user, draft }) {
           {user.username}
           {draft.pronouns ? <span className="epp-pronouns"> • {draft.pronouns}</span> : null}
         </div>
+        {badges.length ? (
+          <div className="epp-badges profile-badges" data-testid="epm-preview-badges">
+            {badges.slice(0, 4).map((b) => (
+              <span key={b.id || b.name} className="profile-badge" title={b.name}>
+                <span className="profile-badge-icon">{b.icon || '🏅'}</span>
+              </span>
+            ))}
+            {badges.length > 4 ? <span className="profile-badge profile-badge-more">+{badges.length - 4}</span> : null}
+          </div>
+        ) : null}
+        <div className="epp-action-row">
+          <button type="button" className="epp-message-btn" onClick={() => onOpenFullSettings?.()}>
+            Message
+          </button>
+        </div>
         <div className="epp-section">
           <div className="epp-section-title">Bio</div>
           <div className="epp-bio">
@@ -60,6 +75,19 @@ function EditPreviewCard({ user, draft }) {
             )}
           </div>
         </div>
+        {connections.length ? (
+          <div className="epp-section">
+            <div className="epp-section-title">Connections</div>
+            <div className="epp-connections profile-connections">
+              {connections.slice(0, 4).map((c) => (
+                <span key={c.id || `${c.type}-${c.name}`} className="epp-connection">
+                  <span className="epp-connection-glyph" aria-hidden="true">{(c.type || '?').slice(0, 2).toUpperCase()}</span>
+                  <span className="epp-connection-name">{c.username || c.name || c.type}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <div className="epp-section">
           <div className="epp-section-title">Member Since</div>
           <div className="epp-meta">
@@ -73,7 +101,7 @@ function EditPreviewCard({ user, draft }) {
   );
 }
 
-export default function EditProfileModal({ user, onClose, onSave }) {
+export default function EditProfileModal({ user, onClose, onSave, onOpenFullSettings }) {
   const [draft, setDraft] = useState({
     displayName: user.displayName || user.username || '',
     pronouns: user.pronouns || '',
@@ -86,6 +114,25 @@ export default function EditProfileModal({ user, onClose, onSave }) {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [badges, setBadges] = useState([]);
+  const [connections, setConnections] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMyBadges()
+      .then((rows) => {
+        if (!cancelled) setBadges(Array.isArray(rows) ? rows : rows?.badges || []);
+      })
+      .catch(() => {});
+    fetchConnections()
+      .then((rows) => {
+        if (!cancelled) setConnections(Array.isArray(rows) ? rows.filter((c) => c.visibility !== 0) : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user.id]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -151,9 +198,9 @@ export default function EditProfileModal({ user, onClose, onSave }) {
             {/* Left rail: Nameplate, Avatar & Decoration, Banner Color, Profile
                 Effect & Frame, Display Name Style. */}
             <div className="epm-col epm-col-rail">
-              <button type="button" className="epm-rail-head">
+              <button type="button" className="epm-rail-head" aria-expanded="true">
                 <span>Main Profile</span>
-                <span aria-hidden="true">›</span>
+                <span className="epm-rail-chevron" aria-hidden="true">⌄</span>
               </button>
               <div className="epm-rail-block">
                 <div className="epm-rail-title">Nameplate</div>
@@ -253,7 +300,7 @@ export default function EditProfileModal({ user, onClose, onSave }) {
 
             {/* Middle column: live preview card */}
             <div className="epm-col epm-col-preview">
-              <EditPreviewCard user={user} draft={draft} />
+              <EditPreviewCard user={user} draft={draft} badges={badges} connections={connections} onOpenFullSettings={onOpenFullSettings} />
             </div>
 
             {/* Right column: identity fields */}

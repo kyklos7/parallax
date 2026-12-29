@@ -15251,3 +15251,52 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 }
 .app-card-meta { font-size: 11px; color: var(--muted-2, #949ba4); }
 .apps-revoke-all { margin-top: 4px; }
+
+/* Edit Profile preview enrichments (M4): badges, Message row, connections */
+.epp-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.epp-badges .profile-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--hover-strong, rgba(255, 255, 255, 0.08));
+  max-width: 92px;
+}
+.epp-badges .profile-badge-icon { font-size: 12px; }
+.epp-action-row { display: flex; gap: 6px; margin-top: 2px; }
+.epp-message-btn {
+  flex: 1 1 auto;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--blurple, #5865f2);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.epp-message-btn:hover { filter: brightness(1.08); }
+.epp-connections { display: flex; flex-direction: column; gap: 4px; }
+.epp-connection { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text, #dbdee1); min-width: 0; }
+.epp-connection-glyph {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--hover-strong, rgba(255, 255, 255, 0.08));
+  font-size: 8px;
+  font-weight: 800;
+  color: var(--muted, #96979e);
+}
+.epp-connection-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.epm-rail-chevron { font-size: 14px; line-height: 1; }

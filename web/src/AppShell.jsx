@@ -53,6 +53,7 @@ import ContextMenu from './components/ContextMenu.jsx';
 import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import EditProfileModal from './components/EditProfileModal.jsx';
+import ServerProfileModal from './components/ServerProfileModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
 import BadgesModal from './components/BadgesModal.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
@@ -6002,6 +6003,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [serverProfileEdit, setServerProfileEdit] = useState(null);
   const [hideVoiceNames, setHideVoiceNames] = useState(() => {
     try {
       return localStorage.getItem('hide_voice_names') === '1';
@@ -11181,6 +11183,19 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           toast={showToast}
         />
       ) : null}
+      {serverProfileEdit ? (
+        <ServerProfileModal
+          user={user}
+          guild={serverProfileEdit.guild}
+          member={serverProfileEdit.member}
+          onClose={() => setServerProfileEdit(null)}
+          onSaved={() => {
+            setFriendsNonce((n) => n + 1);
+            reloadGuildDetail?.();
+          }}
+          toast={showToast}
+        />
+      ) : null}
       {guildSettingsOpen && activeGuild ? (
         <GuildSettingsModal
           guild={guildDetail || activeGuild}
@@ -11344,6 +11359,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onEditProfile={() => {
             setProfilePopout(null);
             setEditProfileOpen(true);
+          }}
+          onEditServerProfile={(g) => {
+            setProfilePopout(null);
+            setServerProfileEdit({
+              guild: g,
+              member: profilePopout.member,
+            });
           }}
         />
       ) : null}

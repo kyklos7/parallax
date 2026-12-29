@@ -56,6 +56,7 @@ export default function ProfilePopout({
   canManageRoles = false,
   onOpenBadges = null,
   onEditProfile = null,
+  onEditServerProfile = null,
 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -585,6 +586,16 @@ export default function ProfilePopout({
         {isSelf && onEditProfile ? (
           <button type="button" className="profile-edit-btn" onClick={() => onEditProfile()}>
             Edit Profile
+          </button>
+        ) : null}
+        {onEditServerProfile && guild ? (
+          <button
+            type="button"
+            className="profile-edit-btn profile-edit-server-btn"
+            data-testid="profile-edit-server-btn"
+            onClick={() => onEditServerProfile(guild)}
+          >
+            {isSelf ? 'Edit Server Profile' : 'Server Profile'}
           </button>
         ) : null}
         {onMessage && !isSelf ? (

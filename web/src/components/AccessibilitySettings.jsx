@@ -74,32 +74,37 @@ function ARadio({ name, label, hint, checked, onChange }) {
   );
 }
 
-export default function AccessibilitySettings({ prefs, onChange, messageDisplay, onMessageDisplayChange, onOpenAppearance, toast }) {
-  const [active, setActive] = useState('text-readability');
+export default function AccessibilitySettings({
+  prefs,
+  onChange,
+  messageDisplay,
+  onMessageDisplayChange,
+  onOpenAppearance,
+  toast,
+  initialSection,
+  onSectionChange,
+}) {
+  // Each left-rail item is its own route-like page (Discord shows one
+  // Accessibility section at a time, not a single scrolling page).
+  const initialId = SECTIONS.some((s) => s.id === initialSection) ? initialSection : 'text-readability';
+  const [active, setActive] = useState(initialId);
   const rootRef = useRef(null);
   const p = prefs || {};
   const set = (patch) => onChange(patch);
 
   useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return undefined;
-    const onScroll = () => {
-      const top = root.getBoundingClientRect().top;
-      let current = SECTIONS[0].id;
-      for (const s of SECTIONS) {
-        const el = root.querySelector(`#a11y-${s.id}`);
-        if (el && el.getBoundingClientRect().top - top <= 120) current = s.id;
-      }
-      setActive(current);
-    };
-    root.addEventListener('scroll', onScroll, { passive: true });
-    return () => root.removeEventListener('scroll', onScroll);
-  }, []);
+    if (initialSection && SECTIONS.some((s) => s.id === initialSection)) setActive(initialSection);
+  }, [initialSection]);
 
   function jump(id) {
     setActive(id);
-    const el = rootRef.current?.querySelector(`#a11y-${id}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    onSectionChange?.(id);
+    try {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      if (rootRef.current) rootRef.current.scrollTop = 0;
+    } catch {
+      /* ignore */
+    }
   }
 
   const chatSize = Number(p.chatFontSize) || 16;
@@ -127,22 +132,8 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
 
   return (
     <div className="a11y-root" ref={rootRef} data-testid="accessibility-page">
-      <div className="a11y-subnav" role="tablist" aria-label="Accessibility sections">
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            role="tab"
-            aria-selected={active === s.id}
-            className={`a11y-subnav-item ${active === s.id ? 'active' : ''}`}
-            data-testid={`a11y-subnav-${s.id}`}
-            onClick={() => jump(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
 
+      {active === 'text-readability' ? (
       <div className="a11y-preview-wrap">
         <div className="a11y-preview-title">Preview</div>
         <div className="a11y-preview" aria-hidden="true" data-testid="a11y-preview">
@@ -178,8 +169,9 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
           </div>
         </div>
       </div>
+      ) : null}
 
-      <section id="a11y-text-readability" className="a11y-section">
+      <section id="a11y-text-readability" className="a11y-section" hidden={active !== 'text-readability'}>
         <h3 className="a11y-section-title">Text Readability</h3>
         <ASlide
           label="Text size in chat"
@@ -209,7 +201,7 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
         />
       </section>
 
-      <section id="a11y-visual-density" className="a11y-section">
+      <section id="a11y-visual-density" className="a11y-section" hidden={active !== 'visual-density'}>
         <h3 className="a11y-section-title">Visual Density</h3>
         <div className="a11y-field">
           <div className="a11y-field-label">UI Density</div>
@@ -270,7 +262,7 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
         />
       </section>
 
-      <section id="a11y-color-contrast" className="a11y-section">
+      <section id="a11y-color-contrast" className="a11y-section" hidden={active !== 'color-contrast'}>
         <h3 className="a11y-section-title">Color &amp; Contrast</h3>
         <ASlide
           label="Saturation"
@@ -303,7 +295,7 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
         />
       </section>
 
-      <section id="a11y-reduced-motion" className="a11y-section">
+      <section id="a11y-reduced-motion" className="a11y-section" hidden={active !== 'reduced-motion'}>
         <div className="a11y-related">
           <div className="a11y-related-title">Related Settings</div>
           <button type="button" className="a11y-related-card" onClick={() => onOpenAppearance?.()}>
@@ -371,7 +363,7 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
         </div>
       </section>
 
-      <section id="a11y-audio-reader" className="a11y-section">
+      <section id="a11y-audio-reader" className="a11y-section" hidden={active !== 'audio-reader'}>
         <h3 className="a11y-section-title">Audio &amp; Screen Reader</h3>
         <div className="a11y-field">
           <div className="a11y-field-label">Text-to-Speech rate</div>

@@ -512,6 +512,7 @@ export default function SettingsModal({
 }) {
   const onLogoutLegacyToast = onToast;
   const [section, setSection] = useState(initialSection);
+  const [a11ySection, setA11ySection] = useState('text-readability');
   const [voiceTab, setVoiceTab] = useState('voice');
   const [profileDraft, setProfileDraft] = useState(null);
   const [sectionSearch, setSectionSearch] = useState('');
@@ -682,6 +683,8 @@ export default function SettingsModal({
         onMessageDisplayChange={onMessageDisplayChange}
         onOpenAppearance={() => setSection('appearance')}
         toast={onLogoutLegacyToast}
+        initialSection={a11ySection}
+        onSectionChange={setA11ySection}
       />
     );
   } else if (section === 'profiles') {
@@ -805,18 +808,21 @@ export default function SettingsModal({
                     </button>
                     {s.id === 'accessibility' && section === 'accessibility' ? (
                       <div className="settings-subnav settings-subnav-a11y" role="tablist" aria-label="Accessibility sections">
-                        {['Text Readability', 'Visual Density', 'Color & Contrast', 'Reduced Motion', 'Audio & Screen Reader'].map((label) => (
+                        {[
+                          ['text-readability', 'Text Readability'],
+                          ['visual-density', 'Visual Density'],
+                          ['color-contrast', 'Color & Contrast'],
+                          ['reduced-motion', 'Reduced Motion'],
+                          ['audio-reader', 'Audio & Screen Reader'],
+                        ].map(([id, label]) => (
                           <button
-                            key={label}
+                            key={id}
                             type="button"
                             role="tab"
-                            className="settings-subnav-item"
-                            onClick={() => {
-                              const root = document.querySelector('[data-testid="accessibility-page"]');
-                              const id = label.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
-                              const el = root && root.querySelector(`#a11y-${id}`);
-                              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                            }}
+                            aria-selected={a11ySection === id}
+                            data-testid={`a11y-rail-${id}`}
+                            className={`settings-subnav-item ${a11ySection === id ? 'active' : ''}`}
+                            onClick={() => setA11ySection(id)}
                           >
                             {label}
                           </button>

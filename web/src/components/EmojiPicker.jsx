@@ -218,9 +218,8 @@ export default function EmojiPicker({
   const results = useMemo(() => {
     if (tab === 'custom' || tab === 'stickers' || tab === 'gif') return [];
     if (query.trim()) return searchEmojis(query, 160);
-    // Reaction mode reserves tab 0 for "Frequently Used"; categories start at 1.
-    if (reactionMode) return tab > 0 && categories[tab - 1] ? categories[tab - 1].items : [];
-    return categories[tab] ? categories[tab].items : [];
+    // Tab 0 is always "Frequently Used"; the category tabs start at 1.
+    return tab > 0 && categories[tab - 1] ? categories[tab - 1].items : [];
   }, [query, tab, categories, reactionMode]);
 
   const customResults = useMemo(() => {
@@ -384,76 +383,65 @@ export default function EmojiPicker({
         </div>
       </div>
 
-      <div
-        className="emoji-tabs"
-        role="tablist"
-        aria-label="Emoji categories"
-        style={reactionMode || kindTab !== 'emoji' ? { display: 'none' } : undefined}
-      >
-        {CATEGORY_ICONS.map((icon, idx) => (
+
+      <div className={`emoji-body ${reactionMode ? 'emoji-body-reaction' : ''} ${kindTab === 'gif' || kindTab === 'stickers' ? 'emoji-body-media' : ''}`}>
+        <div className="emoji-rail" role="tablist" aria-label="Picker categories">
           <button
-            key={EMOJI_CATEGORIES[idx]}
+            type="button"
             role="tab"
-            aria-selected={tab === idx && !searching}
-            className={`emoji-tab ${tab === idx && !searching ? 'active' : ''}`}
-            title={EMOJI_CATEGORIES[idx]}
+            aria-selected={!searching && tab === 0}
+            className={`emoji-rail-btn emoji-rail-clock ${!searching && tab === 0 ? 'active' : ''}`}
+            title="Frequently Used"
+            aria-label="Frequently Used"
             onClick={() => {
               setQuery('');
-              setTab(idx);
+              setTab(0);
             }}
           >
-            {icon}
+            <span aria-hidden="true">🕘</span>
           </button>
-        ))}
-        <button
-          role="tab"
-          aria-selected={tab === 'custom' || (searching && customResults.length > 0)}
-          className={`emoji-tab emoji-tab-label ${tab === 'custom' ? 'active' : ''}`}
-          title="Custom emoji"
-          aria-label="Custom emoji"
-          onClick={() => {
-            setQuery('');
-            setTab('custom');
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" fill="currentColor" />
-          </svg>
-        </button>
-      </div>
-
-      <div className={`emoji-body ${reactionMode ? 'emoji-body-reaction' : ''}`}>
-        {reactionMode ? (
-          <div className="emoji-rail" role="tablist" aria-label="Emoji categories">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!searching && tab === 0}
-              className={`emoji-rail-btn ${!searching && tab === 0 ? 'active' : ''}`}
-              title="Frequently Used"
-              onClick={() => {
-                setQuery('');
-                setTab(0);
-              }}
-            >
-              <span aria-hidden="true">🕘</span>
-            </button>
-            {CATEGORY_ICONS.map((icon, idx) => (
+          {(kindTab === 'stickers'
+            ? stickerGroups.map((g, i) => ({ key: g.title, label: g.title, icon: (g.items[0] && g.items[0].url) || null, kind: 'sticker-pack', idx: i }))
+            : kindTab === 'gif'
+              ? []
+              : CATEGORY_ICONS.map((icon, idx) => ({ key: EMOJI_CATEGORIES[idx], label: EMOJI_CATEGORIES[idx], icon, idx }))
+          ).map((entry) =>
+            entry.kind === 'sticker-pack' ? (
               <button
-                key={EMOJI_CATEGORIES[idx]}
+                key={`${entry.key}-${entry.idx}`}
                 type="button"
                 role="tab"
-                aria-selected={!searching && tab === idx + 1}
-                className={`emoji-rail-btn ${!searching && tab === idx + 1 ? 'active' : ''}`}
-                title={EMOJI_CATEGORIES[idx]}
+                aria-selected={false}
+                className="emoji-rail-btn emoji-rail-pack"
+                title={entry.label}
+                aria-label={entry.label}
                 onClick={() => {
                   setQuery('');
-                  setTab(idx + 1);
+                  const first = stickerGroups[entry.idx]?.items?.[0];
+                  if (first) onPickSticker?.(first);
                 }}
               >
-                <span aria-hidden="true">{icon}</span>
+                {entry.icon ? <img src={mediaUrl(entry.icon)} alt="" draggable="false" /> : <span>{entry.idx + 1}</span>}
               </button>
-            ))}
+            ) : (
+              <button
+                key={entry.key}
+                type="button"
+                role="tab"
+                aria-selected={!searching && tab === entry.idx + 1}
+                className={`emoji-rail-btn ${!searching && tab === entry.idx + 1 ? 'active' : ''}`}
+                title={entry.label}
+                aria-label={entry.label}
+                onClick={() => {
+                  setQuery('');
+                  setTab(entry.idx + 1);
+                }}
+              >
+                <span aria-hidden="true">{entry.icon}</span>
+              </button>
+            )
+          )}
+          {kindTab === 'emoji' || reactionMode ? (
             <button
               type="button"
               role="tab"
@@ -468,8 +456,8 @@ export default function EmojiPicker({
             >
               <span aria-hidden="true">＋</span>
             </button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
         <div
           className="emoji-scroll"
           id="emoji-picker-panel"
@@ -542,6 +530,8 @@ export default function EmojiPicker({
                         aria-label={s.name}
                         data-sticker={s.name}
                         data-builtin={s.builtin ? '1' : undefined}
+                        onMouseEnter={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name })}
+                        onFocus={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name })}
                         onClick={() => onPickSticker?.(s)}
                       >
                         <img src={mediaUrl(s.url)} alt={s.name} draggable="false" />
@@ -559,6 +549,12 @@ export default function EmojiPicker({
           )
         ) : tab === 'gif' ? (
           <div className="gif-tab" data-testid="gif-tab">
+            {!query.trim() ? (
+              <div className="gif-strip-row" data-testid="gif-favorites-row">
+                <span className="gif-strip-label">★ Favorites</span>
+                <span className="gif-strip-chevron" aria-hidden="true">›</span>
+              </div>
+            ) : null}
             {gifConfigError ? (
               <div className="gif-status" role="alert">
                 <span>{gifConfigError.message}</span>
@@ -688,32 +684,57 @@ export default function EmojiPicker({
           ) : (
             <div className="emoji-empty">No emoji matched “{query}”.</div>
           )
+        ) : isCategory && tab === 0 ? (
+          <>
+            <div className="emoji-section-title">Frequently Used</div>
+            {grid(reactionFrequent)}
+            {categories.map((cat) => (
+              <React.Fragment key={cat.name}>
+                <div className="emoji-section-title">{cat.name}</div>
+                {grid(cat.items)}
+              </React.Fragment>
+            ))}
+          </>
         ) : (
           <>
-            {isCategory && tab === 0 ? (
-              <>
-                <div className="emoji-section-title">Frequently used</div>
-                {grid(reactionFrequent)}
-              </>
-            ) : null}
-            <div className="emoji-section-title">{EMOJI_CATEGORIES[tab]}</div>
+            <div className="emoji-section-title">{EMOJI_CATEGORIES[tab - 1]}</div>
             {grid(results)}
           </>
         )}
         </div>
       </div>
 
+      {kindTab === 'emoji' ? (
+        <div className="emoji-unlock-bar" data-testid="emoji-unlock-bar">
+          <span>Unlock every emoji because they&apos;re all free here</span>
+          <span className="emoji-unlock-star" aria-hidden="true">☆</span>
+        </div>
+      ) : null}
       <div className={`emoji-picker-foot ${reactionMode ? 'emoji-picker-foot-reaction' : ''}`}>
-        {reactionMode ? (
+        {reactionMode || kindTab === 'emoji' ? (
           <span className="emoji-foot-preview">
             {reactionPreview ? (
               <>
                 <span className="emoji-foot-char">{reactionPreview.e}</span>
-                <span className="emoji-foot-name">:{reactionPreview.n}:</span>
+                <span className="emoji-foot-meta">
+                  <span className="emoji-foot-name">:{reactionPreview.n}:</span>
+                  <span className="emoji-foot-sub">
+                    {reactionPreview.custom ? 'Custom emoji' : 'From Frequently Used'}
+                  </span>
+                </span>
               </>
             ) : (
               <span className="emoji-foot-name">Pick a reaction</span>
             )}
+          </span>
+        ) : null}
+        {kindTab === 'stickers' && hoverItem ? (
+          <span className="emoji-foot-preview">
+            <span className="emoji-foot-char">{hoverItem.e || '🙂'}</span>
+            <span className="emoji-foot-meta">
+              <span className="emoji-foot-name">{hoverItem.name || hoverItem.n || 'Sticker'}</span>
+              <span className="emoji-foot-sub">Sticker</span>
+            </span>
           </span>
         ) : null}
         {reactionMode ? (

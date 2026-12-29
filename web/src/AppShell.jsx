@@ -40,6 +40,7 @@ import {
   ThreadIcon,
   InboxIcon,
   PollIcon,
+  ScheduleIcon,
 } from './icons.jsx';
 import EmojiPicker from './components/EmojiPicker.jsx';
 import MessageComponents from './components/MessageComponents.jsx';
@@ -2415,6 +2416,7 @@ function Chat({
   const [highlightId, setHighlightId] = useState(null);
   const [pollOpen, setPollOpen] = useState(false);
   const [composerMenu, setComposerMenu] = useState(false);
+  const [useAppsOpen, setUseAppsOpen] = useState(false);
   const [showJump, setShowJump] = useState(false);
   const [scrollMarks, setScrollMarks] = useState([]);
   const [timeSuggest, setTimeSuggest] = useState(false);
@@ -3893,6 +3895,51 @@ function Chat({
             />
           </div>
         ) : null}
+        {useAppsOpen ? (
+          <div className="composer-apps-pop" role="dialog" aria-label="Use Apps" data-testid="composer-use-apps-pop">
+            <div className="composer-apps-head">
+              <span>Use Apps</span>
+              <button type="button" className="composer-apps-close" aria-label="Close apps" onClick={() => setUseAppsOpen(false)}>×</button>
+            </div>
+            {installedApps.length ? (
+              <div className="composer-apps-list">
+                {installedApps.map((inst) => {
+                  const app = (inst && inst.app) || inst || {};
+                  const appId = inst.applicationId || app.applicationId || app.id;
+                  const cmds = (inst && inst.commands) || [];
+                  return (
+                    <div key={appId || app.name} className="composer-apps-group">
+                      <div className="composer-apps-app">
+                        <span className="composer-apps-icon"><SparkleIcon size={14} /></span>
+                        <span>{app.name || 'App'}</span>
+                      </div>
+                      {cmds.length ? (
+                        cmds.map((c) => (
+                          <button
+                            key={c.name}
+                            type="button"
+                            className="composer-apps-cmd"
+                            onClick={() => {
+                              setUseAppsOpen(false);
+                              insertAtCursor(`/${c.name} `);
+                            }}
+                          >
+                            /{c.name}
+                            {c.description ? <span>{c.description}</span> : null}
+                          </button>
+                        ))
+                      ) : (
+                        <div className="composer-apps-empty">No commands</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="composer-apps-empty">No apps are installed in this server yet.</div>
+            )}
+          </div>
+        ) : null}
         {timeSuggest ? (
           <div className="command-menu time-menu" role="listbox" aria-label="Insert timestamp" data-testid="time-helper">
             {[
@@ -4073,6 +4120,19 @@ function Chat({
                 <ClipIcon size={18} />
                 <span>Upload a File</span>
               </button>
+              {!isDm && onCreateThread ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setComposerMenu(false);
+                    onCreateThread(null);
+                  }}
+                >
+                  <ThreadIcon size={18} />
+                  <span>Create Thread</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -4095,6 +4155,35 @@ function Chat({
                 <EyeOffIcon size={18} />
                 <span>Spoiler</span>
               </button>
+              {!isDm ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="composer-use-apps"
+                  onClick={() => {
+                    setComposerMenu(false);
+                    setUseAppsOpen(true);
+                  }}
+                >
+                  <SparkleIcon size={18} />
+                  <span>Use Apps</span>
+                </button>
+              ) : null}
+              {!isDm ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="composer-schedule-msg"
+                  onClick={() => {
+                    setComposerMenu(false);
+                    setScheduleDraft(draft && draft.trim() ? draft : ' ');
+                  }}
+                >
+                  <ScheduleIcon size={18} />
+                  <span>Schedule Message</span>
+                  <span className="composer-menu-caret" aria-hidden="true">›</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 role="menuitem"
@@ -4107,7 +4196,7 @@ function Chat({
                 }}
               >
                 <MicIcon size={18} />
-                <span>Voice Message</span>
+                <span>Record Voice Message</span>
               </button>
             </div>
           ) : null}

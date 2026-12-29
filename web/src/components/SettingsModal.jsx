@@ -30,6 +30,7 @@ import NotificationsSettingsSection from './NotificationsSettings.jsx';
 import BadgesSection from './BadgesSection.jsx';
 import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
+import AccessibilitySettings from './AccessibilitySettings.jsx';
 import { AccountPage, AccountStatusBlock, FamilyCenterBlock, DataPrivacyPage, MessagingPermissionsPage } from './UserSettingsPages.jsx';
 import { SystemPage, LanguageTimePage, DeveloperPage } from './SystemSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
@@ -673,137 +674,15 @@ export default function SettingsModal({
       saveAppearancePrefs(next);
       savedAppearanceRef.current = next;
     };
-    const densityOptions = [
-      { id: 'compact', label: 'Compact' },
-      { id: 'default', label: 'Default' },
-      { id: 'spacious', label: 'Spacious' },
-    ];
-    const chatSize = Number(appearanceDraft.chatFontSize) || 16;
     content = (
-      <div className="settings-section">
-        <div className="a11y-preview" aria-hidden="true" data-testid="a11y-preview">
-          <div className="a11y-preview-row">
-            <span className="a11y-preview-avatar" />
-            <div className="a11y-preview-body">
-              <div className="a11y-preview-name">
-                Your Name <span className="a11y-preview-time">Today at 12:42 AM</span>
-              </div>
-              <div className="a11y-preview-msg">
-                What happened to all the beans? <span className="a11y-preview-reactions">🎉 3 ❤️ 1</span>
-              </div>
-            </div>
-          </div>
-          <div className="a11y-preview-row">
-            <span className="a11y-preview-avatar" />
-            <div className="a11y-preview-body">
-              <div className="a11y-preview-name">
-                Your Name <span className="a11y-preview-time">Today at 12:42 AM</span>
-              </div>
-              <div className="a11y-preview-msg">
-                here&apos;s a link <a href="#" onClick={(e) => e.preventDefault()}>https://parallax.kyklos.dev/accessibility</a>
-                <span className="a11y-preview-button">Example Button</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="settings-subhead">Text Readability</div>
-        <div className="field">
-          <label htmlFor="a11y-chat-size">
-            TEXT SIZE IN CHAT — {chatSize}px
-          </label>
-          <input
-            id="a11y-chat-size"
-            type="range"
-            min="12"
-            max="24"
-            step="1"
-            value={chatSize}
-            onChange={(e) => applyNow({ chatFontSize: Number(e.target.value) })}
-          />
-          <div className="a11y-ticks" aria-hidden="true">
-            <span>12px</span>
-            <span>14px</span>
-            <span>16px</span>
-            <span>20px</span>
-            <span>24px</span>
-          </div>
-          <div className="settings-row-hint">Adjust the size of the chat font.</div>
-        </div>
-        <ToggleRow
-          label="Always underline links"
-          hint="Make links stand out more."
-          checked={!!appearanceDraft.underlineLinks}
-          onChange={(v) => applyNow({ underlineLinks: v })}
-        />
-        <ToggleRow
-          label="Display Name Styles"
-          hint="Enable display name styles — including font, effect, and color — across Parallax."
-          checked={appearanceDraft.displayNameStyles !== false}
-          onChange={(v) => applyNow({ displayNameStyles: v })}
-        />
-
-        <div className="settings-subhead">Visual Density</div>
-        <div className="field">
-          <label>UI DENSITY</label>
-          <div className="a11y-density" role="radiogroup" aria-label="UI Density">
-            {densityOptions.map((d) => (
-              <label key={d.id} className="a11y-radio">
-                <input
-                  type="radio"
-                  name="a11y-density"
-                  value={d.id}
-                  checked={(appearanceDraft.density || 'default') === d.id}
-                  onChange={() => applyNow({ density: d.id })}
-                />
-                <span>{d.label}</span>
-              </label>
-            ))}
-          </div>
-          <div className="settings-row-hint">Adjust the space between server, channel, and member lists.</div>
-        </div>
-        <div className="field">
-          <label>CHAT MESSAGE DISPLAY</label>
-          <div className="a11y-density" role="radiogroup" aria-label="Chat Message Display">
-            {[
-              { id: 'cozy', label: 'Cozy' },
-              { id: 'compact', label: 'Compact' },
-            ].map((d) => (
-              <label key={d.id} className="a11y-radio">
-                <input
-                  type="radio"
-                  name="a11y-message-display"
-                  value={d.id}
-                  checked={(messageDisplay || 'cozy') === d.id}
-                  onChange={() => onMessageDisplayChange?.(d.id)}
-                />
-                <span>{d.label}</span>
-              </label>
-            ))}
-          </div>
-          <div className="settings-row-hint">Change the appearance of chat messages.</div>
-        </div>
-
-        <div className="settings-subhead">Contrast &amp; Motion</div>
-        <ToggleRow
-          label="High contrast mode"
-          hint="Stronger borders, brighter text and high-visibility focus rings."
-          checked={!!appearanceDraft.highContrast}
-          onChange={(v) => {
-            applyNow({ highContrast: v });
-            onLogoutLegacyToast?.(v ? 'High contrast enabled' : 'High contrast disabled', 'success');
-          }}
-        />
-        <ToggleRow
-          label="Reduce motion"
-          hint="Turn off drifting artwork and non-essential animations."
-          checked={!!appearanceDraft.reduceMotion}
-          onChange={(v) => applyNow({ reduceMotion: v })}
-        />
-        <p className="settings-muted">
-          Font and contrast follow the theme you picked in Appearance. Keyboard and screen-reader labels are enabled across the app.
-        </p>
-      </div>
+      <AccessibilitySettings
+        prefs={appearanceDraft}
+        onChange={applyNow}
+        messageDisplay={messageDisplay}
+        onMessageDisplayChange={onMessageDisplayChange}
+        onOpenAppearance={() => setSection('appearance')}
+        toast={onLogoutLegacyToast}
+      />
     );
   } else if (section === 'profiles') {
     content = (
@@ -924,6 +803,26 @@ export default function SettingsModal({
                       <span className="settings-nav-icon">{s.icon}</span>
                       <span>{s.label}</span>
                     </button>
+                    {s.id === 'accessibility' && section === 'accessibility' ? (
+                      <div className="settings-subnav settings-subnav-a11y" role="tablist" aria-label="Accessibility sections">
+                        {['Text Readability', 'Visual Density', 'Color & Contrast', 'Reduced Motion', 'Audio & Screen Reader'].map((label) => (
+                          <button
+                            key={label}
+                            type="button"
+                            role="tab"
+                            className="settings-subnav-item"
+                            onClick={() => {
+                              const root = document.querySelector('[data-testid="accessibility-page"]');
+                              const id = label.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
+                              const el = root && root.querySelector(`#a11y-${id}`);
+                              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                     {s.id === 'voice' && section === 'voice' ? (
                       <div className="settings-subnav" role="tablist" aria-label="Voice & Video sections">
                         {VOICE_TABS.map((t) => (

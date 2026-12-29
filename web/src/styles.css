@@ -5260,10 +5260,10 @@ a:hover {
 }
 .cc-section-title {
   margin: 16px 0 10px;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 16px;
+  line-height: 20px;
   font-weight: 700;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--text-strong);
 }
 .cc-type-list {
@@ -15633,3 +15633,87 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   font-weight: 600;
 }
 .gif-favorites-grid { padding: 2px 0 4px; }
+
+/* Sticker picker: Ko-fi button, category rail, pack tiles, Frequently Used (pass-6 polish). */
+.emoji-rail-cat { font-size: 11px; font-weight: 800; letter-spacing: 0.02em; }
+.emoji-rail-cat-url { color: #dbdee1; }
+.emoji-foot-kofi {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #7aa2ff;
+  cursor: pointer;
+  flex: none;
+}
+.emoji-foot-kofi:hover, .emoji-foot-kofi.open { background: rgba(255, 255, 255, 0.08); }
+.emoji-foot-kofi-dot {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fee75c;
+}
+.sticker-kofi-panel {
+  position: absolute;
+  right: 8px;
+  bottom: 46px;
+  z-index: 6;
+  width: 240px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #111214;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sticker-kofi-title { color: var(--text-strong, #f2f3f5); font-size: 13px; font-weight: 700; }
+.sticker-kofi-sub { color: var(--muted, #949ba4); font-size: 12px; line-height: 1.35; }
+.sticker-kofi-link {
+  margin-top: 4px;
+  align-self: flex-start;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #5865f2;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.sticker-pack-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 8px;
+}
+.sticker-pack-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #2b2d31;
+  color: #dbdee1;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sticker-pack-tile img { width: 22px; height: 22px; object-fit: contain; }
+.sticker-pack-tile.active, .sticker-pack-tile:hover { border-color: rgba(255, 255, 255, 0.2); background: #383a40; }
+.sticker-grid-recent { opacity: 0.95; }
+.gif-frequently { padding-bottom: 6px; }
+.gif-frequently-head { cursor: default; }
+.gif-frequently-grid { padding: 2px 0 4px; }
+.gif-strip-clock { color: var(--muted, #949ba4); font-size: 12px; }
+.gif-frequently-empty { padding: 2px 4px 8px; color: var(--muted, #949ba4); font-size: 12px; }

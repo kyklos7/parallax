@@ -448,7 +448,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.waitForSelector('.emoji-picker', { timeout: 10000 });
       await p.page.waitForSelector('.sticker-cell', { timeout: 10000 });
       eq(await p.page.inputValue('.emoji-search input'), '', 'sticker search starts empty');
-      eq(await p.page.locator('.emoji-search input').getAttribute('placeholder'), 'Search stickers', 'sticker search placeholder');
+      eq(await p.page.locator('.emoji-search input').getAttribute('placeholder'), 'Find the perfect sticker', 'sticker search placeholder');
       const all = await p.page.locator('.sticker-cell').count();
       assert(all >= 16, `expected the built-in sticker packs, got ${all}`);
       await p.page.fill('.emoji-search input', 'rocket');

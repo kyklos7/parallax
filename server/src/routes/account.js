@@ -413,7 +413,7 @@ router.get('/api/users/@me/export', authRequired, (req, res) => {
 const CONNECTION_TYPES = new Set([
   'github', 'steam', 'twitch', 'youtube', 'x', 'twitter', 'spotify', 'reddit', 'tiktok',
   'roblox', 'epic', 'riot', 'blizzard', 'xbox', 'playstation', 'facebook', 'google',
-  'amazonmusic', 'bluesky', 'crunchyroll', 'website', 'other',
+  'amazonmusic', 'bluesky', 'crunchyroll', 'battlenet', 'bungie', 'letterboxd', 'paypal', 'ebay', 'website', 'other',
 ]);
 
 function connectionPublic(row) {

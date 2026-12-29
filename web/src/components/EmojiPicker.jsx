@@ -112,6 +112,41 @@ function saveGifFavorites(list) {
   }
 }
 
+const GIF_RECENT_KEY = 'parallax_gif_recents';
+const STICKER_RECENT_KEY = 'parallax_sticker_recents';
+const STICKER_CATEGORIES = [
+  { key: 'url', label: 'URL', glyph: 'URL' },
+  { key: 'creator', label: 'Creator Packs', glyph: 'A' },
+  { key: 'featured', label: 'Featured', glyph: '★' },
+  { key: 'gaming', label: 'Gaming', glyph: 'G' },
+  { key: 'anime', label: 'Anime', glyph: '🖼' },
+  { key: 'memes', label: 'Memes', glyph: 'R' },
+  { key: 'linked', label: 'Linked', glyph: '🔗' },
+];
+const STICKER_PACK_CATEGORY = { 'Parallax Pals': 'featured', 'Space Junk': 'gaming', 'Server Stickers': 'creator' };
+
+function loadRecentMedia(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(raw) ? raw.filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecentMedia(key, item, max = 12) {
+  if (!item) return [];
+  try {
+    const prev = loadRecentMedia(key);
+    const keyOf = (x) => x.id || x.slug || x.url || x.name;
+    const next = [item, ...prev.filter((x) => keyOf(x) !== keyOf(item))].slice(0, max);
+    localStorage.setItem(key, JSON.stringify(next));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
 export default function EmojiPicker({
   onPick,
   onPickSticker,
@@ -148,8 +183,13 @@ export default function EmojiPicker({
   const [gifReload, setGifReload] = useState(0);
   const [gifPack, setGifPack] = useState(null); // active pack id or null
   const [gifFavorites, setGifFavorites] = useState(() => loadGifFavorites());
-  const [gifFavoritesOpen, setGifFavoritesOpen] = useState(true);
+  const [gifFavoritesOpen, setGifFavoritesOpen] = useState(() => loadGifFavorites().length > 0);
   const [gifPackThumbs, setGifPackThumbs] = useState({});
+  const [gifRecents, setGifRecents] = useState(() => loadRecentMedia(GIF_RECENT_KEY));
+  const [stickerRecents, setStickerRecents] = useState(() => loadRecentMedia(STICKER_RECENT_KEY));
+  const [stickerPack, setStickerPack] = useState(() => 'all');
+  const [stickerCategory, setStickerCategory] = useState('');
+  const [stickerKofiOpen, setStickerKofiOpen] = useState(false);
   const gifReqRef = useRef(0);
   const gifPackObj = gifPack ? GIF_PACKS.find((p) => p.id === gifPack) || null : null;
 
@@ -286,8 +326,15 @@ export default function EmojiPicker({
             ...prev,
           ];
       saveGifFavorites(next);
+      if (next.length) setGifFavoritesOpen(true);
       return next;
     });
+  }
+
+  function pickSticker(s) {
+    if (!s) return;
+    setStickerRecents(pushRecentMedia(STICKER_RECENT_KEY, { id: s.id, name: s.name, url: s.url, pack: s.pack || s.description || 'Stickers' }));
+    onPickSticker?.(s);
   }
 
   function handleGifClick(item, url, shiftKey) {
@@ -296,6 +343,7 @@ export default function EmojiPicker({
       onPickGif?.(url, { insertOnly: true });
       return;
     }
+    setGifRecents(pushRecentMedia(GIF_RECENT_KEY, item));
     // Fire-and-forget share ping — only on send, never on insert.
     shareGif(item && item.slug, query.trim());
     onPickGif?.(url, { insertOnly: false });
@@ -335,8 +383,35 @@ export default function EmojiPicker({
     }
     const serverStickers = (stickers || []).filter(matches);
     if (serverStickers.length) groups.push({ title: 'Server Stickers', items: serverStickers, builtin: false });
+    if (stickerCategory) {
+      return groups.filter((g) => (STICKER_PACK_CATEGORY[g.title] || 'featured') === stickerCategory);
+    }
+    if (stickerPack !== 'all') {
+      const title = stickerPack === 'server' ? 'Server Stickers' : stickerPack;
+      return groups.filter((g) => g.title === title);
+    }
     return groups;
-  }, [builtinStickers, stickers, query]);
+  }, [builtinStickers, stickers, query, stickerPack, stickerCategory]);
+
+  const stickerPackTitles = useMemo(() => {
+    const titles = [];
+    const seen = new Set();
+    for (const s of builtinStickers || []) {
+      const t = s.pack || s.description || 'Stickers';
+      if (!seen.has(t)) { seen.add(t); titles.push({ key: t, label: t, icon: s.url || null }); }
+    }
+    const firstServer = (stickers || [])[0];
+    if (firstServer) titles.push({ key: 'server', label: 'Server Stickers', icon: firstServer.url || null });
+    return titles;
+  }, [builtinStickers, stickers]);
+
+  const stickerRecentItems = useMemo(() => {
+    const all = [...(builtinStickers || []), ...(stickers || [])];
+    return (stickerRecents || [])
+      .map((r) => all.find((s) => s.id === r.id) || r)
+      .filter(Boolean)
+      .slice(0, 8);
+  }, [stickerRecents, builtinStickers, stickers]);
 
   const stickerCount = useMemo(
     () => stickerGroups.reduce((n, g) => n + g.items.length, 0),
@@ -474,7 +549,7 @@ export default function EmojiPicker({
               tab === 'gif'
                 ? 'Search KLIPY'
                 : tab === 'stickers'
-                  ? 'Search stickers'
+                  ? 'Find the perfect sticker'
                   : reactionMode
                     ? 'Find the perfect reaction'
                     : 'Search emoji'
@@ -496,39 +571,44 @@ export default function EmojiPicker({
           <button
             type="button"
             role="tab"
-            aria-selected={!searching && tab === 0}
-            className={`emoji-rail-btn emoji-rail-clock ${!searching && tab === 0 ? 'active' : ''}`}
+            aria-selected={!searching && tab === 0 && !(kindTab === 'stickers' && stickerCategory)}
+            className={`emoji-rail-btn emoji-rail-clock ${!searching && tab === 0 && !(kindTab === 'stickers' && stickerCategory) ? 'active' : ''}`}
             title="Frequently Used"
             aria-label="Frequently Used"
             onClick={() => {
               setQuery('');
               setTab(0);
+              if (kindTab === 'stickers') {
+                setStickerCategory('');
+                setStickerPack('all');
+              }
             }}
           >
             <span aria-hidden="true">🕘</span>
           </button>
           {(kindTab === 'stickers'
-            ? stickerGroups.map((g, i) => ({ key: g.title, label: g.title, icon: (g.items[0] && g.items[0].url) || null, kind: 'sticker-pack', idx: i }))
+            ? STICKER_CATEGORIES.map((c, idx) => ({ key: c.key, label: c.label, glyph: c.glyph, kind: 'sticker-cat', cat: c.key, idx }))
             : kindTab === 'gif'
               ? []
               : CATEGORY_ICONS.map((icon, idx) => ({ key: EMOJI_CATEGORIES[idx], label: EMOJI_CATEGORIES[idx], icon, idx }))
           ).map((entry) =>
-            entry.kind === 'sticker-pack' ? (
+            entry.kind === 'sticker-cat' ? (
               <button
-                key={`${entry.key}-${entry.idx}`}
+                key={entry.key}
                 type="button"
                 role="tab"
-                aria-selected={false}
-                className="emoji-rail-btn emoji-rail-pack"
+                aria-selected={!searching && stickerCategory === entry.cat}
+                className={`emoji-rail-btn emoji-rail-cat emoji-rail-cat-${entry.cat} ${!searching && stickerCategory === entry.cat ? 'active' : ''}`}
                 title={entry.label}
                 aria-label={entry.label}
+                data-testid={`sticker-cat-${entry.cat}`}
                 onClick={() => {
                   setQuery('');
-                  const first = stickerGroups[entry.idx]?.items?.[0];
-                  if (first) onPickSticker?.(first);
+                  setStickerPack('all');
+                  setStickerCategory(entry.cat);
                 }}
               >
-                {entry.icon ? <img src={mediaUrl(entry.icon)} alt="" draggable="false" /> : <span>{entry.idx + 1}</span>}
+                <span aria-hidden="true">{entry.glyph}</span>
               </button>
             ) : (
               <button
@@ -625,6 +705,57 @@ export default function EmojiPicker({
           builtinStickers.length || stickers.length ? (
             stickerCount ? (
             <>
+              {!searching && stickerCategory ? (
+                <div className="emoji-section-title" data-testid="sticker-cat-title">
+                  {STICKER_CATEGORIES.find((c) => c.key === stickerCategory)?.label || 'Stickers'}
+                </div>
+              ) : null}
+              {!searching && !stickerCategory && stickerRecentItems.length ? (
+                <>
+                  <div className="emoji-section-title">Frequently Used</div>
+                  <div className="sticker-grid sticker-grid-recent" data-testid="sticker-recent-grid">
+                    {stickerRecentItems.map((s) => (
+                      <button
+                        key={`recent-${s.id || s.name}`}
+                        type="button"
+                        className="sticker-cell"
+                        title={s.name}
+                        aria-label={s.name}
+                        data-sticker={s.name}
+                        data-recent="1"
+                        onClick={() => pickSticker(s)}
+                      >
+                        <img src={mediaUrl(s.url)} alt={s.name} draggable="false" />
+                        <span>{s.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {!searching && !stickerCategory && stickerPackTitles.length ? (
+                <div className="sticker-pack-row" data-testid="sticker-packs" role="tablist" aria-label="Sticker packs">
+                  {stickerPackTitles.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={stickerPack === p.key}
+                      className={`sticker-pack-tile ${stickerPack === p.key ? 'active' : ''}`}
+                      data-testid={`sticker-pack-${p.key}`}
+                      title={p.label}
+                      onClick={() => setStickerPack((prev) => (prev === p.key ? 'all' : p.key))}
+                    >
+                      {p.icon ? <img src={mediaUrl(p.icon)} alt="" draggable="false" /> : null}
+                      <span>{p.label}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {!searching && stickerCategory && !stickerCount ? (
+                <div className="emoji-empty" data-testid="sticker-cat-empty">
+                  Nothing in {STICKER_CATEGORIES.find((c) => c.key === stickerCategory)?.label || 'this category'} yet.
+                </div>
+              ) : null}
               {stickerGroups.map((group) => (
                 <React.Fragment key={group.title}>
                   <div className="emoji-section-title">{group.title}</div>
@@ -640,7 +771,7 @@ export default function EmojiPicker({
                         data-builtin={s.builtin ? '1' : undefined}
                         onMouseEnter={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name, pack: group.title, url: s.url })}
                         onFocus={() => setHoverItem({ e: s.icon || '🙂', name: s.name, n: s.name, pack: group.title, url: s.url })}
-                        onClick={() => onPickSticker?.(s)}
+                        onClick={() => pickSticker(s)}
                       >
                         <img src={mediaUrl(s.url)} alt={s.name} draggable="false" />
                         <span>{s.name}</span>
@@ -739,6 +870,38 @@ export default function EmojiPicker({
                     </div>
                   )
                 ) : null}
+              </div>
+            ) : null}
+            {!gifPackObj && !query.trim() ? (
+              <div className="gif-frequently" data-testid="gif-frequently-used">
+                <div className="gif-strip-row gif-frequently-head">
+                  <span className="gif-strip-clock" aria-hidden="true">🕘</span>
+                  <span className="gif-strip-label">Frequently Used</span>
+                </div>
+                {gifRecents.length ? (
+                <div className="gif-grid gif-frequently-grid">
+                  {gifRecents.map((item, idx) => (
+                    <div className="gif-cell-wrap" key={`freq-${item.id || item.slug || idx}`}>
+                      <button
+                        type="button"
+                        className="gif-cell"
+                        title={item.title || 'GIF'}
+                        aria-label={item.title || 'GIF'}
+                        data-testid="gif-frequent-item"
+                        onClick={(e) => handleGifClick(item, item.url, e.shiftKey)}
+                      >
+                        {item.previewUrl || item.url ? (
+                          <GifThumb previewUrl={item.previewUrl} fallbackUrl={item.url} title={item.title} />
+                        ) : (
+                          <span className="gif-fallback">GIF</span>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                ) : (
+                  <div className="gif-frequently-empty">GIFs you send show up here.</div>
+                )}
               </div>
             ) : null}
             {gifConfigError ? (
@@ -867,7 +1030,7 @@ export default function EmojiPicker({
                     : 'No trending GIFs right now.'}
               </div>
             )}
-            {!gifPackObj && !query.trim() ? (
+            {!query.trim() ? (
               <div className="gif-pack-strip" data-testid="gif-packs" role="tablist" aria-label="GIF packs">
                 {GIF_PACKS.map((pk) => (
                   <button
@@ -972,6 +1135,25 @@ export default function EmojiPicker({
             )}
           </span>
         ) : null}
+        {kindTab === 'stickers' ? (
+          <button
+            type="button"
+            className={`emoji-foot-kofi ${stickerKofiOpen ? 'open' : ''}`}
+            data-testid="sticker-kofi-btn"
+            aria-label="Ko-fi"
+            aria-expanded={stickerKofiOpen}
+            title="Ko-fi"
+            onClick={() => setStickerKofiOpen((v) => !v)}
+          >
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+              <path
+                fill="currentColor"
+                d="M4 4h13a2 2 0 0 1 2 2v2h1.5A2.5 2.5 0 0 1 23 10.5v2A2.5 2.5 0 0 1 20.5 15H19a6 6 0 0 1-5.6 4H11l-1.6 2.8A1 1 0 0 1 8.1 22L9.6 19H8a4 4 0 0 1-4-4V4zm15 9h1.5a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 0-.5-.5H19v3zM8 2.5l1.2 1.7L10.5 3l.7 1.9h1.6L14 3l1.3 1.2L16.5 2.5l.8 1.9-1.5 1.4H7.2L5.7 4.4 6.5 2.5H8z"
+              />
+            </svg>
+            <span className="emoji-foot-kofi-dot" aria-hidden="true" />
+          </button>
+        ) : null}
         {kindTab === 'stickers' && hoverItem ? (
           <span className="emoji-foot-preview sticker-foot-preview" data-testid="sticker-preview-card">
             {hoverItem.url ? (
@@ -986,6 +1168,21 @@ export default function EmojiPicker({
               </span>
             </span>
           </span>
+        ) : null}
+        {kindTab === 'stickers' && stickerKofiOpen ? (
+          <div className="sticker-kofi-panel" data-testid="sticker-kofi-panel" role="dialog" aria-label="Ko-fi">
+            <span className="sticker-kofi-title">Support the artist on Ko-fi</span>
+            <span className="sticker-kofi-sub">Parallax sticker packs are community-made. Ko-fi is where the artists take tips.</span>
+            <a
+              className="sticker-kofi-link"
+              href="https://ko-fi.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+            >
+              Open Ko-fi
+            </a>
+          </div>
         ) : null}
         {reactionMode ? (
           <button

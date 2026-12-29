@@ -109,6 +109,11 @@ const ROLE_LINK_BRANDS = [
   { type: 'xbox', label: 'Xbox', color: '#107c10' },
   { type: 'playstation', label: 'PlayStation', color: '#003791' },
   { type: 'riot', label: 'Riot Games', color: '#d32936' },
+  { type: 'bungie', label: 'Bungie', color: '#ffffff' },
+  { type: 'letterboxd', label: 'Letterboxd', color: '#00e054' },
+  { type: 'paypal', label: 'PayPal', color: '#003087' },
+  { type: 'ebay', label: 'eBay', color: '#e53238' },
+  { type: 'website', label: 'Website', color: '#4e5058' },
 ];
 
 

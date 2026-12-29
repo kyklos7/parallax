@@ -1164,6 +1164,11 @@ const CONNECTION_BRANDS = [
   { type: 'amazonmusic', label: 'Amazon Music', color: '#1f6f5c' },
   { type: 'bluesky', label: 'Bluesky', color: '#0285ff' },
   { type: 'crunchyroll', label: 'Crunchyroll', color: '#f47521' },
+  { type: 'battlenet', label: 'Battle.net', color: '#009ae4' },
+  { type: 'bungie', label: 'Bungie', color: '#ffffff' },
+  { type: 'letterboxd', label: 'Letterboxd', color: '#00e054' },
+  { type: 'paypal', label: 'PayPal', color: '#003087' },
+  { type: 'ebay', label: 'eBay', color: '#e53238' },
   { type: 'website', label: 'Website', glyph: 'WWW', color: '#4e5058' },
   { type: 'other', label: 'Other', glyph: '+', color: '#4e5058' },
 ];

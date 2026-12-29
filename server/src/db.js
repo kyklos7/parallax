@@ -829,6 +829,12 @@ export const BUILTIN_STICKERS = [
 if (db.pragma('user_version', { simple: true }) < 24) {
   const migrate = db.transaction(() => {
     addColumn('guild_members', 'join_method', 'join_method TEXT');
+    addColumn('soundboard_sounds', 'related_emoji', 'related_emoji TEXT');
+    addColumn('stickers', 'related_emoji', 'related_emoji TEXT');
+    addColumn('roles', 'style', "style TEXT NOT NULL DEFAULT 'solid'");
+    addColumn('guilds', 'join_mode', "join_mode TEXT NOT NULL DEFAULT 'invite'");
+    addColumn('guilds', 'community', 'community INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'apply_from_profile', 'apply_from_profile INTEGER NOT NULL DEFAULT 0');
     db.pragma('user_version = 24');
   });
   migrate();
@@ -893,16 +899,6 @@ if (hasColumn('stickers', 'builtin')) {
     });
   });
   tx();
-}
-
-if (db.pragma('user_version', { simple: true }) < 23) {
-  const migrate = db.transaction(() => {
-    addColumn('soundboard_sounds', 'related_emoji', 'related_emoji TEXT');
-    addColumn('stickers', 'related_emoji', 'related_emoji TEXT');
-    addColumn('roles', 'style', "style TEXT NOT NULL DEFAULT 'solid'");
-    db.pragma('user_version = 23');
-  });
-  migrate();
 }
 
 if (db.pragma('user_version', { simple: true }) < 21) {

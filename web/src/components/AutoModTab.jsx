@@ -108,6 +108,62 @@ function draftPayload(d) {
   };
 }
 
+
+const PRESET_CARDS = [
+  {
+    id: 'mention-spam',
+    icon: '@',
+    title: 'Block Mention Spam',
+    body: 'Block messages with an excessive # of role and user mentions',
+    chips: ['block message', 'send alert', 'timeout member'],
+    button: 'Set Up',
+    draft: () => ({
+      ...emptyDraft(),
+      name: 'Block Mention Spam',
+      triggerType: 'MENTION_SPAM',
+      actions: ['BLOCK_MESSAGE', 'ALERT', 'TIMEOUT'],
+    }),
+  },
+  {
+    id: 'spam',
+    icon: '☺',
+    title: 'Block Suspected Spam Content',
+    body: 'Monitor messages, Forum posts, and threads for potentially spammy content or activity. (Support for English only)',
+    chips: ['block message', 'send alert'],
+    button: 'Set Up',
+    draft: () => ({ ...emptyDraft(), name: 'Block Suspected Spam Content', triggerType: 'SPAM', actions: ['BLOCK_MESSAGE', 'ALERT'] }),
+  },
+  {
+    id: 'flagged',
+    icon: '≡',
+    title: 'Block Commonly Flagged Words',
+    body: 'Flag messages that contain profanity and more. (Support for English only)',
+    chips: ['block message', 'send alert'],
+    button: 'Set Up',
+    draft: () => ({
+      ...emptyDraft(),
+      name: 'Block Commonly Flagged Words',
+      triggerType: 'KEYWORD_PRESET',
+      presets: [1, 2, 3],
+      actions: ['BLOCK_MESSAGE', 'ALERT'],
+    }),
+  },
+  {
+    id: 'custom',
+    icon: '≡+',
+    title: 'Block Custom Words',
+    body: 'Create your own filter to block specific language from your server.',
+    chips: ['block message', 'send alert', 'timeout member'],
+    button: 'Create',
+    draft: () => ({
+      ...emptyDraft(),
+      name: 'Block Custom Words',
+      triggerType: 'KEYWORD',
+      actions: ['BLOCK_MESSAGE', 'ALERT', 'TIMEOUT'],
+    }),
+  },
+];
+
 function actionLabel(a) {
   const map = { BLOCK_MESSAGE: 'Block', ALERT: 'Alert', TIMEOUT: 'Timeout' };
   return map[a.type] || a.type;
@@ -156,6 +212,12 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
   function startNew() {
     setEditing('new');
     setDraft(emptyDraft());
+    setError('');
+  }
+
+  function startPreset(card) {
+    setEditing('new');
+    setDraft(card.draft());
     setError('');
   }
 
@@ -366,6 +428,35 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
 
   return (
     <div className="gs-pane automod-tab">
+      <h3 className="sa-h3">AutoMod</h3>
+      <p className="sa-sub">
+        Give your mods a break while keeping your server safe! Set up filters to moderate content and automate a custom
+        response when they&rsquo;re found, and AutoMod will make it happen. <span className="sa-link">Learn More</span>
+      </p>
+      {!editing ? (
+        <>
+          <div className="sa-section-title">Content</div>
+          <div className="am-presets">
+            {PRESET_CARDS.map((card) => (
+              <div className="am-preset-card" key={card.id}>
+                <span className="am-preset-icon" aria-hidden="true">{card.icon}</span>
+                <div className="am-preset-copy">
+                  <div className="am-preset-title">{card.title}</div>
+                  <div className="am-preset-body">{card.body}</div>
+                  <div className="am-preset-chips">
+                    {card.chips.map((c) => (
+                      <span className="am-preset-chip" key={c}>{c}</span>
+                    ))}
+                  </div>
+                </div>
+                <button type="button" className="btn btn-primary btn-small" onClick={() => startPreset(card)}>
+                  {card.button}
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
       <div className="gs-card">
         <div className="gs-card-head">Alert Channel</div>
         <div className="gs-inline gs-inline-wrap">
@@ -386,7 +477,7 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
       </div>
 
       <div className="gs-inline gs-automod-head">
-        <div className="settings-subhead">Rules</div>
+        <div className="settings-subhead">Your Rules</div>
         <button type="button" className="btn btn-primary btn-small" onClick={startNew}>
           Create Rule
         </button>

@@ -19,6 +19,7 @@ import {
   SearchIcon,
   SmileIcon,
   Spinner,
+  StarIcon,
   StickerIcon,
   TrashIcon,
   VolumeIcon,
@@ -70,6 +71,13 @@ import { storageGet, storageSet } from '../lib/storage.js';
 import { searchEmojis } from '../lib/emoji.js';
 import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
+import {
+  AccessPage,
+  CommunityOnboardingPage,
+  EnableCommunityPage,
+  ServerInsightsPage,
+  ServerWebPage,
+} from './ServerAdminPages.jsx';
 import {
   AUDIT_ACTIONS,
   PERMISSION_DESCRIPTIONS,
@@ -2616,6 +2624,8 @@ function BansTab({ guild, toast, reloadGuild }) {
   const [state, reload] = useAsync(() => fetchBans(guild.id), [guild.id]);
   const [userId, setUserId] = useState('');
   const [reason, setReason] = useState('');
+  const [query, setQuery] = useState('');
+  const [showForm, setShowForm] = useState(false);
 
   async function unban(b) {
     try {
@@ -2634,6 +2644,7 @@ function BansTab({ guild, toast, reloadGuild }) {
       await banMember(guild.id, id, { reason: reason.trim() || undefined });
       setUserId('');
       setReason('');
+      setShowForm(false);
       toast('User banned', 'success');
       reload();
       reloadGuild?.();
@@ -2642,24 +2653,58 @@ function BansTab({ guild, toast, reloadGuild }) {
     }
   }
 
-  const list = Array.isArray(state.data) ? state.data : [];
+  const all = Array.isArray(state.data) ? state.data : [];
+  const q = query.trim().toLowerCase();
+  const list = q
+    ? all.filter(
+        (b) =>
+          String(b.user.id || '').toLowerCase().includes(q) ||
+          String(b.user.username || '').toLowerCase().includes(q) ||
+          String(b.user.displayName || '').toLowerCase().includes(q)
+      )
+    : all;
   return (
-    <div className="gs-pane">
-      <div className="settings-subhead">Ban a user</div>
-      <div className="gs-inline">
-        <input aria-label="User ID to ban" placeholder="User ID" value={userId} onChange={(e) => setUserId(e.target.value)} />
-        <input aria-label="Ban reason" placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-        <button type="button" className="btn btn-danger btn-small" onClick={banById} disabled={!userId.trim()}>
+    <div className="gs-pane bans-page">
+      <h3 className="sa-h3">Server Ban List</h3>
+      <p className="sa-sub">
+        Bans by default are by account and IP. A user can circumvent an IP ban by using a proxy. Ban circumvention can be
+        made very hard by enabling phone verification in <span className="sa-link">Safety Setup</span>.
+      </p>
+      <div className="bans-search-row">
+        <div className="bans-search">
+          <SearchIcon size={16} />
+          <input
+            aria-label="Search Bans by User Id or Username"
+            placeholder="Search Bans by User Id or Username"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+        <button type="button" className="btn btn-primary bans-search-btn" onClick={() => setShowForm((v) => !v)}>
           Ban
         </button>
       </div>
-      <div className="settings-subhead">Banned users</div>
+      {showForm ? (
+        <div className="bans-form">
+          <input aria-label="User ID to ban" placeholder="User ID" value={userId} onChange={(e) => setUserId(e.target.value)} />
+          <input aria-label="Ban reason" placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+          <button type="button" className="btn btn-danger btn-small" onClick={banById} disabled={!userId.trim()}>
+            Confirm Ban
+          </button>
+        </div>
+      ) : null}
       {state.loading ? (
         <Spinner size={22} />
       ) : list.length === 0 ? (
-        <div className="gs-empty">No banned users. Nice and peaceful.</div>
+        <div className="bans-empty-card">
+          <div className="bans-empty-art" aria-hidden="true">🔨</div>
+          <div className="bans-empty-title">No Bans</div>
+          <div className="bans-empty-sub">
+            You haven&apos;t banned anybody... but if and when you must, do not hesitate!
+          </div>
+        </div>
       ) : (
-        <div className="gs-table">
+        <div className="gs-table bans-table">
           {list.map((b) => (
             <div className="gs-table-row" key={b.user.id}>
               <Avatar user={b.user} size={28} />
@@ -2897,6 +2942,13 @@ function AuditTab({ guild, toast }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [users, setUsers] = useState([]);
+
+  useEffect(() => {
+    fetchMembers(guild.id)
+      .then((m) => Array.isArray(m) && setUsers(m.filter((x) => x && x.user)))
+      .catch(() => {});
+  }, [guild.id]);
 
   const load = useCallback(
     async (before) => {
@@ -2929,25 +2981,34 @@ function AuditTab({ guild, toast }) {
   }, [load]);
 
   return (
-    <div className="gs-pane">
-      <div className="gs-inline gs-inline-wrap">
-        <input className="gs-filter-input" aria-label="Filter by action" placeholder="Action e.g. MESSAGE_DELETE" list="gs-audit-actions" value={action} onChange={(e) => setAction(e.target.value.toUpperCase())} />
-        <datalist id="gs-audit-actions">
-          {AUDIT_ACTIONS.map((a) => (
-            <option key={a} value={a} />
-          ))}
-        </datalist>
-        <input aria-label="Filter by user ID" placeholder="User ID" value={userId} onChange={(e) => setUserId(e.target.value)} />
-        <select aria-label="Date range" value={range} onChange={(e) => setRange(e.target.value)}>
-          <option value="">All time</option>
-          <option value="24h">Last 24 hours</option>
-          <option value="7d">Last 7 days</option>
-        </select>
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => load()}>
-          Refresh
-        </button>
+    <div className="gs-pane audit-page">
+      <div className="audit-head">
+        <h3 className="sa-h3">Audit Log</h3>
+        <div className="audit-filters">
+          <div className="audit-filter">
+            <label htmlFor="audit-filter-user">Filter by User</label>
+            <select id="audit-filter-user" value={userId} onChange={(e) => setUserId(e.target.value)}>
+              <option value="">All Users</option>
+              {users.map((m) => (
+                <option key={m.user.id} value={m.user.id}>
+                  {m.nickname || m.user.displayName || m.user.username}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="audit-filter">
+            <label htmlFor="audit-filter-action">Filter by Action</label>
+            <select id="audit-filter-action" value={action} onChange={(e) => setAction(e.target.value)}>
+              <option value="">All Actions</option>
+              {AUDIT_ACTIONS.map((a) => (
+                <option key={a} value={a}>
+                  {auditActionLabel(a)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
-      <div className="settings-subhead">Audit Log</div>
       {loading ? (
         <Spinner size={22} />
       ) : error ? (
@@ -2956,43 +3017,35 @@ function AuditTab({ guild, toast }) {
         <div className="gs-empty">No audit entries match those filters.</div>
       ) : (
         <>
-          <div className="gs-audit-list">
+          <div className="audit-list">
             {list.map((e) => {
-              const changes = e.changes || {};
-              const keys = Object.keys(changes);
+              const actor = users.find((m) => String(m.user.id) === String(e.actorId));
+              const actorName = actor ? actor.nickname || actor.user.displayName || actor.user.username : e.actorId ? 'Unknown User' : 'Parallax';
+              const label = auditActionLabel(e.actionType);
+              const change = e.changes && typeof e.changes === 'object' ? Object.keys(e.changes)[0] : '';
+              const after = change && e.changes[change] && e.changes[change].after !== undefined ? e.changes[change].after : '';
               return (
-                <div className="gs-audit-row" key={e.id}>
-                  <div className="gs-audit-head">
-                    <strong>{auditActionLabel(e.actionType)}</strong>
-                    <span className="settings-muted">by {e.actorId || 'system'}</span>
-                    <span className="settings-muted">{fmtDate(e.createdAt)}</span>
-                  </div>
-                  <div className="gs-audit-meta">
-                    {e.targetType ? `${e.targetType} ${e.targetId || ''}` : e.targetId || ''}
-                    {e.reason ? ` · reason: ${e.reason}` : ''}
-                  </div>
-                  {keys.length ? (
-                    <div className="gs-audit-changes">
-                      {keys.slice(0, 4).map((k) => (
-                        <code key={k}>
-                          {k}: {JSON.stringify(changes[k])}
-                        </code>
-                      ))}
+                <div className="audit-row" key={e.id}>
+                  <span className={`audit-icon audit-icon-${String(e.actionType || '').split('_')[0].toLowerCase()}`} aria-hidden="true">⚙</span>
+                  <Avatar user={actor?.user || { id: e.actorId || 'system', username: actorName, displayName: actorName }} size={30} />
+                  <div className="audit-copy">
+                    <div className="audit-text">
+                      <strong>{actorName}</strong> {label.toLowerCase()}
+                      {e.targetType === 'channel' && e.targetId ? ` #${(guild.channels || []).find((c) => c.id === e.targetId)?.name || ''}` : ''}
+                      {after ? ` ${typeof after === 'string' || typeof after === 'number' ? after : JSON.stringify(after)}` : ''}
+                      {e.reason ? ` — ${e.reason}` : ''}
                     </div>
-                  ) : null}
+                    <div className="audit-time">{fmtDate(e.createdAt)}</div>
+                  </div>
+                  <span className="audit-chevron" aria-hidden="true">›</span>
                 </div>
               );
             })}
           </div>
           {hasMore ? (
             <div className="gs-load-more">
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                disabled={loadingMore}
-                onClick={() => load(list[list.length - 1]?.id)}
-              >
-                {loadingMore ? 'Loading…' : 'Load more'}
+              <button type="button" className="btn btn-ghost btn-small" disabled={loadingMore} onClick={() => load(list[list.length - 1]?.id)}>
+                {loadingMore ? 'Loading…' : 'Load More'}
               </button>
             </div>
           ) : null}
@@ -3001,10 +3054,6 @@ function AuditTab({ guild, toast }) {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Expressions: emojis / stickers / soundboard
-// ---------------------------------------------------------------------------
 
 function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
   const canManage = hasPerm(myPerms, 30);
@@ -4262,57 +4311,93 @@ function TemplatesTab({ guild, toast, onApplied }) {
   }
 
   return (
-    <div className="gs-pane">
-      <div className="settings-subhead">Create a template</div>
-      <div className="gs-inline gs-inline-wrap">
-        <input aria-label="Template name" placeholder="Template name" value={name} onChange={(e) => setName(e.target.value)} />
-        <input aria-label="Template description" placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
-        <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={create}>
-          Create Template
-        </button>
-      </div>
-      <div className="settings-subhead">Server templates</div>
-      {state.loading ? (
-        <Spinner size={22} />
-      ) : list.length === 0 ? (
-        <div className="gs-empty">No templates yet. Templates snapshot your channels, roles and permissions.</div>
-      ) : (
-        <div className="gs-table">
-          {list.map((t) => (
-            <div className="gs-table-row" key={t.code}>
-              <span className="gs-table-main">
-                <strong>{t.name || 'Unnamed template'}</strong>
-                <span className="settings-muted">{t.description || 'No description'} · {t.uses || 0} uses</span>
-              </span>
-              <span className="gs-invite-code">{t.code}</span>
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => copy(t)}>
-                Copy Link
-              </button>
-              {onApplied ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-small"
-                  onClick={() => {
-                    onApplied(t.code);
-                  }}
-                >
-                  Use
-                </button>
-              ) : null}
-              <button type="button" className="btn btn-danger btn-small" onClick={() => remove(t)}>
-                Delete
-              </button>
+    <div className="gs-pane templates-page">
+      <h3 className="sa-h3">Server Template</h3>
+      <p className="sa-sub">
+        A server template is an easy way to share your server setup and help anyone create a server instantly.
+      </p>
+      <p className="sa-sub">
+        When someone uses your server template link, they create a new server pre-filled with the same channels, roles,
+        permissions, and settings as yours.
+      </p>
+      <div className="tpl-will-card">
+        <div className="tpl-will-col">
+          <div className="tpl-will-title">Templates will copy:</div>
+          {['Channels and channel topics', 'Roles and permissions', 'Default server settings'].map((t) => (
+            <div className="tpl-will-row" key={t}>
+              <span className="tpl-will-icon tpl-will-yes" aria-hidden="true"><CheckIcon size={12} /></span>
+              <span>{t}</span>
             </div>
           ))}
         </div>
-      )}
+        <div className="tpl-will-col">
+          <div className="tpl-will-title">Templates will not copy:</div>
+          {['Messages or any content', 'Members or bots', 'Your server icon, or other perks'].map((t) => (
+            <div className="tpl-will-row" key={t}>
+              <span className="tpl-will-icon tpl-will-no" aria-hidden="true"><CloseIcon size={12} /></span>
+              <span>{t}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <label className="tpl-label" htmlFor="gs-tpl-title">
+        Template Title <span className="gs-req">*</span>
+      </label>
+      <input
+        id="gs-tpl-title"
+        className="tpl-input"
+        placeholder="Who is this server for? E.g. School Club, Artists' Community"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={100}
+      />
+      <label className="tpl-label" htmlFor="gs-tpl-desc">
+        Template Description
+      </label>
+      <textarea
+        id="gs-tpl-desc"
+        className="tpl-textarea"
+        placeholder="What can people do in this server?"
+        rows={4}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        maxLength={300}
+      />
+      <div className="gs-save-row">
+        <button type="button" className="btn btn-primary" disabled={busy || !name.trim()} onClick={create}>
+          {busy ? 'Generating…' : 'Generate Template'}
+        </button>
+      </div>
+      {list.length ? (
+        <>
+          <div className="sa-section-title">Your Templates</div>
+          <div className="gs-table">
+            {list.map((t) => (
+              <div className="gs-table-row" key={t.code}>
+                <span className="gs-table-main">
+                  <strong>{t.name || 'Unnamed template'}</strong>
+                  <span className="settings-muted">{t.description || 'No description'} · {t.uses || 0} uses</span>
+                </span>
+                <span className="gs-invite-code">{t.code}</span>
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => copy(t)}>
+                  Copy Link
+                </button>
+                {onApplied ? (
+                  <button type="button" className="btn btn-ghost btn-small" onClick={() => onApplied(t.code)}>
+                    Use
+                  </button>
+                ) : null}
+                <button type="button" className="btn btn-danger btn-small" onClick={() => remove(t)}>
+                  Delete
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Shell
-// ---------------------------------------------------------------------------
 
 function EngagementTab({ guild, toast, reloadGuild, communityMode = false }) {
   const [state, reload] = useAsync(() => fetchOnboarding(guild.id), [guild.id]);
@@ -4699,6 +4784,9 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'bans', label: 'Bans', group: 'Moderation', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
     { id: 'automod', label: 'AutoMod', group: 'Moderation', icon: <CheckIcon size={18} />, show: canManage },
     { id: 'community', label: 'Enable Community', group: '', icon: <MembersIcon size={18} />, show: canManage },
+    { id: 'onboarding', label: 'Onboarding', group: '', icon: <EditIcon size={18} />, show: canManage && !!(g.community || g.joinMode !== 'invite') },
+    { id: 'insights', label: 'Server Insights', group: '', icon: <StarIcon size={18} />, show: canManage && hasPerm(myPerms, 19) },
+    { id: 'webpage', label: 'Server Web Page', group: '', icon: <LinkIcon size={18} />, show: canManage && (!!g.community || g.joinMode !== 'invite' || !!g.discoverable) },
     { id: 'templates', label: 'Server Template', group: '', icon: <CopyIcon size={18} />, show: canManage },
   ].filter((t) => t.show);
 
@@ -4760,23 +4848,20 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
           <p className="settings-muted">No apps are available in the directory yet.</p>
         </div>
       );
-    } else if (section === 'onboarding') {
-      content = <OnboardingTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'templates') {
       content = <TemplatesTab guild={g} toast={toast} onApplied={onApplyTemplate} />;
     } else if (section === 'engagement') {
       content = <EngagementTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'access') {
-      content = <AccessTab guild={g} toast={toast} reloadGuild={reload} />;
+      content = <AccessPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'community') {
-      content = (
-        <EngagementTab
-          guild={g}
-          toast={toast}
-          reloadGuild={reload}
-          communityMode
-        />
-      );
+      content = <EnableCommunityPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
+    } else if (section === 'onboarding') {
+      content = <CommunityOnboardingPage guild={g} toast={toast} reloadGuild={reload} />;
+    } else if (section === 'insights') {
+      content = <ServerInsightsPage guild={g} myPerms={myPerms} />;
+    } else if (section === 'webpage') {
+      content = <ServerWebPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     }
   }
 

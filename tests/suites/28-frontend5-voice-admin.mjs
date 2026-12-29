@@ -191,15 +191,18 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       const geo = await p.page.evaluate(() => {
         const main = document.querySelector('.voice-pane-main');
         const side = document.querySelector('.voice-side-panels');
+        const wrap = document.querySelector('.voice-pane-wrap');
         const panel = document.querySelector('[data-testid="voice-text-panel"]');
         const mr = main ? main.getBoundingClientRect() : null;
         const sr = side ? side.getBoundingClientRect() : null;
+        const wr = wrap ? wrap.getBoundingClientRect() : null;
         return {
           side: !!side,
           sideW: sr ? Math.round(sr.width) : 0,
           mainRight: mr ? Math.round(mr.right) : 0,
           sideLeft: sr ? Math.round(sr.left) : 0,
           sideRight: sr ? Math.round(sr.right) : 0,
+          wrapRight: wr ? Math.round(wr.right) : 0,
           vw: window.innerWidth,
           welcome: panel ? panel.innerText : '',
           welcomeCard: !!document.querySelector('[data-testid="voice-text-welcome"]'),
@@ -212,7 +215,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       });
       assert(geo.side && geo.sideW >= 280, `no side text pane (${JSON.stringify(geo)})`);
       eq(geo.sideLeft, geo.mainRight, 'text pane sits beside the call view, not below/over it');
-      eq(geo.sideRight, geo.vw, 'text pane reaches the right edge');
+      eq(geo.sideRight, geo.wrapRight, 'text pane reaches the right edge of the voice pane');
       assert(geo.welcomeCard, 'Welcome start-of-channel card missing');
       assert(geo.composer, 'text pane composer missing');
       includes(geo.welcome, `Welcome to ${voice.name}!`, 'welcome card title');
@@ -241,10 +244,9 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.click('button[aria-label="User settings"]');
       await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
-      const privacyBtn = p.page.locator('.settings-nav-item, button', { hasText: /Data & Privacy/i }).first();
-      if (await privacyBtn.count()) await privacyBtn.click();
-      await p.page.waitForSelector('.settings-section', { timeout: 10000 });
-      const privacyText = await p.page.locator('.settings-section').innerText();
+      await p.page.click('.settings-nav-item:has-text("Data & Privacy")');
+      await p.page.waitForSelector('.settings-content', { timeout: 10000 });
+      const privacyText = await p.page.locator('.settings-content').innerText();
       assert(!/Activity Privacy/i.test(privacyText), 'Activity Privacy card still in Data & Privacy');
       assert(!/Share your activity/i.test(privacyText), 'Share your activity row still present');
       assert(!/Display current activity as a status message/i.test(privacyText), 'current activity row still present');
@@ -256,20 +258,17 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       // Guild Settings → Safety Setup: no Activity Alerts, other safety rows intact.
       await p.page.goto(`${world.web}/channels/${guild.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
-      await p.page.click('button[aria-label="Server settings"], [data-testid="server-settings"]').catch(async () => {
-        await p.page.click('.guild-name');
-      });
-      await p.page.waitForSelector('.gs-modal, [data-testid="guild-settings"]', { timeout: 10000 }).catch(() => {});
-      const safetyNav = p.page.locator('button, .gs-nav-item', { hasText: /Safety Setup/i }).first();
-      if (await safetyNav.count()) {
-        await safetyNav.click();
-        await sleep(500);
-        const body = await p.page.locator('.gs-modal, [data-testid="guild-settings"]').innerText().catch(() => '');
-        assert(!/Activity Alerts/i.test(body), 'Activity Alerts still in Safety Setup');
-        assert(!/Safety Notifications Channel/i.test(body), 'Activity Alerts channel row still present');
-        includes(body, 'Verification Level', 'Verification Level still present');
-        includes(body, 'Sensitive content filters', 'Sensitive content filters still present');
-      }
+      await p.page.locator(`.rail-guild[title="${guild.name}"]`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'Server Settings' }).click();
+      await p.page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("Safety Setup")');
+      await p.page.waitForSelector('.settings-content', { timeout: 10000 });
+      await p.page.waitForSelector('#gs-verification', { timeout: 10000 });
+      const body = await p.page.locator('.settings-content').innerText();
+      assert(!/Activity Alerts/i.test(body), 'Activity Alerts still in Safety Setup');
+      assert(!/Safety Notifications Channel/i.test(body), 'Activity Alerts channel row still present');
+      includes(body, 'Verification Level', 'Verification Level still present');
+      includes(body, 'Sensitive content filters', 'Sensitive content filters still present');
       return 'account Data & Privacy has no Activity Privacy card; Safety Setup has no Activity Alerts (Verification Level + content filters intact)';
     } finally {
       await p.ctx.close();

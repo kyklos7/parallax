@@ -22,7 +22,7 @@ import {
 } from '../auth.js';
 import { issueEmailToken, findEmailToken, consumeEmailToken, VERIFY_TTL_MS, RESET_TTL_MS } from '../emailTokens.js';
 import { sendPasswordResetEmail, sendVerificationEmail } from '../mailer.js';
-import { cleanText, httpError, publicUser, snowflake } from '../util.js';
+import { cleanText, httpError, publicUser, snowflake, asyncRoute } from '../util.js';
 import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
 import { generateTotpSecret, verifyTotpStep, otpauthUrl } from '../totp.js';
 import { enforceRateLimit } from '../ratelimit.js';
@@ -230,7 +230,7 @@ router.post('/api/users/@me/password', authRequired, (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/api/auth/password-reset/request', async (req, res) => {
+router.post('/api/auth/password-reset/request', asyncRoute(async (req, res) => {
   const email = String((req.body || {}).email || '').trim().toLowerCase();
   if (!email) throw httpError(400, 'email is required');
   const user = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
@@ -240,7 +240,7 @@ router.post('/api/auth/password-reset/request', async (req, res) => {
     await sendPasswordResetEmail({ to: email, username: user.username, token });
   }
   res.json({ ok: true });
-});
+}));
 
 router.post('/api/auth/password-reset/confirm', (req, res) => {
   const body = req.body || {};
@@ -264,7 +264,7 @@ router.post('/api/auth/password-reset/confirm', (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/api/auth/email/verify/request', authRequiredPending, async (req, res) => {
+router.post('/api/auth/email/verify/request', authRequiredPending, asyncRoute(async (req, res) => {
   if (req.user.email_verified) {
     res.json({ ok: true, alreadyVerified: true });
     return;
@@ -273,11 +273,11 @@ router.post('/api/auth/email/verify/request', authRequiredPending, async (req, r
   // The email is the only channel that carries the token. Never return it here.
   const delivery = await sendVerificationEmail({ to: req.user.email, username: req.user.username, token });
   res.json({ ok: true, expiresAt, delivery: delivery.delivery });
-});
+}));
 
 // Resend verification email for a signed-in-but-unverified account. Same bucket
 // as the other email routes (20/min per IP) plus a per-account cooldown.
-router.post('/api/auth/email/verify/resend', authRequiredPending, async (req, res) => {
+router.post('/api/auth/email/verify/resend', authRequiredPending, asyncRoute(async (req, res) => {
   if (req.user.email_verified) {
     res.json({ ok: true, alreadyVerified: true });
     return;
@@ -286,7 +286,7 @@ router.post('/api/auth/email/verify/resend', authRequiredPending, async (req, re
   const { token, expiresAt } = issueEmailToken(req.user.id, 'email_verify', VERIFY_TTL_MS);
   const delivery = await sendVerificationEmail({ to: req.user.email, username: req.user.username, token });
   res.json({ ok: true, expiresAt, delivery: delivery.delivery });
-});
+}));
 
 router.post('/api/auth/email/verify/confirm', (req, res) => {
   const token = String((req.body || {}).token || '');

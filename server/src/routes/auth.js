@@ -4,7 +4,7 @@ import { db, getUserRow } from '../db.js';
 import { authRequired, authRequiredPending, authPayload, hashPassword, hashToken, issueAuth, verifyPassword } from '../auth.js';
 import { issueEmailToken, findEmailToken, consumeEmailToken, VERIFY_TTL_MS, RESET_TTL_MS } from '../emailTokens.js';
 import { sendVerificationEmail } from '../mailer.js';
-import { cleanText, httpError, normalizeHexColor, publicUser, customStatusPublic, snowflake } from '../util.js';
+import { cleanText, httpError, normalizeHexColor, publicUser, customStatusPublic, snowflake, asyncRoute } from '../util.js';
 import { selfUser, userWithLivePresence, canViewProfile } from '../serialize.js';
 import { uploadImage, saveUploadedFile } from '../storage.js';
 import { broadcastPresenceForUser } from '../hub.js';
@@ -47,7 +47,7 @@ function authResponse(auth) {
   return authPayload(auth, selfUser);
 }
 
-router.post('/api/auth/register', async (req, res) => {
+router.post('/api/auth/register', asyncRoute(async (req, res) => {
   const body = req.body || {};
   const { username, email, password, displayName } = validateRegistration(body);
   let dob = null;
@@ -83,7 +83,7 @@ router.post('/api/auth/register', async (req, res) => {
     verificationExpiresAt: expiresAt,
     emailDelivery,
   });
-});
+}));
 
 router.post('/api/auth/login', (req, res) => {
   const body = req.body || {};

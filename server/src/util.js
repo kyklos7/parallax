@@ -110,3 +110,15 @@ export function normalizeHexColor(value) {
   if (!/^#[0-9a-fA-F]{6}$/.test(s)) throw httpError(400, 'accentColor must be a hex color like #5865F2');
   return s.toUpperCase();
 }
+
+/**
+ * Wrap an async Express 4 handler so a rejected promise reaches the error
+ * middleware instead of becoming an unhandled rejection (which crashes Node).
+ */
+export function asyncRoute(fn) {
+  return (req, res, next) => {
+    Promise.resolve()
+      .then(() => fn(req, res, next))
+      .catch(next);
+  };
+}

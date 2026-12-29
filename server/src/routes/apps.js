@@ -108,7 +108,8 @@ function validateOptions(options) {
 
 router.get('/api/apps', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
-  const category = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+  const rawCategory = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+  const category = rawCategory === 'featured' || rawCategory === 'all' ? '' : rawCategory;
   const rows = db.prepare('SELECT * FROM bots ORDER BY created_at ASC').all();
   const list = rows
     .filter((b) => !q || b.name.toLowerCase().includes(q) || (b.description || '').toLowerCase().includes(q))

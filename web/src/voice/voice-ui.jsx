@@ -2042,6 +2042,7 @@ export function VoiceStrip({
 
 export function VoiceConnectedPanel({ client, channel, onDisconnect, className = '', showMembers = true }) {
   const snapshot = useVoice(client);
+  const [callPrefs] = useCallPrefs();
   const [safetyOpen, setSafetyOpen] = useState(false);
   const [safetyCode, setSafetyCode] = useState(null);
   const name = (channel && channel.name) || 'Voice';

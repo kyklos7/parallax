@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CloseIcon, GiftIcon, PlusIcon } from '../icons.jsx';
+import { CloseIcon, GiftIcon, PlusIcon, VolumeIcon, ScheduleIcon, PinIcon } from '../icons.jsx';
 import {
   createEvent,
   deleteEvent,
@@ -54,13 +54,16 @@ function formatRecurrence(rec) {
 }
 
 function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
+  const editingExisting = !!initial;
+  const [step, setStep] = useState(editingExisting ? 2 : 1); // 1 Location, 2 Event Info, 3 Review
   const [name, setName] = useState(initial?.name || '');
   const [description, setDescription] = useState(initial?.description || '');
   const [start, setStart] = useState(toLocalInput(initial?.scheduledStartTime || Date.now() + 3600000));
   const [end, setEnd] = useState(toLocalInput(initial?.scheduledEndTime || 0));
   const [entityType, setEntityType] = useState(initial?.entityType || 2);
-  const [channelId, setChannelId] = useState(initial?.channelId || '');
+  const [channelId, setChannelId] = useState(initial?.channelId || (channels.find((c) => c.type === 2)?.id || ''));
   const [location, setLocation] = useState(initial?.location || '');
+  const [coverImage, setCoverImage] = useState(initial?.image || '');
   const initialRec = initial?.recurrence || {};
   const [frequency, setFrequency] = useState(initialRec.frequency || '');
   const [interval, setIntervalValue] = useState(String(initialRec.interval || 1));
@@ -68,39 +71,24 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
   const [byWeekday, setByWeekday] = useState(Array.isArray(initialRec.byWeekday) ? initialRec.byWeekday : []);
   const [until, setUntil] = useState(toLocalInput(initialRec.until || 0));
   const [error, setError] = useState('');
+  const [channelOpen, setChannelOpen] = useState(false);
 
   function toggleWeekday(day) {
     setByWeekday((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b)));
   }
 
-  async function submit(e) {
-    e.preventDefault();
-    setError('');
-    if (!name.trim()) {
-      setError('Give your event a name');
-      return;
-    }
+  const voiceChannels = channels.filter((c) => c.type === 2 || c.type === 13);
+  const selectedChannel = channels.find((c) => c.id === channelId) || voiceChannels[0] || null;
+
+  // Step 1 validation: a voice location needs a channel, somewhere-else needs a place.
+  const step1Valid = entityType === 3 ? !!location.trim() : !!channelId;
+
+  function buildPayload() {
     const startMs = fromLocalInput(start);
-    if (!startMs) {
-      setError('Pick a start time');
-      return;
-    }
     const untilMs = until ? fromLocalInput(until) : null;
-    if (frequency && untilMs && untilMs <= startMs) {
-      setError('Repeat-until date must be after the start time');
-      return;
-    }
     const recInterval = Number(interval);
-    if (frequency && (!Number.isInteger(recInterval) || recInterval < 1 || recInterval > 52)) {
-      setError('Repeat interval must be between 1 and 52');
-      return;
-    }
     const recCount = count ? Number(count) : null;
-    if (recCount != null && (!Number.isInteger(recCount) || recCount < 1 || recCount > 100)) {
-      setError('Repeat count must be between 1 and 100');
-      return;
-    }
-    const payload = {
+    return {
       name: name.trim(),
       description,
       scheduledStartTime: startMs,
@@ -108,6 +96,7 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
       entityType: Number(entityType),
       channelId: entityType === 3 ? null : channelId || null,
       location: entityType === 3 ? location.trim() : null,
+      image: coverImage.trim() || null,
       recurrence: frequency
         ? {
             frequency,
@@ -118,142 +107,357 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
           }
         : null,
     };
-    if (payload.scheduledEndTime && payload.scheduledEndTime < startMs) {
-      setError('End time must be after the start time');
+  }
+
+  function validateInfo() {
+    setError('');
+    if (!name.trim()) return 'Give your event a name';
+    const startMs = fromLocalInput(start);
+    if (!startMs) return 'Pick a start time';
+    const untilMs = until ? fromLocalInput(until) : null;
+    if (frequency && untilMs && untilMs <= startMs) return 'Repeat-until date must be after the start time';
+    const recInterval = Number(interval);
+    if (frequency && (!Number.isInteger(recInterval) || recInterval < 1 || recInterval > 52)) return 'Repeat interval must be between 1 and 52';
+    const recCount = count ? Number(count) : null;
+    if (recCount != null && (!Number.isInteger(recCount) || recCount < 1 || recCount > 100)) return 'Repeat count must be between 1 and 100';
+    if (end && fromLocalInput(end) && fromLocalInput(end) < startMs) return 'End time must be after the start time';
+    return '';
+  }
+
+  async function next() {
+    setError('');
+    if (step === 1) {
+      if (!step1Valid) {
+        setError(entityType === 3 ? 'Enter where the event takes place' : 'Pick a voice channel');
+        return;
+      }
+      setStep(2);
+      return;
+    }
+    if (step === 2) {
+      const msg = validateInfo();
+      if (msg) {
+        setError(msg);
+        return;
+      }
+      setStep(3);
+    }
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (step < 3) {
+      await next();
+      return;
+    }
+    const msg = validateInfo();
+    if (msg) {
+      setError(msg);
+      setStep(2);
       return;
     }
     try {
-      await onSubmit(payload);
+      await onSubmit(buildPayload());
     } catch (err) {
       setError(err.message || 'Could not save the event');
     }
   }
 
+  const startMsPreview = fromLocalInput(start);
+  const startsInMin = startMsPreview ? Math.round((startMsPreview - Date.now()) / 60000) : 0;
+  const startsLabel =
+    startsInMin <= 0
+      ? 'Starting soon'
+      : startsInMin < 60
+        ? `Starting in ${startsInMin}m`
+        : startsInMin < 60 * 24
+          ? `Starting in ${Math.round(startsInMin / 60)}h`
+          : `Starting ${new Date(startMsPreview).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+  const whereLabel = entityType === 3 ? location.trim() || 'Somewhere Else' : selectedChannel ? selectedChannel.name : 'Voice Channel';
+
   return (
-    <form className="event-form" onSubmit={submit}>
+    <form className="event-form event-wizard" onSubmit={submit} data-step={step}>
+      <div className="event-wizard-steps" aria-label="Create event steps">
+        {[
+          [1, 'Location'],
+          [2, 'Event Info'],
+          [3, 'Review'],
+        ].map(([n, label]) => (
+          <div key={n} className={`event-wizard-step ${step === n ? 'active' : step > n ? 'done' : ''}`}>
+            <span className="event-wizard-bar" aria-hidden="true" />
+            <span className="event-wizard-step-label">{label}</span>
+          </div>
+        ))}
+      </div>
       {error ? <div className="auth-error">{error}</div> : null}
-      <div className="field">
-        <label htmlFor="ev-name">EVENT NAME</label>
-        <input id="ev-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-      </div>
-      <div className="field">
-        <label htmlFor="ev-desc">DESCRIPTION</label>
-        <textarea id="ev-desc" rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
-      </div>
-      <div className="gs-grid-2">
-        <div className="field">
-          <label htmlFor="ev-start">START</label>
-          <input id="ev-start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="ev-end">END (OPTIONAL)</label>
-          <input id="ev-end" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
-        </div>
-      </div>
-      <div className="gs-grid-2">
-        <div className="field">
-          <label htmlFor="ev-entity">WHERE</label>
-          <select id="ev-entity" value={entityType} onChange={(e) => setEntityType(Number(e.target.value))}>
-            <option value={2}>Voice Channel</option>
-            <option value={1}>Stage Channel</option>
-            <option value={3}>Somewhere Else</option>
-          </select>
-        </div>
-        {entityType === 3 ? (
-          <div className="field">
-            <label htmlFor="ev-loc">LOCATION</label>
-            <input id="ev-loc" value={location} maxLength={200} onChange={(e) => setLocation(e.target.value)} />
-          </div>
-        ) : (
-          <div className="field">
-            <label htmlFor="ev-channel">CHANNEL</label>
-            <select id="ev-channel" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-              <option value="">Select a channel…</option>
-              {channels
-                .filter((c) => (entityType === 1 ? c.type === 13 : [2, 13].includes(c.type)))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </div>
-        )}
-      </div>
-      <div className="field">
-        <label htmlFor="ev-repeat">REPEAT</label>
-        <select id="ev-repeat" value={frequency} onChange={(e) => setFrequency(e.target.value)}>
-          <option value="">Does not repeat</option>
-          <option value="daily">Daily</option>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-        </select>
-      </div>
-      {frequency ? (
-        <div className="event-recurrence" data-testid="event-recurrence-fields">
-          <div className="gs-grid-2">
-            <div className="field">
-              <label htmlFor="ev-interval">EVERY</label>
-              <div className="event-interval-row">
-                <input
-                  id="ev-interval"
-                  type="number"
-                  min="1"
-                  max="52"
-                  value={interval}
-                  onChange={(e) => setIntervalValue(e.target.value)}
-                />
-                <span className="settings-muted">
-                  {frequency === 'daily' ? 'day(s)' : frequency === 'weekly' ? 'week(s)' : 'month(s)'}
-                </span>
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor="ev-count">NUMBER OF OCCURRENCES (OPTIONAL)</label>
+
+      {step === 1 ? (
+        <div className="event-step event-step-location">
+          <h3 className="event-step-title">Where is your event?</h3>
+          <p className="event-step-sub">So no one gets lost on where to go.</p>
+          <div className="event-location-options" role="radiogroup" aria-label="Event location type">
+            <label className={`event-location-opt ${entityType !== 3 ? 'selected' : ''}`}>
               <input
-                id="ev-count"
-                type="number"
-                min="1"
-                max="100"
-                placeholder="No limit (up to 100)"
-                value={count}
-                onChange={(e) => setCount(e.target.value)}
+                type="radio"
+                name="ev-entity-radio"
+                value="2"
+                checked={entityType !== 3 && entityType !== 1}
+                onChange={() => setEntityType(2)}
               />
-            </div>
+              <span className="event-location-icon"><VolumeIcon size={18} /></span>
+              <span className="event-location-body">
+                <strong>Voice Channel</strong>
+                <small>Hang out with voice, video, screenshare, and Go Live.</small>
+              </span>
+            </label>
+            <label className={`event-location-opt ${entityType === 3 ? 'selected' : ''}`}>
+              <input
+                type="radio"
+                name="ev-entity-radio"
+                value="3"
+                checked={entityType === 3}
+                onChange={() => setEntityType(3)}
+              />
+              <span className="event-location-icon"><PinIcon size={18} /></span>
+              <span className="event-location-body">
+                <strong>Somewhere Else</strong>
+                <small>Text channel, external link, or in-person location.</small>
+              </span>
+            </label>
           </div>
-          {frequency === 'weekly' ? (
-            <div className="field">
-              <label>REPEAT ON</label>
-              <div className="event-weekdays" role="group" aria-label="Repeat on weekdays">
-                {WEEKDAYS.map(([day, label]) => (
-                  <button
-                    key={day}
-                    type="button"
-                    className={`event-weekday ${byWeekday.includes(day) ? 'active' : ''}`}
-                    aria-pressed={byWeekday.includes(day)}
-                    data-testid={`event-weekday-${day}`}
-                    onClick={() => toggleWeekday(day)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <div className="settings-row-hint">Leave all off to repeat on the event's start weekday.</div>
-            </div>
-          ) : null}
           <div className="field">
-            <label htmlFor="ev-until">ENDS ON (OPTIONAL)</label>
-            <input id="ev-until" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+            <label htmlFor="ev-entity" className="sr-only">WHERE</label>
+            <select
+              id="ev-entity"
+              value={entityType}
+              aria-label="Event location type"
+              onChange={(e) => setEntityType(Number(e.target.value))}
+              style={{ display: 'none' }}
+            >
+              <option value={2}>Voice Channel</option>
+              <option value={1}>Stage Channel</option>
+              <option value={3}>Somewhere Else</option>
+            </select>
+            {entityType === 3 ? (
+              <input
+                id="ev-loc"
+                className="event-location-input"
+                placeholder="Location"
+                aria-label="Location"
+                value={location}
+                maxLength={200}
+                onChange={(e) => setLocation(e.target.value)}
+              />
+            ) : (
+              <div className="event-channel-picker">
+                <button
+                  type="button"
+                  className="event-channel-select"
+                  aria-haspopup="listbox"
+                  aria-expanded={channelOpen}
+                  onClick={() => setChannelOpen((v) => !v)}
+                >
+                  <VolumeIcon size={16} />
+                  <span>{selectedChannel ? selectedChannel.name : 'Select a channel'}</span>
+                  <span className="event-channel-caret" aria-hidden="true">{channelOpen ? '⌃' : '⌄'}</span>
+                </button>
+                {channelOpen ? (
+                  <div className="event-channel-list" role="listbox" aria-label="Voice channels">
+                    {voiceChannels.length ? (
+                      voiceChannels.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          role="option"
+                          aria-selected={c.id === channelId}
+                          className={`event-channel-opt ${c.id === channelId ? 'selected' : ''}`}
+                          onClick={() => {
+                            setChannelId(c.id);
+                            setChannelOpen(false);
+                          }}
+                        >
+                          <VolumeIcon size={14} />
+                          <span>{c.name}</span>
+                          {c.id === channelId ? <span className="event-channel-check">✓</span> : null}
+                        </button>
+                      ))
+                    ) : (
+                      <div className="event-channel-empty">No voice channels yet.</div>
+                    )}
+                  </div>
+                ) : null}
+                <select
+                  id="ev-channel"
+                  value={channelId}
+                  aria-label="CHANNEL"
+                  onChange={(e) => setChannelId(e.target.value)}
+                  style={{ display: 'none' }}
+                >
+                  <option value="">Select a channel…</option>
+                  {channels
+                    .filter((c) => (entityType === 1 ? c.type === 13 : [2, 13].includes(c.type)))
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
       ) : null}
-      <div className="modal-actions">
+
+      {step === 2 ? (
+        <div className="event-step event-step-info">
+          <h3 className="event-step-title">What&apos;s your event about?</h3>
+          <div className="field">
+            <label htmlFor="ev-name">EVENT NAME</label>
+            <input id="ev-name" placeholder="Topic" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="gs-grid-2">
+            <div className="field">
+              <label htmlFor="ev-start">START</label>
+              <input id="ev-start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="ev-end">END (OPTIONAL)</label>
+              <input id="ev-end" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="ev-repeat">REPEAT</label>
+            <select id="ev-repeat" value={frequency} onChange={(e) => setFrequency(e.target.value)}>
+              <option value="">Does not repeat</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </div>
+          {frequency ? (
+            <div className="event-recurrence" data-testid="event-recurrence-fields">
+              <div className="gs-grid-2">
+                <div className="field">
+                  <label htmlFor="ev-interval">EVERY</label>
+                  <div className="event-interval-row">
+                    <input
+                      id="ev-interval"
+                      type="number"
+                      min="1"
+                      max="52"
+                      value={interval}
+                      onChange={(e) => setIntervalValue(e.target.value)}
+                    />
+                    <span className="settings-muted">
+                      {frequency === 'daily' ? 'day(s)' : frequency === 'weekly' ? 'week(s)' : 'month(s)'}
+                    </span>
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="ev-count">NUMBER OF OCCURRENCES (OPTIONAL)</label>
+                  <input
+                    id="ev-count"
+                    type="number"
+                    min="1"
+                    max="100"
+                    placeholder="No limit (up to 100)"
+                    value={count}
+                    onChange={(e) => setCount(e.target.value)}
+                  />
+                </div>
+              </div>
+              {frequency === 'weekly' ? (
+                <div className="field">
+                  <label>REPEAT ON</label>
+                  <div className="event-weekdays" role="group" aria-label="Repeat on weekdays">
+                    {WEEKDAYS.map(([day, label]) => (
+                      <button
+                        key={day}
+                        type="button"
+                        className={`event-weekday ${byWeekday.includes(day) ? 'active' : ''}`}
+                        aria-pressed={byWeekday.includes(day)}
+                        data-testid={`event-weekday-${day}`}
+                        onClick={() => toggleWeekday(day)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="settings-row-hint">Leave all off to repeat on the event&apos;s start weekday.</div>
+                </div>
+              ) : null}
+              <div className="field">
+                <label htmlFor="ev-until">ENDS ON (OPTIONAL)</label>
+                <input id="ev-until" type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} />
+              </div>
+            </div>
+          ) : null}
+          <div className="field">
+            <label htmlFor="ev-desc">DESCRIPTION</label>
+            <textarea id="ev-desc" rows={3} maxLength={1000} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="ev-cover">COVER IMAGE URL (OPTIONAL)</label>
+            <input
+              id="ev-cover"
+              placeholder="https://…"
+              value={coverImage}
+              maxLength={512}
+              onChange={(e) => setCoverImage(e.target.value)}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {step === 3 ? (
+        <div className="event-step event-step-review">
+          <div className="event-preview-card" data-testid="event-preview-card">
+            {coverImage.trim() ? (
+              <div className="event-preview-cover" style={{ backgroundImage: `url(${coverImage.trim()})` }} />
+            ) : null}
+            <div className="event-preview-top">
+              <span className="event-preview-when"><ScheduleIcon size={14} /> {startsLabel}</span>
+              <span className="event-preview-who">
+                <span className="event-preview-dot" aria-hidden="true">✦</span>
+                <span className="event-preview-count">0</span>
+              </span>
+            </div>
+            <div className="event-preview-name">{name.trim() || 'Untitled Event'}</div>
+            {description.trim() ? <div className="event-preview-desc">{description.trim()}</div> : null}
+            <div className="event-preview-where">
+              <VolumeIcon size={16} /> {whereLabel}
+            </div>
+          </div>
+          <h3 className="event-step-title">Here&apos;s a preview of your event.</h3>
+          <p className="event-step-sub">This event will auto start when it&apos;s time.</p>
+        </div>
+      ) : null}
+
+      <div className="modal-actions event-wizard-actions">
+        {step > 1 ? (
+          <button type="button" className="btn btn-link event-wizard-back" onClick={() => setStep((s) => s - 1)}>
+            Back
+          </button>
+        ) : null}
+        <span className="event-wizard-spacer" />
         <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? 'Saving…' : initial ? 'Save Event' : 'Create Event'}
-        </button>
+        {step < 3 ? (
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="event-wizard-next"
+            disabled={step === 1 && !step1Valid}
+            onClick={next}
+          >
+            Next
+          </button>
+        ) : (
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Saving…' : initial ? 'Save Event' : 'Create Event'}
+          </button>
+        )}
       </div>
     </form>
   );
@@ -358,25 +562,7 @@ export default function EventsModal({ guild, user, onClose, toast }) {
 
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
-      <div className="modal modal-wide events-modal" role="dialog" aria-modal="true" aria-label="Server events">
-        <button className="modal-close" aria-label="Close" onClick={onClose}>
-          <CloseIcon size={18} />
-        </button>
-        <h2 className="modal-title">Server Events</h2>
-        <div className="gs-segment events-tabs">
-          <button type="button" className={!showPast ? 'active' : ''} onClick={() => setShowPast(false)}>
-            Upcoming
-          </button>
-          <button type="button" className={showPast ? 'active' : ''} onClick={() => setShowPast(true)}>
-            All / Past
-          </button>
-          {canManage && !editing ? (
-            <button type="button" onClick={() => setEditing('new')}>
-              <PlusIcon size={14} /> New Event
-            </button>
-          ) : null}
-        </div>
-
+      <div className={`modal modal-wide events-modal ${editing ? 'events-modal-wizard' : ''}`} role="dialog" aria-modal="true" aria-label="Server events">
         {editing ? (
           <EventForm
             guild={guild}
@@ -386,17 +572,44 @@ export default function EventsModal({ guild, user, onClose, toast }) {
             onCancel={() => setEditing(null)}
             onSubmit={(payload) => (editing === 'new' ? create(payload) : update(editing, payload))}
           />
-        ) : loading ? (
+        ) : (
+          <>
+            <button className="modal-close" aria-label="Close" onClick={onClose}>
+              <CloseIcon size={18} />
+            </button>
+            <div className="events-head">
+              <span className="events-head-icon"><ScheduleIcon size={18} /></span>
+              <h2 className="events-head-title">Events</h2>
+              {canManage ? (
+                <button type="button" className="btn btn-primary btn-small events-create-btn" onClick={() => setEditing('new')}>
+                  Create Event
+                </button>
+              ) : null}
+            </div>
+            {events.length ? (
+              <div className="gs-segment events-tabs">
+                <button type="button" className={!showPast ? 'active' : ''} onClick={() => setShowPast(false)}>
+                  Upcoming
+                </button>
+                <button type="button" className={showPast ? 'active' : ''} onClick={() => setShowPast(true)}>
+                  All / Past
+                </button>
+                {canManage ? (
+                  <button type="button" onClick={() => setEditing('new')}>
+                    <PlusIcon size={14} /> New Event
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {loading ? (
           <div className="gs-empty">Loading events…</div>
         ) : events.length === 0 ? (
-          <div className="gs-empty">
-            <GiftIcon size={22} />
-            <div>No events {showPast ? '' : 'upcoming'} yet.</div>
-            {canManage ? (
-              <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing('new')}>
-                Create an Event
-              </button>
-            ) : null}
+          <div className="events-empty">
+            <div className="events-empty-title">There are no upcoming events.</div>
+            <p className="events-empty-sub">Schedule an event for any planned activity in your server.</p>
+            <p className="events-empty-sub">
+              You can give other people permission to create events in <span className="events-empty-link">Server Settings &gt; Roles</span>.
+            </p>
           </div>
         ) : (
           <div className="event-list">
@@ -467,6 +680,8 @@ export default function EventsModal({ guild, user, onClose, toast }) {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </div>
     </div>

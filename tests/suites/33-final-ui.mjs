@@ -153,7 +153,13 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.locator(`.rail-guild[aria-label^="${guild.name}"]`).click({ button: 'right' });
       await p.page.locator('.context-menu-item', { hasText: 'Server Events' }).click();
       await p.page.waitForSelector('.events-modal[aria-label="Server events"]', { timeout: 10000 });
-      await p.page.locator('button', { hasText: 'New Event' }).click();
+      // Discord-shaped empty state: "There are no upcoming events." + Create Event opens
+      // the 3-step wizard (Location → Event Info → Review).
+      includes(await p.page.locator('.events-empty').innerText(), 'There are no upcoming events.', 'events empty state');
+      await p.page.locator('.events-create-btn').click();
+      await p.page.waitForSelector('.event-wizard[data-step="1"]', { timeout: 8000 });
+      await p.page.locator('[data-testid="event-wizard-next"]').click();
+      await p.page.waitForSelector('.event-wizard[data-step="2"]', { timeout: 8000 });
       const eventName = `qa-recur-${world.tag}`;
       await p.page.fill('#ev-name', eventName);
       const local = (ms) =>
@@ -169,6 +175,9 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.fill('#ev-count', '3');
       await p.page.click('[data-testid="event-weekday-1"]');
       await p.page.fill('#ev-until', await local(30 * 24 * 60 * 60 * 1000));
+      await p.page.locator('[data-testid="event-wizard-next"]').click();
+      await p.page.waitForSelector('.event-wizard[data-step="3"]', { timeout: 8000 });
+      await p.page.waitForSelector('[data-testid="event-preview-card"]', { timeout: 8000 });
       await p.page.locator('.event-form button[type="submit"]').click();
       await p.page.locator('.event-card', { hasText: eventName }).first().waitFor({ timeout: 12000 });
       const events = await api(world, `/api/guilds/${guild.id}/events?limit=50`, { token: owner.token });

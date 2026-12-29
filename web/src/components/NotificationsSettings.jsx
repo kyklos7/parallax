@@ -663,7 +663,7 @@ export default function NotificationsSettingsSection({ user, toast }) {
                 </select>
               </div>
               <p className="settings-muted">
-                Parallax won't send push notifications to your mobile device while you're active on your computer.
+                Parallax won't send push notifications to your mobile device while you're active on your computer. Use this setting to choose how long you need to be inactive on desktop before mobile notifications start again.
               </p>
               <ToggleRow
                 label="Allow playback and usage of /tts command"

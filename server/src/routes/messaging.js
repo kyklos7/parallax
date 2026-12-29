@@ -1,5 +1,5 @@
 import express from 'express';
-import { db, getChannelRow, getMessageRow, getGuildRow, getDmMemberIds, isDmMember, writeAudit } from '../db.js';
+import { db, getChannelRow, getMessageRow, getDmMemberIds, isDmMember, writeAudit } from '../db.js';
 import { authRequired } from '../auth.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { messagePublic, pollPublic, channelPublic } from '../serialize.js';
@@ -207,64 +207,6 @@ router.post('/api/polls/:pollId/close', authRequired, (req, res) => {
   const fresh = db.prepare('SELECT * FROM polls WHERE id = ?').get(poll.id);
   emitPoll(fresh);
   res.json(pollPublic(fresh, req.user.id));
-});
-
-// ---------------------------------------------------------------------------
-// Bookmarks / favorites
-// ---------------------------------------------------------------------------
-
-router.get('/api/users/@me/bookmarks', authRequired, (req, res) => {
-  const rows = db
-    .prepare('SELECT b.message_id, b.channel_id, b.created_at AS bookmarked_at, m.* FROM bookmarks b JOIN messages m ON m.id = b.message_id WHERE b.user_id = ? ORDER BY b.created_at DESC')
-    .all(req.user.id);
-  const out = [];
-  for (const row of rows) {
-    const channel = getChannelRow(row.channel_id);
-    if (!channel) continue;
-    try {
-      if (channel.guild_id) {
-        if (!canChannel(channel, req.user.id, PERMS.VIEW_CHANNEL)) continue;
-      } else if (!isDmMember(channel.id, req.user.id)) continue;
-      const msg = messagePublic(row, req.user.id);
-      out.push({ message: msg, channelId: row.channel_id, bookmarkedAt: row.bookmarked_at });
-    } catch {
-      /* skip */
-    }
-  }
-  res.json(out);
-});
-
-router.put('/api/messages/:id/bookmark', authRequired, (req, res) => {
-  const { row } = requireMessageWithAccess(req.params.id, req.user.id);
-  const body = req.body || {};
-  const hasReminder = Object.prototype.hasOwnProperty.call(body, 'reminderAt');
-  let reminderAt = null;
-  if (hasReminder && body.reminderAt !== null && body.reminderAt !== '') {
-    const n = Number(body.reminderAt);
-    if (!Number.isFinite(n) || n <= Date.now()) throw httpError(400, 'reminderAt must be a future timestamp');
-    reminderAt = Math.trunc(n);
-  }
-  const existing = db.prepare('SELECT * FROM bookmarks WHERE user_id = ? AND message_id = ?').get(req.user.id, row.id);
-  if (existing) {
-    if (hasReminder) {
-      db.prepare('UPDATE bookmarks SET reminder_at = ?, reminder_fired = 0 WHERE user_id = ? AND message_id = ?').run(
-        reminderAt,
-        req.user.id,
-        row.id
-      );
-    }
-  } else {
-    db.prepare(
-      'INSERT INTO bookmarks (user_id, message_id, channel_id, created_at, reminder_at, reminder_fired) VALUES (?, ?, ?, ?, ?, 0)'
-    ).run(req.user.id, row.id, row.channel_id, Date.now(), reminderAt);
-  }
-  res.status(204).end();
-});
-
-router.delete('/api/messages/:id/bookmark', authRequired, (req, res) => {
-  requireMessageWithAccess(req.params.id, req.user.id);
-  db.prepare('DELETE FROM bookmarks WHERE user_id = ? AND message_id = ?').run(req.user.id, req.params.id);
-  res.status(204).end();
 });
 
 // ---------------------------------------------------------------------------

@@ -303,7 +303,7 @@ export default async function final10Suite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F10b] event end notification: inbox EVENT_END + WS end frame', async () => {
+  await t.check('[F10b] event end notification: WS end frame + inbox removed', async () => {
     const owner = await registerUser(world, 'f10b_e', 'F10b Event');
     const guild = await createGuild(world, owner, 'F10b Event');
     const ws = await wsClient(world, owner.token);
@@ -336,24 +336,14 @@ export default async function final10Suite({ world, browser, t }) {
           f.data.event.id === ev.id,
         { timeout: 22000, label: 'EVENT_END WS' }
       );
-      let notif = null;
-      let inbox = null;
-      for (let i = 0; i < 40; i++) {
-        inbox = await api(world, '/api/users/@me/inbox', { token: owner.token });
-        notif = (inbox.data?.notifications || []).find(
-          (n) => n.type === 'EVENT_END' && n.data && n.data.eventId === ev.id
-        );
-        if (notif) break;
-        await sleep(500);
-      }
-      assert(notif, 'EVENT_END inbox notification missing');
-      includes(notif.title, 'Event ended', 'EVENT_END title');
-      eq(notif.data.kind, 'end', 'inbox notification data.kind');
-      eq(notif.data.event.id, ev.id, 'inbox notification event id');
       eq(frame.data.notification.type, 'EVENT_END', 'WS notification type');
       includes(frame.data.notification.title, 'Event ended', 'WS notification title');
       eq(frame.data.event.id, ev.id, 'WS event id');
-      return `event ended → inbox ${notif.type} "${notif.title}" and WS GUILD_SCHEDULED_EVENT_NOTIFY kind=end`;
+
+      // The inbox (and its EVENT_END notification list) was removed.
+      const inbox = await api(world, '/api/users/@me/inbox', { token: owner.token });
+      eq(inbox.status, 404, 'inbox removed');
+      return `event ended → WS GUILD_SCHEDULED_EVENT_NOTIFY kind=end "${frame.data.notification.title}"; inbox 404`;
     } finally {
       await ws.close();
     }

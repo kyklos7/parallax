@@ -17,9 +17,9 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   vanity URLs, server tags, folders + drag reordering on the server rail. New servers are
   created blank with a default `#general` channel.
 - **Messaging:** realtime text chat, replies, reactions (including super reactions), mentions,
-  pins, bookmarks, spoilers, attachments (100 MB cap) with gallery/lightbox, link previews,
+  pins, spoilers, attachments (100 MB cap) with gallery/lightbox, link previews,
   stickers (16 built-in), GIF picker (KLIPY), custom emoji, soundboard, voice messages, slash
-  commands, polls, forward, scheduled messages, reminders, slowmode, TTS `/tts`, message
+  commands, polls, forward, slowmode, TTS `/tts`, message
   search (full-text with filters), threads + threads inbox, forums, and announcement
   follow/crosspost.
 - **Voice, video & screen share:** WebRTC mesh calls with mute/deafen, push-to-talk and voice
@@ -43,8 +43,9 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   changelog panel, and the legal pages (terms, privacy, support).
 - **Out of scope (intentional):** games/music/activities, boosts (retired, stub returns 410 on
   write), wishlist, phone verification, date of birth / age groups, adult content filters and
-  age-restricted channels, per-server profiles, and server templates (including the starter
-  gallery). There is no paywall, Nitro or commerce.
+  age-restricted channels, per-server profiles, server templates (including the starter
+  gallery), saved messages/bookmarks, reminders, scheduled messages, and the inbox
+  (notifications drawer). There is no paywall, Nitro or commerce.
 
 ## Auth
 
@@ -84,7 +85,7 @@ server/         Node 24 backend — Express + ws + better-sqlite3 (HTTPS port 20
   src/db.js       SQLite schema + forward-only migrations (PRAGMA user_version)
   src/routes/     REST route modules (auth, google, social, guilds, channels, messages,
                   threads, search, voice, events, automod, apps, webhooks, account,
-                  notifications, schedule, uploads, push, gifs, linkpreview, …)
+                  notifications, uploads, push, gifs, linkpreview, …)
 web/            Vite + React 18 frontend (plain JSX, hand-written CSS)
   src/App.jsx     SPA router + auth/verify-email screens
   src/AppShell.jsx  app shell (rail, sidebar, chat, members, calls, modals)
@@ -181,7 +182,7 @@ REST is JSON under `/api/*` (`Authorization: Bearer <JWT>` unless public). Error
 `{ "error": "..." }` with 400/401/403/404/409/410/413/429. IDs are decimal snowflake strings,
 timestamps epoch milliseconds. Route modules live in `server/src/routes/` (auth, google, social,
 guilds, channels, messages, threads, search, voice, events, automod, apps, webhooks,
-notifications, schedule, uploads, push, gifs, linkpreview, guildmeta, account, serverextras,
+notifications, uploads, push, gifs, linkpreview, guildmeta, account, serverextras,
 messaging, announcements, qa); `server/src/app.js` mounts them and lists the public health
 shape. The WebSocket gateway is `/ws?token=<JWT>` in `server/src/hub.js`; events are
 `{type, data}` (`READY`, `MESSAGE_CREATE/UPDATE/DELETE`, `PRESENCE_UPDATE`, `TYPING_START`,

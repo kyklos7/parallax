@@ -324,17 +324,6 @@ if (db.pragma('user_version', { simple: true }) < 2) {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (user_id, word)
       );
-      CREATE TABLE IF NOT EXISTS inbox_mentions (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-        guild_id TEXT,
-        type TEXT NOT NULL DEFAULT 'mention',
-        created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_inbox_mentions_user ON inbox_mentions(user_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_inbox_mentions_msg ON inbox_mentions(message_id);
     `);
     db.pragma('user_version = 2');
   });
@@ -634,13 +623,6 @@ if (db.pragma('user_version', { simple: true }) < 8) {
         created_at INTEGER NOT NULL,
         last_used_at INTEGER
       );
-      CREATE TABLE IF NOT EXISTS bookmarks (
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-        channel_id TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        PRIMARY KEY (user_id, message_id)
-      );
       CREATE TABLE IF NOT EXISTS polls (
         id TEXT PRIMARY KEY,
         message_id TEXT,
@@ -927,6 +909,21 @@ if (db.pragma('user_version', { simple: true }) < 29) {
   db.pragma('foreign_keys = ON');
 }
 
+// v30: Remove saved messages/bookmarks, reminders, scheduled messages and the
+// inbox (inbox_mentions + user_notifications, which only backed the inbox).
+if (db.pragma('user_version', { simple: true }) < 30) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    db.exec('DROP TABLE IF EXISTS bookmarks');
+    db.exec('DROP TABLE IF EXISTS scheduled_messages');
+    db.exec('DROP TABLE IF EXISTS inbox_mentions');
+    db.exec('DROP TABLE IF EXISTS user_notifications');
+    db.pragma('user_version = 30');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");
@@ -1029,17 +1026,6 @@ if (db.pragma('user_version', { simple: true }) < 18) {
     addColumn('guild_events', 'start_notified', 'start_notified INTEGER NOT NULL DEFAULT 0');
     addColumn('guild_events', 'pre_notified', 'pre_notified INTEGER NOT NULL DEFAULT 0');
     db.exec(`
-      CREATE TABLE IF NOT EXISTS user_notifications (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        type TEXT NOT NULL,
-        title TEXT NOT NULL,
-        body TEXT,
-        data TEXT NOT NULL DEFAULT '{}',
-        created_at INTEGER NOT NULL,
-        read INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE INDEX IF NOT EXISTS idx_user_notifications_user ON user_notifications(user_id, created_at DESC);
     `);
     db.pragma('user_version = 18');
   });
@@ -1104,32 +1090,10 @@ if (db.pragma('user_version', { simple: true }) < 15) {
 
 if (db.pragma('user_version', { simple: true }) < 14) {
   const migrate = db.transaction(() => {
-    addColumn('bookmarks', 'reminder_at', 'reminder_at INTEGER');
-    addColumn('bookmarks', 'reminder_fired', 'reminder_fired INTEGER NOT NULL DEFAULT 0');
     addColumn('friend_requests', 'note', 'note TEXT');
     addColumn('users', 'pinned_dms', 'pinned_dms TEXT');
     addColumn('users', 'pinned_channels', 'pinned_channels TEXT');
     addColumn('users', 'profile_visibility', "profile_visibility TEXT NOT NULL DEFAULT 'everyone'");
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS scheduled_messages (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-        guild_id TEXT,
-        content TEXT NOT NULL DEFAULT '',
-        attachment_ids TEXT NOT NULL DEFAULT '[]',
-        reply_to TEXT,
-        nonce TEXT,
-        scheduled_at INTEGER NOT NULL,
-        status TEXT NOT NULL DEFAULT 'PENDING',
-        error TEXT,
-        sent_message_id TEXT,
-        created_at INTEGER NOT NULL,
-        sent_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled_messages(status, scheduled_at);
-      CREATE INDEX IF NOT EXISTS idx_scheduled_user ON scheduled_messages(user_id, status);
-    `);
     db.pragma('user_version = 14');
   });
   migrate();

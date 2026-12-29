@@ -37,14 +37,6 @@ async function waitToast(page, text, timeout = 12000) {
   await page.waitForSelector(`.toast:has-text("${text}")`, { timeout });
 }
 
-async function localDatetime(page, offsetMs) {
-  return page.evaluate((ms) => {
-    const d = new Date(Date.now() + ms);
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-  }, offsetMs);
-}
-
 export default async function frontend5UiSuite({ world, browser, t }) {
   const owner = await registerUser(world, 'f5o', 'F5 Owner');
   const member = await registerUser(world, 'f5m', 'F5 Member');
@@ -183,7 +175,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] bookmarks UI + Saved panel shows bookmarked message', async () => {
+  await t.check('[F5] bookmark/reminder/schedule options removed from message + composer menus; no Saved panel', async () => {
     const content = `qa-bm-${world.tag}`;
     const msg = await postMessage(world, owner.token, guild.generalId, { content });
     eq(msg.status, 201, 'bookmark fixture message');
@@ -192,137 +184,60 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       const row = p.page.locator('.msg', { hasText: content });
       await row.waitFor({ timeout: 12000 });
       await row.click({ button: 'right' });
-      await clickMenu(p.page, /^Bookmark$/);
-      await waitToast(p.page, 'Message bookmarked');
-      const bookmarks = await api(world, '/api/users/@me/bookmarks', { token: owner.token });
-      assert(bookmarks.data.some((b) => (b.message?.id || b.messageId) === msg.data.id), 'bookmark not persisted');
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      const menuText = await p.page.locator('.context-menu').innerText();
+      assert(!/bookmark/i.test(menuText), `Bookmark item still in message menu: ${menuText}`);
+      assert(!/remind/i.test(menuText), `Reminder item still in message menu: ${menuText}`);
+      await p.page.keyboard.press('Escape');
 
-      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
-      await p.page.click('[data-testid="dm-saved-link"]');
-      await p.page.waitForSelector('[data-testid="saved-panel"]', { timeout: 10000 });
-      const savedRow = p.page.locator('[data-testid="saved-panel"] .saved-row', { hasText: content });
-      await savedRow.waitFor({ timeout: 10000 });
-      includes(await savedRow.innerText(), content, 'saved bookmark row content');
-      return 'right-click Bookmark toast + bookmark persisted; Saved Messages panel lists message';
-    } finally {
-      await p.ctx.close();
-    }
-  });
-
-  await t.check('[F5] reminder modal sets a reminder + Saved panel lists it', async () => {
-    const content = `qa-rem-${world.tag}`;
-    const msg = await postMessage(world, owner.token, guild.generalId, { content });
-    eq(msg.status, 201, 'reminder fixture message');
-    const p = await openGuildChannel(browser, world, owner.token, guild, general);
-    try {
-      const row = p.page.locator('.msg', { hasText: content });
-      await row.waitFor({ timeout: 12000 });
-      await row.click({ button: 'right' });
-      await p.page.locator('.context-menu-item:has-text("Bookmark with Reminder")').click();
-      await p.page.waitForSelector('[data-testid="reminder-modal"]', { timeout: 8000 });
-      const when = await localDatetime(p.page, 5 * 60 * 1000);
-      await p.page.fill('#reminder-when', when);
-      await p.page.locator('[data-testid="reminder-modal"] button[type="submit"]').click();
-      await p.page.waitForSelector('[data-testid="reminder-modal"]', { state: 'detached', timeout: 8000 });
-      await waitToast(p.page, 'Bookmark and reminder saved');
-      const reminders = await api(world, '/api/users/@me/reminders', { token: owner.token });
-      const rem = reminders.data.find((r) => r.messageId === msg.data.id);
-      assert(rem, 'reminder not persisted from UI');
-      assert(rem.reminderAt > Date.now(), 'reminderAt should be in the future');
-
-      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
-      await p.page.click('[data-testid="dm-saved-link"]');
-      await p.page.waitForSelector('[data-testid="saved-panel"]', { timeout: 10000 });
-      await p.page.locator('[data-testid="saved-panel"] .saved-tab', { hasText: 'Reminders' }).click();
-      await p.page.locator('[data-testid="saved-panel"] .saved-row', { hasText: content }).waitFor({
-        timeout: 8000,
-      });
-      return `reminder modal saved ${new Date(rem.reminderAt).toISOString()}; listed in Saved → Reminders`;
-    } finally {
-      await p.ctx.close();
-    }
-  });
-
-  await t.check('[F5] reminder fires in UI toast + Saved panel shows Fired', async () => {
-    const content = `qa-fire-${world.tag}`;
-    const msg = await postMessage(world, member.token, guild.generalId, { content });
-    eq(msg.status, 201, 'reminder fire message');
-    const p = await openGuildChannel(browser, world, owner.token, guild, general);
-    try {
-      await sleep(400);
-      const put = await api(world, `/api/messages/${msg.data.id}/bookmark`, {
-        method: 'PUT',
-        token: owner.token,
-        body: { reminderAt: Date.now() + 1500 },
-      });
-      eq(put.status, 204, 'set near reminder');
-      await p.page.waitForSelector(`.toast:has-text("Reminder: ${content}")`, { timeout: 15000 });
-
-      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
-      await p.page.click('[data-testid="dm-saved-link"]');
-      await p.page.waitForSelector('[data-testid="saved-panel"]', { timeout: 10000 });
-      await p.page.locator('[data-testid="saved-panel"] .saved-tab', { hasText: 'Reminders' }).click();
-      const row = p.page.locator('[data-testid="saved-panel"] .saved-row', { hasText: content });
-      await row.waitFor({ timeout: 8000 });
-      includes(await row.innerText(), 'Fired', 'fired reminder row label');
-      return 'REMINDER_FIRE produced "Reminder: …" toast; Saved panel shows Fired row';
-    } finally {
-      await p.ctx.close();
-    }
-  });
-
-  await t.check('[F5] scheduled messages: Send Later trimmed from composer menu; Saved panel Cancel still works', async () => {
-    // Send Later was deliberately trimmed from the composer "+" menu in the
-    // Discord-shaped overhaul. Assert it is gone, then exercise the surviving
-    // Saved → Scheduled cancel path (message created via API) so the feature's
-    // remaining UI surface is still covered.
-    const content = `qa-sched-ui-${world.tag}`;
-    const p = await openGuildChannel(browser, world, owner.token, guild, general);
-    try {
+      // Composer "+" menu no longer offers Schedule Message / Send Later.
       await p.page.fill('textarea[aria-label^="Message #"]', content);
       await p.page.click('button[aria-label="More options"]');
       await p.page.waitForSelector('.composer-menu', { timeout: 8000 });
-      const menuText = await p.page.locator('.composer-menu').innerText();
-      assert(!/send later/i.test(menuText), `Send Later still in composer menu: ${menuText}`);
+      const composerText = await p.page.locator('.composer-menu').innerText();
+      assert(!/schedule/i.test(composerText), `Schedule item still in composer menu: ${composerText}`);
+      assert(!/send later/i.test(composerText), `Send Later still in composer menu: ${composerText}`);
+      assert((await p.page.locator('[data-testid="composer-schedule-msg"]').count()) === 0, 'schedule testid still present');
       assert((await p.page.locator('[data-testid="composer-send-later"]').count()) === 0, 'Send Later testid still present');
       await p.page.keyboard.press('Escape');
 
-      const when = Date.now() + 2 * 60 * 1000;
-      const created = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
-        method: 'POST',
-        token: owner.token,
-        body: { content, scheduledAt: when },
-      });
-      eq(created.status, 201, 'create scheduled message fixture');
-      const sched = created.data;
-
+      // Friends/DM sidebar has no Saved entry or Saved link.
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
-      await p.page.click('[data-testid="dm-saved-link"]');
-      await p.page.waitForSelector('[data-testid="saved-panel"]', { timeout: 10000 });
-      await p.page.locator('[data-testid="saved-panel"] .saved-tab', { hasText: 'Scheduled' }).click();
-      const row = p.page.locator('[data-testid="saved-panel"] .saved-row', { hasText: content });
-      await row.waitFor({ timeout: 10000 });
-      const pending = await api(world, '/api/users/@me/scheduled-messages?status=PENDING', { token: owner.token });
-      assert(pending.data.find((s) => s.content === content), 'scheduled message not listed PENDING');
+      assert((await p.page.locator('[data-testid="dm-saved-link"]').count()) === 0, 'dm-saved-link still present');
+      assert((await p.page.locator('[data-testid="saved-panel"]').count()) === 0, 'saved-panel still present');
+      assert((await p.page.locator('.dm-tab', { hasText: 'Saved' }).count()) === 0, 'Saved DM tab still present');
 
-      await row.locator('button', { hasText: 'Cancel' }).click();
-      await waitToast(p.page, 'Scheduled message cancelled');
-      await p.page.waitForFunction(
-        (text) => ![...document.querySelectorAll('[data-testid="saved-panel"] .saved-row')].some((el) =>
-          (el.textContent || '').includes(text)
-        ),
-        content,
-        { timeout: 8000 }
-      );
-      const canceled = await api(world, '/api/users/@me/scheduled-messages?status=CANCELED', { token: owner.token });
-      assert(canceled.data.some((s) => s.id === sched.id), 'scheduled row not CANCELED');
-      const stillPending = await api(world, '/api/users/@me/scheduled-messages?status=PENDING', { token: owner.token });
-      assert(!stillPending.data.some((s) => s.id === sched.id), 'canceled row still pending');
-      return `Send Later UI trimmed from composer menu (confirmed absent); Saved panel Cancel → toast + CANCELED for ${sched.id}`;
+      const bookmarks = await api(world, '/api/users/@me/bookmarks', { token: owner.token });
+      eq(bookmarks.status, 404, 'bookmarks API gone');
+      const reminders = await api(world, '/api/users/@me/reminders', { token: owner.token });
+      eq(reminders.status, 404, 'reminders API gone');
+      const sched = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
+        method: 'POST',
+        token: owner.token,
+        body: { content, scheduledAt: Date.now() + 600000 },
+      });
+      eq(sched.status, 404, 'scheduled API gone');
+      return 'message + composer menus show no Bookmark/Remind/Schedule; no Saved panel/link/tab; APIs 404';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F5] inbox removed: no Inbox header button, NotificationsView gone, Threads icon intact', async () => {
+    const p = await openGuildChannel(browser, world, owner.token, guild, general);
+    try {
+      assert((await p.page.locator('button[aria-label="Inbox"]').count()) === 0, 'Inbox header button still present');
+      assert((await p.page.locator('button[aria-label="Threads"]').count()) > 0, 'Threads header button missing');
+      const inbox = await api(world, '/api/users/@me/inbox', { token: owner.token });
+      eq(inbox.status, 404, 'inbox API gone');
+      const inboxRead = await api(world, '/api/users/@me/inbox/read', {
+        method: 'POST',
+        token: owner.token,
+        body: {},
+      });
+      eq(inboxRead.status, 404, 'inbox read API gone');
+      return 'no Inbox button; Threads button present; inbox APIs 404';
     } finally {
       await p.ctx.close();
     }

@@ -254,7 +254,7 @@ export default async function messagingSuite({ world, browser: _browser, t }) {
       return `private thread ${pt.id}: outsider 403, added member 200`;
     });
 
-    await t.check('[H1][H8][E6] mention inbox, ack clears, channel mute suppresses', async () => {
+    await t.check('[H1][H8][E6] mention counts stay in read_states; inbox removed; mute suppresses', async () => {
       const mention = await postMessage(world, m1.token, ch, {
         content: `<@${m2.user.id}> qa-mention-${world.tag}`,
       });
@@ -263,14 +263,21 @@ export default async function messagingSuite({ world, browser: _browser, t }) {
         mention.data.mentions.some((u) => u.id === m2.user.id),
         'parsed mentions missing M2'
       );
+
+      // Inbox endpoints are gone (404); mention counts still live in read_states.
       const inbox = await api(world, '/api/users/@me/inbox', { token: m2.token });
-      eq(inbox.status, 200, 'GET inbox');
-      assert(
-        inbox.data.mentions.some((x) => x.messageId === mention.data.id),
-        'inbox missing mention row'
-      );
-      const unread = inbox.data.unread.find((u) => u.channelId === ch);
-      assert(unread && unread.mentionCount >= 1, 'unread mention count');
+      eq(inbox.status, 404, 'GET inbox removed');
+      const inboxRead = await api(world, '/api/users/@me/inbox/read', {
+        method: 'POST',
+        token: m2.token,
+        body: { channelId: ch },
+      });
+      eq(inboxRead.status, 404, 'POST inbox/read removed');
+
+      const states = await api(world, '/api/users/@me/read-states', { token: m2.token });
+      eq(states.status, 200, 'GET read-states');
+      const before = states.data.find((r) => r.channelId === ch);
+      assert(before && before.mentionCount >= 1, 'read_states mention count missing');
 
       const read = await api(world, `/api/channels/${ch}/read`, {
         method: 'PUT',
@@ -278,17 +285,10 @@ export default async function messagingSuite({ world, browser: _browser, t }) {
         body: { messageId: mention.data.id },
       });
       eq(read.status, 200, 'ack mention');
-      const clear = await api(world, '/api/users/@me/inbox/read', {
-        method: 'POST',
-        token: m2.token,
-        body: { channelId: ch },
-      });
-      eq(clear.status, 204, 'clear inbox channel');
-      const inbox2 = await api(world, '/api/users/@me/inbox', { token: m2.token });
-      assert(
-        !inbox2.data.mentions.some((x) => x.messageId === mention.data.id),
-        'mention not cleared by ack'
-      );
+      eq(read.data.mentionCount, 0, 'ack clears mention count');
+      const states2 = await api(world, '/api/users/@me/read-states', { token: m2.token });
+      const afterAck = states2.data.find((r) => r.channelId === ch);
+      eq(afterAck.mentionCount, 0, 'read_states mention count cleared by ack');
 
       const mute = await api(world, '/api/users/@me/notification-settings', {
         method: 'PATCH',
@@ -301,17 +301,15 @@ export default async function messagingSuite({ world, browser: _browser, t }) {
         content: `<@${m2.user.id}> qa-muted-${world.tag}`,
       });
       eq(mutedMention.status, 201, 'muted mention message');
-      const inbox3 = await api(world, '/api/users/@me/inbox', { token: m2.token });
-      assert(
-        !inbox3.data.mentions.some((x) => x.messageId === mutedMention.data.id),
-        'muted channel still produced mention'
-      );
+      const states3 = await api(world, '/api/users/@me/read-states', { token: m2.token });
+      const mutedState = states3.data.find((r) => r.channelId === ch);
+      eq(mutedState?.mentionCount ?? 0, 0, 'muted channel still incremented mention count');
       await api(world, '/api/users/@me/notification-settings', {
         method: 'PATCH',
         token: m2.token,
         body: { scope: 'channel', id: ch, level: 'all' },
       });
-      return 'mention → inbox/unread; ack clears; level none suppresses';
+      return 'mention → read_states mentionCount; ack clears; level none suppresses; inbox 404';
     });
 
     await t.check('[J8] webhook create, permission check, execute, invalid token', async () => {

@@ -39,9 +39,7 @@ import {
   VideoIcon,
   VolumeIcon,
   ThreadIcon,
-  InboxIcon,
   PollIcon,
-  ScheduleIcon,
 } from './icons.jsx';
 import EmojiPicker from './components/EmojiPicker.jsx';
 import MessageComponents from './components/MessageComponents.jsx';
@@ -58,7 +56,6 @@ import BadgesModal from './components/BadgesModal.jsx';
 import ShortcutsModal from './components/ShortcutsModal.jsx';
 import UserPanel from './components/UserPanel.jsx';
 import FriendsView from './components/FriendsView.jsx';
-import NotificationsView from './components/NotificationsView.jsx';
 import NotificationSettingsModal from './components/NotificationSettingsModal.jsx';
 import {
   MobileTabBar,
@@ -109,7 +106,6 @@ import ReportModal from './components/ReportModal.jsx';
 import AttachmentMetaModal from './components/AttachmentMetaModal.jsx';
 import ChannelInfoModal from './components/ChannelInfoModal.jsx';
 import ServerInfoModal from './components/ServerInfoModal.jsx';
-import SavedPanel, { ReminderModal, ScheduleModal } from './components/SavedPanel.jsx';
 import AnnouncementPanel from './components/AnnouncementPanel.jsx';
 import ComposerAttachments, { MAX_ATTACHMENT_BYTES } from './components/ComposerAttachments.jsx';
 import ServerRail from './components/ServerRail.jsx';
@@ -171,7 +167,6 @@ import {
   fetchGuilds,
   fetchGuildTheme,
   fetchOverwrites,
-  fetchInbox,
   fetchInvite,
   fetchMessages,
   fetchPins,
@@ -200,12 +195,6 @@ import {
   approveStageRequest,
   promoteStageSpeaker,
   demoteStageSpeaker,
-  bookmarkMessageWithReminder,
-  fetchBookmarks,
-  fetchReminders,
-  fetchScheduledMessages,
-  createScheduledMessage,
-  cancelScheduledMessage,
   crosspostMessage,
   followAnnouncement,
   unfollowAnnouncement,
@@ -509,7 +498,6 @@ function ChannelSidebar({
   readStates,
   unreadLocal,
   pinnedChannels = [],
-  onOpenSaved,
   onBrowseChannels,
   onOpenThread,
   onThreadContextMenu,
@@ -2521,7 +2509,6 @@ function Chat({
   onStartCall,
   onDmSettings,
   onAddDmMember,
-  onOpenInbox,
   onOpenSearch,
   onOpenHelp,
   onOpenServerTag,
@@ -2538,9 +2525,6 @@ function Chat({
   onPollCreated,
   onToast,
   onRunCommand,
-  onBookmark,
-  onRemind,
-  onScheduleDraft,
   onOpenAnnouncement,
   onCrosspost,
   canCrosspost,
@@ -3447,16 +3431,6 @@ function Chat({
         icon: <PinIcon size={16} />,
         onClick: () => onTogglePin && onTogglePin(m),
       },
-      {
-        label: 'Bookmark',
-        icon: <PinIcon size={16} />,
-        onClick: () => onBookmark && onBookmark(m),
-      },
-      {
-        label: 'Bookmark with Reminder…',
-        icon: <BellIcon size={16} />,
-        onClick: () => onRemind && onRemind(m),
-      },
       ...(hasReactions
         ? [
             {
@@ -3853,9 +3827,6 @@ function Chat({
               </button>
               <button className="icon-btn" aria-label="Threads" title="Threads" onClick={() => onOpenThreads && onOpenThreads()}>
                 <ThreadIcon size={22} />
-              </button>
-              <button className="icon-btn" aria-label="Inbox" title="Inbox" onClick={onOpenInbox}>
-                <InboxIcon size={22} />
               </button>
               <button className="icon-btn" aria-label="Pinned messages" title="Pinned Messages" onClick={onOpenPins}>
                 <PinIcon size={22} />
@@ -4362,21 +4333,6 @@ function Chat({
                 >
                   <SparkleIcon size={18} />
                   <span>Use Apps</span>
-                </button>
-              ) : null}
-              {!isDm ? (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="composer-schedule-msg"
-                  onClick={() => {
-                    setComposerMenu(false);
-                    setScheduleDraft(draft && draft.trim() ? draft : ' ');
-                  }}
-                >
-                  <ScheduleIcon size={18} />
-                  <span>Schedule Message</span>
-                  <span className="composer-menu-caret" aria-hidden="true">›</span>
                 </button>
               ) : null}
               <button
@@ -5925,11 +5881,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [voiceTextOpen, setVoiceTextOpen] = useState(true);
   const [incomingCall, setIncomingCall] = useState(null);
   const [voiceMove, setVoiceMove] = useState(null);
-  const [savedPanel, setSavedPanel] = useState(null);
-  const [reminderFor, setReminderFor] = useState(null);
-  const [scheduleDraft, setScheduleDraft] = useState(null);
   const [announcementOpen, setAnnouncementOpen] = useState(false);
-  const [savedRefresh, setSavedRefresh] = useState(0);
   const [pinnedDms, setPinnedDms] = useState(() => (Array.isArray(user.pinnedDms) ? user.pinnedDms : []));
   const [hiddenDms, setHiddenDms] = useState(() => {
     try {
@@ -5972,13 +5924,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [friendsLoading, setFriendsLoading] = useState(false);
   const [readStates, setReadStates] = useState({});
   const [unreadLocal, setUnreadLocal] = useState({});
-  const [inboxMentions, setInboxMentions] = useState(0);
   const [dms, setDms] = useState([]);
   const [dmsLoaded, setDmsLoaded] = useState(false);
   const [dmModal, setDmModal] = useState(null);
   const [dmProfileClosed, setDmProfileClosed] = useState(false);
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const [inboxTab, setInboxTab] = useState('inbox');
   const [notifModal, setNotifModal] = useState(null);
   const [mentionRequest, setMentionRequest] = useState(null);
   const [notifNonce, setNotifNonce] = useState(0);
@@ -6303,7 +6252,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
 
   // Mobile tabs mirror the /friends route.
   useEffect(() => {
-    if (view === 'friends' && mobileTab !== 'notifications' && mobileTab !== 'you') setMobileTab('friends');
+    if (view === 'friends' && mobileTab !== 'you') setMobileTab('friends');
     else if (view !== 'friends' && mobileTab === 'friends') setMobileTab('messages');
   }, [view, mobileTab]);
 
@@ -6360,11 +6309,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           if (r && r.channelId) map[r.channelId] = r;
         });
         setReadStates(map);
-      })
-      .catch(() => {});
-    fetchInbox()
-      .then((d) => {
-        if (!cancelled) setInboxMentions((d && d.totalMentions) || 0);
       })
       .catch(() => {});
     return () => {
@@ -7293,33 +7237,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         } catch {
           /* soundboard playback is best-effort */
         }
-        break;
-      }
-      case 'SCHEDULED_MESSAGE_CREATE':
-      case 'SCHEDULED_MESSAGE_CANCEL': {
-        setSavedRefresh((n) => n + 1);
-        break;
-      }
-      case 'SCHEDULED_MESSAGE_FAILED': {
-        setSavedRefresh((n) => n + 1);
-        showToast(data?.error ? `Scheduled message failed: ${data.error}` : 'A scheduled message could not be sent');
-        break;
-      }
-      case 'SCHEDULED_MESSAGE_SENT': {
-        setSavedRefresh((n) => n + 1);
-        if (data?.message && String(data.message.channelId) === String(channelRef.current)) {
-          setMessages((prev) => (prev.some((m) => m.id === data.message.id) ? prev : [...prev, data.message]));
-        }
-        break;
-      }
-      case 'REMINDER_FIRE': {
-        setSavedRefresh((n) => n + 1);
-        try {
-          playSound('mention');
-        } catch {
-          /* ignore */
-        }
-        showToast(`Reminder: ${String(data?.message?.content || 'a bookmarked message').slice(0, 80)}`);
         break;
       }
       default:
@@ -8609,28 +8526,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
-  async function handleBookmark(message, reminderAt) {
-    try {
-      await bookmarkMessageWithReminder(message.id, reminderAt || null);
-      setSavedRefresh((n) => n + 1);
-      showToast(reminderAt ? 'Bookmark and reminder saved' : 'Message bookmarked', 'success');
-      return true;
-    } catch (err) {
-      showToast(err.message || 'Could not bookmark that message');
-      throw err;
-    }
-  }
-
-  async function submitSchedule(ts) {
-    const cid = channelRef.current;
-    if (!cid || !scheduleDraft) return;
-    const created = await createScheduledMessage(cid, { content: scheduleDraft, scheduledAt: ts });
-    setSavedRefresh((n) => n + 1);
-    setScheduleDraft(null);
-    setSavedPanel({ tab: 'scheduled' });
-    if (created) showToast('Message scheduled', 'success');
-  }
-
   async function handleCrosspost(message) {
     const cid = channelRef.current;
     if (!cid) return;
@@ -9660,7 +9555,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
 
   const activeMobileTab =
-    mobileTab === 'notifications' || mobileTab === 'you'
+    mobileTab === 'you'
       ? mobileTab
       : view === 'friends'
         ? 'friends'
@@ -9849,7 +9744,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     dmModal && dmModal.type === 'dmSettings'
       ? dms.find((c) => c.id === dmModal.channelId) || null
       : null;
-  const mobileOverlayTab = isMobile && (mobileTab === 'notifications' || mobileTab === 'you');
+  const mobileOverlayTab = isMobile && mobileTab === 'you';
 
   const prioritySpeakerIds = useMemo(() => {
     const set = new Set();
@@ -9895,9 +9790,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const topbarTitle =
     activeMobileTab === 'friends'
       ? 'Friends'
-      : activeMobileTab === 'notifications'
-        ? 'Notifications'
-        : activeMobileTab === 'you'
+      : activeMobileTab === 'you'
           ? 'You'
           : activeDm
             ? activeDmName
@@ -9958,7 +9851,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           title={topbarTitle}
           subtitle={topbarSubtitle}
           onMenu={() => setDrawerOpen((v) => !v)}
-          onBack={activeMobileTab === 'notifications' || activeMobileTab === 'you' ? goBackToMessages : undefined}
+          onBack={activeMobileTab === 'you' ? goBackToMessages : undefined}
           showMenu={activeMobileTab === 'messages' || activeMobileTab === 'friends'}
           right={
             activeMobileTab === 'messages' && activeDm ? (
@@ -10049,7 +9942,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onUserMenu={() => openSettings('account')}
                 onUserStatusMenu={openUserStatusMenu}
                 pinnedDms={pinnedDms}
-                onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
                 onOpenQuickSwitcher={() => setQuickOpen(true)}
                 onTogglePinDm={togglePinnedDm}
                 onCloseDm={closeDmConversation}
@@ -10101,7 +9993,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 readStates={readStates}
                 unreadLocal={unreadLocal}
                 pinnedChannels={pinnedChannels}
-                onOpenSaved={() => setSavedPanel({ tab: 'bookmarks' })}
                 onBrowseChannels={() => setBrowseChannelsOpen(true)}
                 onCreateEvent={() => setEventsOpen(true)}
                 onCreateCategory={() => {
@@ -10153,17 +10044,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           <div className="mobile-backdrop drawer-backdrop" onClick={() => setDrawerOpen(false)} />
         ) : null}
 
-        {mobileOverlayTab && mobileTab === 'notifications' ? (
-          <NotificationsView
-            onOpenChannel={(gid, cid, mid) => {
-              setMobileTab('messages');
-              if (gid) navigate(`/channels/${gid}/${cid}${mid ? `/${mid}` : ''}`);
-              else navigate(`/channels/@me/${cid}${mid ? `/${mid}` : ''}`);
-            }}
-            onUnreadChange={(n) => setInboxMentions(n)}
-            refreshKey={friendsNonce}
-          />
-        ) : mobileOverlayTab && mobileTab === 'you' ? (
+        {mobileOverlayTab && mobileTab === 'you' ? (
           <MobileYouPanel
             user={user}
             onStatus={setPresence}
@@ -10242,14 +10123,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onStartCall={handleStartDmCall}
               onDmSettings={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
-              onOpenInbox={() => setInboxOpen(true)}
               onOpenSearch={() => setSearchOpen(true)}
               onOpenHelp={() => setShortcutsOpen(true)}
               onOpenServerTag={(info) => setServerInfo(info)}
               voiceStates={voiceSnap.states}
-              onBookmark={(m) => handleBookmark(m, null)}
-              onRemind={(m) => setReminderFor(m)}
-              onScheduleDraft={(text) => setScheduleDraft(text)}
               onForward={(m) => setForwardTarget(m)}
               onPollVote={handlePollVote}
               onPollRetract={handlePollRetract}
@@ -10501,14 +10378,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onToggleReaction={handleToggleReaction}
                   onTogglePin={handleTogglePin}
                   onOpenPins={openPins}
-                  onOpenInbox={() => setInboxOpen(true)}
                   onOpenSearch={() => setSearchOpen(true)}
                   onOpenHelp={() => setShortcutsOpen(true)}
                   onOpenServerTag={(info) => setServerInfo(info)}
                   voiceStates={voiceSnap.states}
-                  onBookmark={(m) => handleBookmark(m, null)}
-                  onRemind={(m) => setReminderFor(m)}
-                  onScheduleDraft={(text) => setScheduleDraft(text)}
                   onOpenAnnouncement={() => setAnnouncementOpen(true)}
                   onCrosspost={handleCrosspost}
                   canCrosspost={hasPerm(myPerms, 13)}
@@ -10800,7 +10673,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           tab={activeMobileTab}
           onChange={handleMobileTab}
           unread={unreadTotal}
-          mentions={inboxMentions}
         />
       </div>
 
@@ -10942,80 +10814,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onToast={showToast}
         />
       ) : null}
-      {inboxOpen ? (
-        <div
-          className="inbox-drawer-scrim"
-          onMouseDown={(e) => e.target === e.currentTarget && setInboxOpen(false)}
-        >
-          <aside className="inbox-drawer" role="dialog" aria-modal="true" aria-label="Notifications">
-            <div className="inbox-drawer-head">
-              <h2 className="inbox-drawer-title">Inbox</h2>
-              <div className="inbox-drawer-tabs" role="tablist" aria-label="Inbox sections">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={inboxTab !== 'threads'}
-                  className={`inbox-drawer-tab ${inboxTab !== 'threads' ? 'active' : ''}`}
-                  onClick={() => setInboxTab('inbox')}
-                >
-                  Inbox
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={inboxTab === 'threads'}
-                  className={`inbox-drawer-tab ${inboxTab === 'threads' ? 'active' : ''}`}
-                  data-testid="inbox-threads-tab"
-                  onClick={() => setInboxTab('threads')}
-                >
-                  Threads
-                </button>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close notifications"
-                onClick={() => setInboxOpen(false)}
-              >
-                <CloseIcon size={20} />
-              </button>
-            </div>
-            {inboxTab === 'threads' ? (
-              <ThreadsInbox
-                guilds={guilds}
-                user={user}
-                onClose={() => setInboxOpen(false)}
-                onOpenThread={(gid, info) => {
-                  const g = guilds.find((x) => String(x.id) === String(gid));
-                  const ch =
-                    (g && (g.channels || []).find((c) => String(c.id) === String(info.channelId))) ||
-                    (guildDetail && guildDetail.channels ? guildDetail.channels.find((c) => String(c.id) === String(info.channelId)) : null) ||
-                    { id: info.channelId, name: 'thread', type: 0, guildId: gid };
-                  setInboxOpen(false);
-                  navigate(`/channels/${gid}/${info.channelId}`);
-                  setThreadPanel({ channel: ch, thread: info.thread, guildId: gid });
-                }}
-              />
-            ) : (
-            <NotificationsView
-              onOpenChannel={(gid, cid, mid) => {
-                setInboxOpen(false);
-                if (gid) navigate(`/channels/${gid}/${cid}${mid ? `/${mid}` : ''}`);
-                else navigate(`/channels/@me/${cid}${mid ? `/${mid}` : ''}`);
-              }}
-              onUnreadChange={(n) => setInboxMentions(n)}
-              onOpenEvent={(gid) => {
-                setInboxOpen(false);
-                if (gid) navigate(`/channels/${gid}`);
-                setEventsOpen(true);
-              }}
-              refreshKey={friendsNonce}
-            />
-            )}
-          </aside>
-        </div>
-      ) : null}
-
       {pinsModal ? (
         <div className="pins-scrim" onMouseDown={(e) => e.target === e.currentTarget && setPinsModal(null)}>
           <aside
@@ -11314,41 +11112,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           toast={showToast}
           onClose={() => setBadgesModal(null)}
           onOpenMyBadges={() => openSettings('profiles')}
-        />
-      ) : null}
-      {savedPanel ? (
-        <div
-          className="modal-overlay"
-          onMouseDown={(e) => e.target === e.currentTarget && setSavedPanel(null)}
-        >
-          <SavedPanel
-            initialTab={savedPanel.tab || 'bookmarks'}
-            guilds={guilds}
-            dms={dms}
-            refreshKey={savedRefresh}
-            onClose={() => setSavedPanel(null)}
-            onJump={(to) => {
-              setSavedPanel(null);
-              navigate(to);
-            }}
-            onToast={showToast}
-          />
-        </div>
-      ) : null}
-      {reminderFor ? (
-        <ReminderModal
-          message={reminderFor}
-          onClose={() => setReminderFor(null)}
-          onSave={(ts) => handleBookmark(reminderFor, ts)}
-          onToast={showToast}
-        />
-      ) : null}
-      {scheduleDraft ? (
-        <ScheduleModal
-          content={scheduleDraft}
-          onClose={() => setScheduleDraft(null)}
-          onSave={submitSchedule}
-          onToast={showToast}
         />
       ) : null}
       {announcementOpen && activeChannel ? (

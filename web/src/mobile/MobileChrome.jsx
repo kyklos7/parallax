@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import {
-  BellIcon,
   ChevronIcon,
   CloseIcon,
   CopyIcon,
@@ -98,10 +97,9 @@ export function MobileTopBar({ title, subtitle, onMenu, onBack, right, showMenu 
   );
 }
 
-export function MobileTabBar({ tab, onChange, unread = 0, mentions = 0 }) {
+export function MobileTabBar({ tab, onChange, unread = 0 }) {
   const items = [
     { id: 'messages', label: 'Messages', icon: <HashIcon size={23} />, badge: unread },
-    { id: 'notifications', label: 'Notifications', icon: <BellIcon size={23} />, badge: mentions },
     { id: 'friends', label: 'Friends', icon: <MembersIcon size={23} /> },
     { id: 'you', label: 'You', icon: null },
   ];

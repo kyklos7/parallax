@@ -348,7 +348,6 @@ router.delete('/api/users/@me', authRequired, (req, res) => {
     db.prepare('DELETE FROM passkeys WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM connections WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(id);
-    db.prepare('DELETE FROM bookmarks WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM backup_codes WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM authorized_apps WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM qr_login_requests WHERE user_id = ?').run(id);
@@ -397,7 +396,6 @@ router.get('/api/users/@me/export', authRequired, (req, res) => {
     readStates: getReadStates(id),
     notificationSettings: getNotificationSettings(id),
     highlights: getHighlights(id),
-    bookmarks: db.prepare('SELECT message_id, channel_id, created_at FROM bookmarks WHERE user_id = ?').all(id),
     pollVotes: db.prepare('SELECT poll_id, answer_id, created_at FROM poll_votes WHERE user_id = ?').all(id),
     badges: db.prepare('SELECT badge_id, granted_at FROM user_badges WHERE user_id = ?').all(id),
   };

@@ -979,23 +979,8 @@ async function main() {
       await sleep(200);
     }
 
-    // 45 inbox.
-    try {
-      await page.click('button[aria-label="Inbox"]', { timeout: 4000 });
-      await requireSel(page, '[role="dialog"][aria-label="Notifications"]', 4000);
-      await sleep(400);
-      await shot(page, '45-inbox.png', 'Inbox / Notifications modal from the top bar');
-      await page.click('button[aria-label="Close notifications"]', { timeout: 4000 }).catch(() => {});
-      await page
-        .waitForSelector('[role="dialog"][aria-label="Notifications"]', { state: 'detached', timeout: 4000 })
-        .catch(() => {});
-      await closeOverlay(page, []);
-      await sleep(200);
-    } catch (err) {
-      await failShot('45-inbox.png', 'Inbox / Notifications modal from the top bar', err);
-      await page.click('button[aria-label="Close notifications"]', { timeout: 2000 }).catch(() => {});
-      await closeOverlay(page, []);
-    }
+    // 45 inbox removed (no top-bar Inbox button / Notifications drawer).
+    await shot(page, '45-inbox-removed.png', 'Top bar with Inbox removed');
 
     // 46 channel notification settings flyout/modal.
     try {

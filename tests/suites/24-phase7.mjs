@@ -28,7 +28,7 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
   const ws = await wsClient(world, owner.token);
 
   try {
-    await t.check('[P7] scheduled message arrives near future + WS events + history', async () => {
+    await t.check('[P7] scheduled messages removed: endpoints 404, no WS frames, channels still accept messages', async () => {
       const content = `qa-sched-${world.tag}`;
       ws.clear();
       const future = Date.now() + 2000;
@@ -37,123 +37,36 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
         token: owner.token,
         body: { content, scheduledAt: future, nonce: `qa-sched-nonce-${world.tag}` },
       });
-      eq(created.status, 201, 'create scheduled message');
-      const row = created.data;
-      eq(row.status, 'PENDING', 'scheduled initial status');
-      eq(row.content, content, 'scheduled content');
-      eq(row.channelId, guild.generalId, 'scheduled channel');
-      assert(row.id && row.scheduledAt === Math.trunc(future), 'scheduled id/time missing');
+      eq(created.status, 404, 'scheduled create removed');
+      const list = await api(world, '/api/users/@me/scheduled-messages', { token: owner.token });
+      eq(list.status, 404, 'scheduled list removed');
+      const del = await api(world, '/api/scheduled-messages/123456789', {
+        method: 'DELETE',
+        token: owner.token,
+      });
+      eq(del.status, 404, 'scheduled cancel removed');
 
-      const createEvt = await ws.waitFor(
-        (f) => f.type === 'SCHEDULED_MESSAGE_CREATE' && f.data?.id === row.id,
-        { timeout: 8000, label: 'SCHEDULED_MESSAGE_CREATE' }
-      );
-      eq(createEvt.data.status, 'PENDING', 'CREATE event status');
-
-      const sent = await ws.waitFor(
-        (f) => f.type === 'SCHEDULED_MESSAGE_SENT' && f.data?.id === row.id,
-        { timeout: 16000, label: 'SCHEDULED_MESSAGE_SENT' }
-      );
-      const sentMessageId = sent.data.messageId;
-      assert(sentMessageId, 'SENT event missing messageId');
-      eq(sent.data.message?.content, content, 'SENT event message content');
-
+      // Give the scheduler tick time: no scheduled message should ever arrive.
+      await sleep(6500);
       const history = await api(world, `/api/channels/${guild.generalId}/messages?limit=50`, {
         token: owner.token,
       });
-      eq(history.status, 200, 'history after send');
-      const stored = history.data.find((m) => m.id === sentMessageId);
-      assert(stored, 'scheduled message missing from history');
-      eq(stored.content, content, 'stored content');
-      eq(stored.author?.id, owner.id, 'stored author');
+      eq(history.status, 200, 'history');
+      assert(!history.data.some((m) => m.content === content), 'removed scheduled message was still delivered');
+      assert(
+        !ws.frames.some((f) => String(f.type || '').startsWith('SCHEDULED_MESSAGE')),
+        'scheduled WS frames still emitted'
+      );
 
-      const list = await api(world, '/api/users/@me/scheduled-messages?status=SENT', { token: owner.token });
-      eq(list.status, 200, 'GET SENT scheduled');
-      const sentRow = list.data.find((s) => s.id === row.id);
-      assert(sentRow, 'sent row missing from status=SENT');
-      eq(sentRow.status, 'SENT', 'SENT row status');
-      eq(sentRow.sentMessageId, sentMessageId, 'SENT row sentMessageId');
-
-      const pending = await api(world, '/api/users/@me/scheduled-messages?status=PENDING', { token: owner.token });
-      assert(!pending.data.some((s) => s.id === row.id), 'sent row still PENDING');
-      return `delivered as ${sentMessageId} after ${Math.max(0, future - Date.now())}ms window`;
+      // Normal message send still works (scheduler removal did not break dispatch paths).
+      const direct = await postMessage(world, owner.token, guild.generalId, {
+        content: `qa-direct-${world.tag}`,
+      });
+      eq(direct.status, 201, 'direct send still works');
+      return 'scheduled create/list/cancel 404; nothing delivered after tick; direct send 201';
     });
 
-    await t.check('[P7] scheduled message cancel works + second cancel 409', async () => {
-      ws.clear();
-      const created = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
-        method: 'POST',
-        token: owner.token,
-        body: { content: `qa-sched-cancel-${world.tag}`, scheduledAt: Date.now() + 600000 },
-      });
-      eq(created.status, 201, 'create far-future scheduled');
-      const id = created.data.id;
-      await ws.waitFor((f) => f.type === 'SCHEDULED_MESSAGE_CREATE' && f.data?.id === id, {
-        timeout: 8000,
-        label: 'CREATE(cancel fixture)',
-      });
-
-      const del = await api(world, `/api/scheduled-messages/${id}`, {
-        method: 'DELETE',
-        token: owner.token,
-      });
-      eq(del.status, 204, 'cancel scheduled');
-      const evt = await ws.waitFor((f) => f.type === 'SCHEDULED_MESSAGE_CANCEL' && f.data?.id === id, {
-        timeout: 8000,
-        label: 'SCHEDULED_MESSAGE_CANCEL',
-      });
-      eq(evt.data.channelId, guild.generalId, 'CANCEL event channel');
-
-      const canceled = await api(world, '/api/users/@me/scheduled-messages?status=CANCELED', {
-        token: owner.token,
-      });
-      const row = canceled.data.find((s) => s.id === id);
-      assert(row, 'canceled row missing from status=CANCELED');
-      eq(row.status, 'CANCELED', 'canceled status');
-      const pending = await api(world, '/api/users/@me/scheduled-messages?status=PENDING', { token: owner.token });
-      assert(!pending.data.some((s) => s.id === id), 'canceled row still PENDING');
-
-      const again = await api(world, `/api/scheduled-messages/${id}`, {
-        method: 'DELETE',
-        token: owner.token,
-      });
-      eq(again.status, 409, 'second cancel status');
-      return `canceled ${id}; WS CANCEL; status CANCELED; re-cancel 409`;
-    });
-
-    await t.check('[P7] scheduled validation: too soon / empty / bad content', async () => {
-      const tooSoon = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
-        method: 'POST',
-        token: owner.token,
-        body: { content: 'too soon', scheduledAt: Date.now() + 300 },
-      });
-      eq(tooSoon.status, 400, 'scheduledAt too soon');
-      includes(tooSoon.data?.error || '', 'scheduledAt', 'too-soon error');
-
-      const empty = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
-        method: 'POST',
-        token: owner.token,
-        body: { content: '   ', scheduledAt: Date.now() + 5000 },
-      });
-      eq(empty.status, 400, 'empty scheduled content');
-
-      const tooLong = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
-        method: 'POST',
-        token: owner.token,
-        body: { content: 'x'.repeat(2001), scheduledAt: Date.now() + 5000 },
-      });
-      eq(tooLong.status, 400, 'scheduled content too long');
-
-      const missing = await api(world, `/api/channels/${guild.generalId}/scheduled-messages`, {
-        method: 'POST',
-        token: owner.token,
-        body: { content: 'no time' },
-      });
-      eq(missing.status, 400, 'scheduled missing time');
-      return '400 for too-soon, empty, >2000 chars and missing scheduledAt';
-    });
-
-    await t.check('[P7] reminder fires (WS REMINDER_FIRE + inbox), dismiss keeps bookmark', async () => {
+    await t.check('[P7] reminders removed: bookmark/reminder endpoints 404, nothing fires', async () => {
       const msg = await postMessage(world, owner.token, guild.generalId, {
         content: `qa-remind-${world.tag}`,
       });
@@ -166,85 +79,33 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
         token: owner.token,
         body: { reminderAt: Date.now() + 2000 },
       });
-      eq(put.status, 204, 'set reminder');
-
+      eq(put.status, 404, 'set reminder removed');
       const reminders = await api(world, '/api/users/@me/reminders', { token: owner.token });
-      eq(reminders.status, 200, 'GET reminders');
-      assert(reminders.data.some((r) => r.messageId === mid), 'reminder missing from list');
-      const rrow = reminders.data.find((r) => r.messageId === mid);
-      eq(rrow.fired, false, 'new reminder fired flag');
-      assert(rrow.reminderAt > Date.now(), 'new reminder time should be future');
-
-      const fire = await ws.waitFor(
-        (f) => f.type === 'REMINDER_FIRE' && f.data?.bookmark?.messageId === mid,
-        { timeout: 16000, label: 'REMINDER_FIRE' }
-      );
-      eq(fire.data.bookmark.channelId, guild.generalId, 'REMINDER_FIRE channelId');
-      eq(fire.data.message?.id, mid, 'REMINDER_FIRE message');
-
-      const inbox = await api(world, '/api/users/@me/inbox', { token: owner.token });
-      eq(inbox.status, 200, 'GET inbox after reminder');
-      const entry = inbox.data.mentions.find((m) => m.messageId === mid);
-      assert(entry, 'reminder missing from inbox mentions');
-      eq(entry.type, 'reminder', 'inbox reminder type');
-      eq(entry.channelId, guild.generalId, 'inbox reminder channel');
-
-      const bookmarks = await api(world, '/api/users/@me/bookmarks', { token: owner.token });
-      assert(bookmarks.data.some((b) => (b.message?.id || b.messageId) === mid), 'bookmark gone after reminder');
-
+      eq(reminders.status, 404, 'GET reminders removed');
       const done = await api(world, `/api/users/@me/reminders/${mid}/done`, {
         method: 'POST',
         token: owner.token,
         body: {},
       });
-      eq(done.status, 204, 'dismiss reminder');
-      const after = await api(world, '/api/users/@me/reminders', { token: owner.token });
-      assert(!after.data.some((r) => r.messageId === mid), 'dismissed reminder still listed');
-      const bookmarks2 = await api(world, '/api/users/@me/bookmarks', { token: owner.token });
-      assert(bookmarks2.data.some((b) => (b.message?.id || b.messageId) === mid), 'bookmark removed by dismiss');
-
-      const doneAgain = await api(world, `/api/users/@me/reminders/${mid}/done`, {
-        method: 'POST',
-        token: owner.token,
-        body: {},
-      });
-      eq(doneAgain.status, 404, 'dismiss again after fire/clear');
-      return `fired ${mid} → inbox type reminder; done 204; bookmark retained`;
-    });
-
-    await t.check('[P7] reminder delete clears time but keeps bookmark', async () => {
-      const msg = await postMessage(world, owner.token, guild.generalId, {
-        content: `qa-remind-del-${world.tag}`,
-      });
-      eq(msg.status, 201, 'reminder fixture message');
-      const mid = msg.data.id;
-      const put = await api(world, `/api/messages/${mid}/bookmark`, {
-        method: 'PUT',
-        token: owner.token,
-        body: { reminderAt: Date.now() + 600000 },
-      });
-      eq(put.status, 204, 'set far reminder');
-      const listed = await api(world, '/api/users/@me/reminders', { token: owner.token });
-      assert(listed.data.some((r) => r.messageId === mid), 'far reminder not listed');
-
+      eq(done.status, 404, 'dismiss reminder removed');
       const del = await api(world, `/api/users/@me/reminders/${mid}`, {
         method: 'DELETE',
         token: owner.token,
       });
-      eq(del.status, 204, 'delete reminder');
-      const after = await api(world, '/api/users/@me/reminders', { token: owner.token });
-      assert(!after.data.some((r) => r.messageId === mid), 'deleted reminder still listed');
+      eq(del.status, 404, 'delete reminder removed');
       const bookmarks = await api(world, '/api/users/@me/bookmarks', { token: owner.token });
-      assert(bookmarks.data.some((b) => (b.message?.id || b.messageId) === mid), 'bookmark lost after reminder delete');
+      eq(bookmarks.status, 404, 'bookmarks removed');
+      const inbox = await api(world, '/api/users/@me/inbox', { token: owner.token });
+      eq(inbox.status, 404, 'inbox removed');
 
-      const futureOnly = await api(world, `/api/messages/${mid}/bookmark`, {
-        method: 'PUT',
-        token: owner.token,
-        body: { reminderAt: Date.now() - 1000 },
-      });
-      eq(futureOnly.status, 400, 'past reminderAt rejected');
-      return 'DELETE reminder 204, bookmark retained; past reminderAt 400';
+      await sleep(6500);
+      assert(
+        !ws.frames.some((f) => f.type === 'REMINDER_FIRE'),
+        'REMINDER_FIRE still emitted'
+      );
+      return 'bookmark/reminder endpoints 404; no REMINDER_FIRE after tick';
     });
+
 
     await t.check('[P7] pinned DMs/channels roundtrip via PATCH, GET and WS READY', async () => {
       const dmRes = await api(world, '/api/dms', {

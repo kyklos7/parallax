@@ -1,6 +1,6 @@
 import React, { useMemo, useRef } from 'react';
 import Avatar from '../Avatar.jsx';
-import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, StarIcon, ThreadIcon, PhoneIcon } from '../icons.jsx';
+import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, ThreadIcon, PhoneIcon } from '../icons.jsx';
 import UserPanel from './UserPanel.jsx';
 import { useLongPress } from '../lib/touch.js';
 import { dmAvatarUser, dmChannelName, dmUnreadCount, isGroupDm, presenceLabel } from '../lib/dms.js';
@@ -99,7 +99,6 @@ export default function DmSidebar({
   onUserStatusMenu,
   onUserContextMenu,
   pinnedDms = [],
-  onOpenSaved,
   onOpenQuickSwitcher,
   onTogglePinDm,
   onCloseDm,
@@ -166,16 +165,6 @@ export default function DmSidebar({
             </span>
           ) : null}
         </button>
-        <button
-          type="button"
-          role="tab"
-          className="dm-tab dm-tab-muted"
-          onClick={() => onOpenSaved && onOpenSaved()}
-          title="Saved Messages"
-        >
-          <StarIcon size={20} />
-          <span>Saved</span>
-        </button>
       </div>
 
       {pinnedRows.length ? <div className="dm-list-head">Pinned</div> : null}
@@ -198,18 +187,6 @@ export default function DmSidebar({
       ) : null}
       <div className="dm-list-head dm-list-head-row">
         <span>Direct Messages</span>
-        {onOpenSaved ? (
-          <button
-            type="button"
-            className="category-add"
-            aria-label="Saved Messages"
-            title="Saved Messages"
-            data-testid="dm-saved-link"
-            onClick={onOpenSaved}
-          >
-            <PinIcon size={16} />
-          </button>
-        ) : null}
         <button
           type="button"
           className="category-add dm-new-group"

@@ -67,7 +67,7 @@ export default async function messagingP3Suite({ world, browser: _browser, t }) 
       return `message ${src.data.id} forwarded to ${secondId} with forwardedFrom metadata`;
     });
 
-    await t.check('[J4][E25] bookmarks add/list/remove', async () => {
+    await t.check('[J4][E25] bookmarks/reminders/scheduled removed (404)', async () => {
       const msg = await postMessage(world, owner.token, generalId, {
         content: `qa-bookmark-${world.tag}`,
       });
@@ -75,21 +75,43 @@ export default async function messagingP3Suite({ world, browser: _browser, t }) 
       const add = await api(world, `/api/messages/${msg.data.id}/bookmark`, {
         method: 'PUT',
         token: member.token,
+        body: {},
       });
-      eq(add.status, 204, 'bookmark add');
+      eq(add.status, 404, 'bookmark PUT removed');
       const list = await api(world, '/api/users/@me/bookmarks', { token: member.token });
-      eq(list.status, 200, 'GET bookmarks');
-      const row = list.data.find((b) => b.message?.id === msg.data.id);
-      assert(row, 'bookmarked message missing');
-      eq(row.channelId, generalId, 'bookmark channelId');
+      eq(list.status, 404, 'bookmarks GET removed');
       const del = await api(world, `/api/messages/${msg.data.id}/bookmark`, {
         method: 'DELETE',
         token: member.token,
       });
-      eq(del.status, 204, 'bookmark remove');
-      const list2 = await api(world, '/api/users/@me/bookmarks', { token: member.token });
-      assert(!list2.data.some((b) => b.message?.id === msg.data.id), 'bookmark still present');
-      return 'bookmark add 204 → listed → remove 204';
+      eq(del.status, 404, 'bookmark DELETE removed');
+      const reminders = await api(world, '/api/users/@me/reminders', { token: member.token });
+      eq(reminders.status, 404, 'reminders GET removed');
+      const reminderDone = await api(world, `/api/users/@me/reminders/${msg.data.id}/done`, {
+        method: 'POST',
+        token: member.token,
+        body: {},
+      });
+      eq(reminderDone.status, 404, 'reminder done removed');
+      const reminderDel = await api(world, `/api/users/@me/reminders/${msg.data.id}`, {
+        method: 'DELETE',
+        token: member.token,
+      });
+      eq(reminderDel.status, 404, 'reminder delete removed');
+      const sched = await api(world, `/api/channels/${generalId}/scheduled-messages`, {
+        method: 'POST',
+        token: member.token,
+        body: { content: 'qa-sched-gone', scheduledAt: Date.now() + 60000 },
+      });
+      eq(sched.status, 404, 'scheduled create removed');
+      const schedList = await api(world, '/api/users/@me/scheduled-messages', { token: member.token });
+      eq(schedList.status, 404, 'scheduled list removed');
+      const schedDel = await api(world, '/api/scheduled-messages/123456789', {
+        method: 'DELETE',
+        token: member.token,
+      });
+      eq(schedDel.status, 404, 'scheduled delete removed');
+      return 'bookmarks/reminders/scheduled endpoints all 404';
     });
 
     await t.check('[E20] poll create multiselect, vote/replace/retract, close + WS POLL_UPDATE', async () => {

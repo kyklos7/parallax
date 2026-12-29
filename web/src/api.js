@@ -192,9 +192,6 @@ export const ackChannel = (channelId, messageId) =>
     body: messageId ? { messageId } : {},
   });
 
-export const fetchInbox = () => api('/api/users/@me/inbox');
-export const markInboxRead = (channelId) =>
-  api('/api/users/@me/inbox/read', { method: 'POST', body: channelId ? { channelId } : {} });
 export const fetchNotificationSettings = () => api('/api/users/@me/notification-settings');
 export const patchNotificationSettings = (payload) =>
   api('/api/users/@me/notification-settings', { method: 'PATCH', body: payload });
@@ -496,10 +493,6 @@ export const fetchMessageRequests = () => api('/api/message-requests');
 export const acceptMessageRequest = (id) => api(`/api/message-requests/${id}/accept`, { method: 'POST', body: {} });
 export const ignoreMessageRequest = (id) => api(`/api/message-requests/${id}/ignore`, { method: 'POST', body: {} });
 
-// Bookmarks
-export const fetchBookmarks = () => api('/api/users/@me/bookmarks');
-export const bookmarkMessage = (id) => api(`/api/messages/${id}/bookmark`, { method: 'PUT', body: {} });
-export const unbookmarkMessage = (id) => api(`/api/messages/${id}/bookmark`, { method: 'DELETE' });
 export const fetchGuildTheme = (guildId) => api(`/api/guilds/${guildId}/theme`);
 
 // Profiles, badges, highlights, push
@@ -522,7 +515,7 @@ export const pushUnsubscribe = (endpoint) =>
 export const pushTest = () => api('/api/push/test', { method: 'POST', body: {} });
 
 // ---------------------------------------------------------------------------
-// Voice moderation, stages, activities, announcements, bookmarks, scheduling
+// Voice moderation, stages, activities, announcements
 // ---------------------------------------------------------------------------
 export const fetchMutual = (userId) => api(`/api/users/${userId}/mutual`);
 export const patchVoiceState = (guildId, userId, payload) =>
@@ -551,21 +544,6 @@ export const deleteFollower = (channelId, followerId) =>
   api(`/api/channels/${channelId}/followers/${followerId}`, { method: 'DELETE' });
 export const crosspostMessage = (channelId, messageId) =>
   api(`/api/channels/${channelId}/messages/${messageId}/crosspost`, { method: 'POST', body: {} });
-
-export const bookmarkMessageWithReminder = (id, reminderAt) =>
-  api(`/api/messages/${id}/bookmark`, { method: 'PUT', body: reminderAt ? { reminderAt } : {} });
-export const fetchReminders = () => api('/api/users/@me/reminders');
-export const completeReminder = (messageId) =>
-  api(`/api/users/@me/reminders/${messageId}/done`, { method: 'POST', body: {} });
-export const deleteReminder = (messageId) =>
-  api(`/api/users/@me/reminders/${messageId}`, { method: 'DELETE' });
-
-export const fetchScheduledMessages = (status = 'PENDING') =>
-  api(`/api/users/@me/scheduled-messages?status=${encodeURIComponent(status)}`);
-export const createScheduledMessage = (channelId, payload) =>
-  api(`/api/channels/${channelId}/scheduled-messages`, { method: 'POST', body: payload });
-export const cancelScheduledMessage = (id) =>
-  api(`/api/scheduled-messages/${id}`, { method: 'DELETE' });
 
 export const sendFriendRequestWithNote = (username, note) =>
   api('/api/friends/requests', { method: 'POST', body: { username, ...(note ? { note } : {}) } });

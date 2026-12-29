@@ -115,10 +115,11 @@ export default async function mobileSuite({ world, browser, t }) {
       return `drawer opened (${Math.round(drawer.width)}px), navigated to #${secondCh.name}, closed`;
     });
 
-    await t.check('[I18] mobile bottom tabs switch notifications/friends/you/messages', async () => {
-      await page.click('.mobile-nav-item[data-tab="notifications"]');
-      await page.waitForSelector('[data-testid="notifications-page"]', { timeout: 8000 });
-      assert(await page.locator('.mobile-nav-item[data-tab="notifications"]').evaluate((el) => el.classList.contains('active')), 'notifications tab not active');
+    await t.check('[I18] mobile bottom tabs switch friends/you/messages (notifications tab removed)', async () => {
+      const navTabs = await page.locator('.mobile-nav-item').evaluateAll((els) => els.map((el) => el.getAttribute('data-tab')));
+      eq(navTabs.join(','), 'messages,friends,you', 'mobile nav tabs');
+      eq(await page.locator('.mobile-nav-item[data-tab="notifications"]').count(), 0, 'notifications tab still present');
+      eq(await page.locator('[data-testid="notifications-page"]').count(), 0, 'notifications view still present');
 
       await page.click('.mobile-nav-item[data-tab="friends"]');
       await page.waitForSelector('[data-testid="friends-page"]', { timeout: 8000 });
@@ -132,10 +133,9 @@ export default async function mobileSuite({ world, browser, t }) {
 
       await page.click('.mobile-nav-item[data-tab="messages"]');
       await page.waitForSelector('.composer textarea', { timeout: 10000 });
-      await page.waitForSelector('[data-testid="notifications-page"]', { state: 'detached', timeout: 5000 }).catch(() => {});
       assert(await page.locator('.mobile-nav-item[data-tab="messages"]').evaluate((el) => el.classList.contains('active')), 'messages tab not active');
       assert(await page.locator('.composer textarea').isVisible(), 'composer not visible after returning to messages');
-      return 'notifications → friends → you → messages all render + active state';
+      return 'friends → you → messages all render + active state; notifications tab removed';
     });
 
     await t.check('[I18] mobile member sheet opens and closes', async () => {

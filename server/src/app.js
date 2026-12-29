@@ -22,7 +22,6 @@ import guildmetaRoutes from './routes/guildmeta.js';
 import accountRoutes from './routes/account.js';
 import voiceRoutes from './routes/voice.js';
 import announcementRoutes from './routes/announcements.js';
-import scheduleRoutes from './routes/schedule.js';
 import linkPreviewRoutes from './routes/linkpreview.js';
 import gifRoutes from './routes/gifs.js';
 import { runSchedulerTick } from './scheduler.js';
@@ -153,14 +152,13 @@ app.use(guildmetaRoutes);
 app.use(accountRoutes);
 app.use(voiceRoutes);
 app.use(announcementRoutes);
-app.use(scheduleRoutes);
 app.use(linkPreviewRoutes);
 app.use(gifRoutes);
 app.use(messagingRoutes);
 app.use(pushRoutes);
 app.use(serverExtrasRoutes);
 
-// scheduled message + reminder dispatch (every 5s)
+// event notification dispatch (every 5s)
 const schedulerTimer = setInterval(() => runSchedulerTick(), 5000);
 if (schedulerTimer.unref) schedulerTimer.unref();
 setTimeout(() => runSchedulerTick(), 1200).unref?.();

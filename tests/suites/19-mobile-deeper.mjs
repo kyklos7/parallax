@@ -85,12 +85,13 @@ export default async function mobileDeeperSuite({ world, browser, t }) {
       await small.page.click('.mobile-members-sheet button[aria-label="Close members"]');
       await small.page.waitForSelector('.mobile-members-sheet', { state: 'detached', timeout: 5000 });
 
-      await small.page.click('.mobile-nav-item[data-tab="notifications"]');
-      await small.page.waitForSelector('[data-testid="notifications-page"]', { timeout: 8000 });
+      eq(await small.page.locator('.mobile-nav-item[data-tab="notifications"]').count(), 0, 'notifications tab still present');
+      await small.page.click('.mobile-nav-item[data-tab="friends"]');
+      await small.page.waitForSelector('[data-testid="friends-page"]', { timeout: 8000 });
       await small.page.click('.mobile-nav-item[data-tab="messages"]');
       await small.page.waitForSelector('.composer textarea', { timeout: 8000 });
       assert(await small.page.locator('.composer textarea').isVisible(), 'composer not visible after tabs');
-      return 'member sheet open/close at 360; notifications→messages tabs ok';
+      return 'member sheet open/close at 360; friends→messages tabs ok (notifications tab removed)';
     });
   } finally {
     await small.ctx.close().catch(() => {});

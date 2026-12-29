@@ -5,7 +5,7 @@ import {
   getGuildRow,
   getMessageRow,
 } from './db.js';
-import { httpError, snowflake, publicUser } from './util.js';
+import { httpError } from './util.js';
 import { channelPermissions, PERMS } from './perms.js';
 import { sendPushToUser } from './push.js';
 import { getStatus } from './presence.js';
@@ -203,10 +203,6 @@ export function processMentions(messageRow, channel) {
   }
 
   const now = messageRow.created_at || Date.now();
-  const insMention = db.prepare(
-    `INSERT INTO inbox_mentions (id, user_id, message_id, channel_id, guild_id, type, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  );
   const bump = db.prepare(
     `INSERT INTO read_states (user_id, channel_id, last_message_id, last_read_at, mention_count)
      VALUES (?, ?, NULL, 0, 1)
@@ -222,7 +218,6 @@ export function processMentions(messageRow, channel) {
       if (type === 'highlight' && eff.level === 'mentions') {
         // highlights still count per Discord semantics
       }
-      insMention.run(snowflake(), uid, messageRow.id, channel.id, channel.guild_id || null, type, now);
       bump.run(uid, channel.id);
       if (channel.guild_id && getStatus(uid) === 'offline') {
         const author = db.prepare('SELECT display_name, username FROM users WHERE id = ?').get(authorId);
@@ -242,68 +237,3 @@ export function processMentions(messageRow, channel) {
   tx();
 }
 
-export function getInbox(userId, limit = 50) {
-  const rows = db
-    .prepare(
-      `SELECT im.*, m.content AS content, m.author_id AS author_id, c.name AS channel_name
-       FROM inbox_mentions im
-       JOIN messages m ON m.id = im.message_id
-       JOIN channels c ON c.id = im.channel_id
-       WHERE im.user_id = ?
-       ORDER BY im.created_at DESC, im.id DESC LIMIT ?`
-    )
-    .all(userId, limit);
-  const mentions = rows.map((row) => {
-    const author = db.prepare('SELECT * FROM users WHERE id = ?').get(row.author_id);
-    return {
-      id: row.id,
-      messageId: row.message_id,
-      channelId: row.channel_id,
-      channelName: row.channel_name || '',
-      guildId: row.guild_id || null,
-      type: row.type,
-      author: publicUser(author),
-      content: row.content,
-      createdAt: row.created_at,
-    };
-  });
-  const unread = db
-    .prepare('SELECT * FROM read_states WHERE user_id = ? AND mention_count > 0 ORDER BY mention_count DESC')
-    .all(userId)
-    .map((r) => ({
-      channelId: r.channel_id,
-      mentionCount: r.mention_count,
-      lastMessageId: r.last_message_id || null,
-      lastReadAt: r.last_read_at,
-    }));
-  const notifications = db
-    .prepare('SELECT * FROM user_notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50')
-    .all(userId)
-    .map((n) => {
-      let data = {};
-      try {
-        data = JSON.parse(n.data || '{}');
-      } catch {
-        data = {};
-      }
-      return { id: n.id, type: n.type, title: n.title, body: n.body || '', data, read: !!n.read, createdAt: n.created_at };
-    });
-  return { mentions, unread, totalMentions: mentions.length, notifications };
-}
-
-export function clearInboxMentions(userId, channelId, upToMessageId = null) {
-  if (!channelId) {
-    db.prepare('DELETE FROM inbox_mentions WHERE user_id = ?').run(userId);
-    return;
-  }
-  if (upToMessageId) {
-    const msg = getMessageRow(String(upToMessageId));
-    if (msg) {
-      db.prepare(
-        'DELETE FROM inbox_mentions WHERE user_id = ? AND channel_id = ? AND created_at <= ?'
-      ).run(userId, channelId, msg.created_at);
-      return;
-    }
-  }
-  db.prepare('DELETE FROM inbox_mentions WHERE user_id = ? AND channel_id = ?').run(userId, channelId);
-}

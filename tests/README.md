@@ -93,7 +93,8 @@ Node lookup table (`tests/lib/net.mjs`).
 8. **08-messaging** — replies, reactions (+realtime), pins/unpin permissions,
    edit/mod-delete, attachment upload+fetch+render data, read ack + alias,
    search (+from filter), thread create/auto-join/rename/lock, private thread
-   visibility grant, mention inbox/ack/mute, webhook create/execute/invalid
+   visibility grant, mention counts/ack/mute (inbox endpoints removed, 404),
+   webhook create/execute/invalid
    token, bot app + slash command + interaction callback. Tags: E1, E2, E3,
    E6, E10, E15, E16, E17, E18, E22, E30, H1, H8, H10, J1, J7, J8.
 9. **09-voice** — WS voice relay: VOICE_JOIN state list + update, second join
@@ -120,7 +121,8 @@ Node lookup table (`tests/lib/net.mjs`).
     request/confirm single-use, rate limit 429 + Retry-After (auth:reset IP
     bucket, main auth:login bucket unaffected), per-account login failure
     lockout (10→429). Tags: A2, A3, A4, A5, A7, A8, K2.
-14. **14-messaging-p3** — slash command registry, message forward, bookmarks,
+14. **14-messaging-p3** — slash command registry, message forward,
+    bookmarks/reminders/scheduled endpoints removed (404),
     polls (multiselect vote/replace/retract/close + WS POLL_UPDATE,
     single-select rejection, validation), FTS guild/channel search (sort,
     from/in filters, hidden channel excluded), DM/guild/all search scopes +
@@ -137,8 +139,9 @@ Node lookup table (`tests/lib/net.mjs`).
     root + permission checks. Tags: C20.
 17. **17-mobile** — 390×844 mobile shell: `.app.is-mobile`, mobile topbar,
     full-width chat (desktop header hidden, no horizontal overflow), bottom
-    tabs (messages/notifications/friends/you) switching + active state, slide-
-    over drawer open → channel navigate → close, member slide-in sheet.
+    tabs (messages/friends/you; notifications tab removed) switching + active
+    state, slide-over drawer open → channel navigate → close, member slide-in
+    sheet.
     Tags: I18, K5, K2.
 18. **18-friends-dms-ui** — Friends home tabs, add friend by username, accept
     incoming request, open DM from friend row + realtime both-ways messages +
@@ -170,12 +173,11 @@ Node lookup table (`tests/lib/net.mjs`).
     on login, server view, settings modal, DM chat and mobile chat 390×844;
     report by impact in `a11y-report.json`. Each page asserts zero
     critical/serious violations (run 6: 0/0/0/0 on all 5 pages).
-24. **24-phase7** — phase-7 API: scheduled messages (near-future arrival with
-    `SCHEDULED_MESSAGE_CREATE/SENT`, history + `?status=SENT`, cancel +
-    `SCHEDULED_MESSAGE_CANCEL` + 409 on re-cancel, too-soon/empty/long/missing
-    validation), reminders (bookmark+`reminderAt` → `REMINDER_FIRE` + inbox
-    type `reminder`, `/done` keeps bookmark, delete keeps bookmark, past
-    `reminderAt` 400), pinned DMs/channels roundtrip via PATCH/GET/READY +
+24. **24-phase7** — phase-7 API: scheduled messages removed
+    (create/list/cancel 404, nothing delivered after a scheduler tick, no
+    `SCHEDULED_MESSAGE*` WS frames), reminders/bookmarks removed (all
+    endpoints 404, no `REMINDER_FIRE`), pinned DMs/channels roundtrip via
+    PATCH/GET/READY +
     invalid types 400, private profile visibility (`everyone` /
     `small_servers` / `friends`, hidden bio/connections + self always sees),
     friend request note (trim, 140 cap, DTO + `FRIEND_REQUEST` WS), and the
@@ -207,9 +209,9 @@ Node lookup table (`tests/lib/net.mjs`).
 27. **27-frontend5-ui** — frontend-5 browser UI: forums (New Post modal,
     tagged post list/filter by tag, API `appliedTags`); announcement channel
     Follow into target + message Publish/crosspost rendered in target; message
-    Bookmark + Saved Messages panel; Reminder modal + Saved Reminders list;
-    reminder fired toast + `Fired` row; Send Later modal + Saved Scheduled
-    Cancel (`CANCELED`); pinned channel and pinned DM sorted to top of their
+    Bookmark/Reminder/Schedule absent from message and composer menus; no
+    Saved panel/link/tab; no top-bar Inbox button + inbox APIs 404 (Threads
+    intact); pinned channel and pinned DM sorted to top of their
     lists; friend request optional note (Pending row + DTO); private profile
     visibility effect in profile popout (friends-only hides bio/connections);
     spoiler channel gate + Reveal Channel persistence; `/join/:code`
@@ -275,8 +277,9 @@ Node lookup table (`tests/lib/net.mjs`).
     renders proxied embed with raw URL + link-preview hidden and non-KLIPY
     proxy URL rejected; display-name style saved from settings and applied in
     message/popout with nameplate, profile effect layer and Profile Board;
-    offline gateway queue → reconnect flush; event-end inbox `EVENT_END` + WS
-    `GUILD_SCHEDULED_EVENT_NOTIFY kind=end`; `POST /api/auth/refresh` fresh
+    offline gateway queue → reconnect flush; event-end WS
+    `GUILD_SCHEDULED_EVENT_NOTIFY kind=end` (inbox removed, 404);
+    `POST /api/auth/refresh` fresh
     token same `sid`, old token valid, bad token 401, bot 403. Tags: F10b.
 
 ## Suites 36-37 (added after the original 35-suite list)

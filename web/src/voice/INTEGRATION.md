@@ -238,7 +238,7 @@ stats update every 2 s — never per audio frame.
   `safety`; it is recomputed whenever peers join/leave or connections change.
 - **UI**: the call-view header has a **Verify** shield button that opens a
   popover with the encryption label, safety code and emoji row.
-- **E2EE decision (FEATURES F20 / L23)**: Parallax ships p2p DTLS-SRTP with
+- **E2EE decision**: Parallax ships p2p DTLS-SRTP with
   verifiable certificate fingerprints (the safety code) and TURN that only sees
   opaque packets. **Full DAVE / SFrame end-to-end message encryption is
   deferred until an SFU exists**, because mesh calls are already browser-to-

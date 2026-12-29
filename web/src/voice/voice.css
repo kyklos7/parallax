@@ -2133,7 +2133,35 @@ button.voice-tile:hover {
   font-size: 26px;
 }
 .voice-strip-tiles-stage .voice-tile-bottom {
-  display: none;
+  left: 0;
+  right: 0;
+  bottom: -26px;
+  justify-content: center;
+}
+.voice-strip-tiles-stage .voice-tile-grid {
+  overflow: visible;
+}
+.voice-strip-tiles-stage .voice-name-pill {
+  max-width: 100%;
+  background: rgba(0, 0, 0, 0.4);
+}
+.voice-strip-tiles-stage .voice-tile {
+  overflow: visible;
+}
+.voice-strip-tiles-stage .voice-tile-avatar {
+  border-radius: 50%;
+  overflow: hidden;
+}
+.voice-strip-tiles-stage .voice-name-text {
+  display: inline-block;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.voice-strip-tiles-stage .voice-strip-tiles {
+  padding-bottom: 26px;
 }
 .voice-strip-tiles-stage .voice-mute-badge {
   right: 2px;

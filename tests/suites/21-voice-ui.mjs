@@ -186,9 +186,7 @@ export default async function voiceUiSuite({ world, browser, t }) {
     });
 
     await t.check('[B2] DM view has a right-hand profile panel with the peer card', async () => {
-      // Leave the call so the panel shows the plain DM shell, then assert the panel.
-      await pageA.goto(`https://parallax.kyklos.dev/channels/@me/${dm.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await pageA.waitForSelector('.dm-shell', { timeout: 10000 }).catch(() => {});
+      await pageA.waitForSelector('.dm-shell', { timeout: 10000 });
       const info = await pageA.evaluate(() => {
         const panel = document.querySelector('[data-testid="dm-profile-panel"]');
         if (!panel) return { panel: false };

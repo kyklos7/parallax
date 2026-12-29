@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CloseIcon, GiftIcon, PlusIcon, VolumeIcon, ScheduleIcon, PinIcon } from '../icons.jsx';
 import {
   createEvent,
@@ -7,6 +7,7 @@ import {
   patchEvent,
   rsvpEvent,
   unrsvpEvent,
+  uploadImage,
 } from '../api.js';
 import { hasPerm, memberPermissions } from '../lib/constants.js';
 
@@ -72,6 +73,9 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
   const [until, setUntil] = useState(toLocalInput(initialRec.until || 0));
   const [error, setError] = useState('');
   const [channelOpen, setChannelOpen] = useState(false);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverError, setCoverError] = useState('');
+  const coverInputRef = useRef(null);
 
   function toggleWeekday(day) {
     setByWeekday((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b)));
@@ -409,13 +413,48 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
           <div className="field">
             <label htmlFor="ev-cover">Cover Image</label>
             <div className="settings-row-hint">We recommend an image that&apos;s at least 800px wide and 320px tall.</div>
-            <input
-              id="ev-cover"
-              placeholder="Upload Cover Image (paste an image URL)"
-              value={coverImage}
-              maxLength={512}
-              onChange={(e) => setCoverImage(e.target.value)}
-            />
+            <div className="ev-cover-row">
+              <button
+                type="button"
+                className="btn btn-primary btn-small ev-cover-upload"
+                data-testid="event-cover-upload"
+                disabled={coverBusy}
+                onClick={() => coverInputRef.current?.click()}
+              >
+                {coverBusy ? 'Uploading…' : 'Upload Cover Image'}
+              </button>
+              <input
+                ref={coverInputRef}
+                type="file"
+                accept="image/*"
+                className="ev-cover-file"
+                aria-label="Choose a cover image file"
+                onChange={async (e) => {
+                  const file = e.target.files && e.target.files[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setCoverError('');
+                  setCoverBusy(true);
+                  try {
+                    const up = await uploadImage(file);
+                    setCoverImage(up.url || up.path || '');
+                  } catch (err) {
+                    setCoverError(err.message || 'Could not upload that image');
+                  } finally {
+                    setCoverBusy(false);
+                  }
+                }}
+              />
+              <input
+                id="ev-cover"
+                className="ev-cover-url"
+                placeholder="Or paste an image URL"
+                value={coverImage}
+                maxLength={512}
+                onChange={(e) => setCoverImage(e.target.value)}
+              />
+            </div>
+            {coverError ? <div className="ev-cover-error" role="alert">{coverError}</div> : null}
           </div>
         </div>
       ) : null}
@@ -623,6 +662,7 @@ export default function EventsModal({ guild, user, onClose, toast, onOpenRoles }
               <button
                 type="button"
                 className="events-empty-link"
+                data-testid="events-roles-link"
                 onClick={() => {
                   onClose?.();
                   onOpenRoles?.();

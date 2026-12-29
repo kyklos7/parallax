@@ -296,7 +296,10 @@ export default function AccessibilitySettings({ prefs, onChange, messageDisplay,
           hint="Enhance visibility with bold colors and sharp contrast."
           checked={!!p.highContrast}
           testId="a11y-high-contrast"
-          onChange={(v) => set({ highContrast: v })}
+          onChange={(v) => {
+            set({ highContrast: v });
+            toast?.(v ? 'High contrast enabled' : 'High contrast disabled', 'success');
+          }}
         />
       </section>
 

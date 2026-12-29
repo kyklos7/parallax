@@ -293,7 +293,7 @@ export default async function frontend8Suite({ world, browser, t }) {
     try {
       await openSettings(p.page);
       await p.page.click('.settings-nav-item:has-text("Accessibility")');
-      const toggle = p.page.locator('.settings-toggle-row', { hasText: 'High contrast mode' });
+      const toggle = p.page.locator('[data-testid="a11y-high-contrast"]');
       await toggle.waitFor({ timeout: 8000 });
       await toggle.locator('input[type="checkbox"]').evaluate((el) => el.click());
       await p.page.waitForFunction(() => document.documentElement.dataset.contrast === 'high', null, {

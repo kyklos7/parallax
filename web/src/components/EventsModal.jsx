@@ -81,7 +81,7 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
   const selectedChannel = channels.find((c) => c.id === channelId) || voiceChannels[0] || null;
 
   // Step 1 validation: a voice location needs a channel, somewhere-else needs a place.
-  const step1Valid = entityType === 3 ? !!location.trim() : !!channelId;
+  const step1Valid = entityType === 3 ? !!location.trim() : !!channelId || voiceChannels.length === 0;
 
   function buildPayload() {
     const startMs = fromLocalInput(start);

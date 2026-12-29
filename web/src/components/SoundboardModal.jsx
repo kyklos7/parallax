@@ -93,7 +93,7 @@ export default function SoundboardModal({ guildId, channelId, sendGateway, onClo
   }, [sounds, query]);
 
   const recentSounds = recent.map((id) => sounds.find((s) => s.id === id)).filter(Boolean);
-  const freqList = recentSounds.length ? recentSounds.slice(0, 6) : filtered.slice(0, 6);
+  const freqList = recentSounds.slice(0, 6);
   const discordSounds = useMemo(() => {
     const q = query.trim().toLowerCase();
     return DISCORD_SOUNDS.filter((s) => !q || s.name.includes(q));

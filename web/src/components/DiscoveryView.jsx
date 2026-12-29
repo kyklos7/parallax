@@ -1,9 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { fetchDiscoveryGuild, joinDiscoveredGuild, mediaUrl, searchDiscovery } from '../api.js';
-import { ParallaxMark, Spinner } from '../icons.jsx';
+import { fetchAppDirectory, fetchDiscoveryGuild, joinDiscoveredGuild, mediaUrl, searchDiscovery } from '../api.js';
+import { ParallaxMark, SearchIcon, Spinner } from '../icons.jsx';
 import { colorFor } from '../Avatar.jsx';
 
-const CATEGORIES = ['Gaming', 'Music', 'Tech', 'Art', 'Anime', 'Education', 'Science', 'Community', 'Other'];
+const SERVERS_TABS = ['Home', 'Gaming', 'Music', 'Entertainment', 'Science & Tech', 'Education', 'Student Hubs'];
+const APPS_TABS = ['Featured', 'Games', 'Entertainment', 'Moderation and Tools', 'Social', 'Utilities'];
+const HERO_COPY = {
+  Home: ['FIND YOUR COMMUNITY ON PARALLAX', "From gaming, to music, to learning, there's a place for you."],
+  Gaming: ['GAMING', 'Join servers for your favorite games and meet players who play them.'],
+  Music: ['MUSIC', 'Talk about the artists you love, share playlists and discover new sounds.'],
+  Entertainment: ['ENTERTAINMENT', 'Watch videos, listen to music, and share moments together.'],
+  'Science & Tech': ['SCIENCE & TECH', 'Discuss the latest in science, code, hardware and the web.'],
+  Education: ['EDUCATION', 'Study groups, classrooms and communities that teach and learn together.'],
+  'Student Hubs': ['STUDENT HUBS', 'Find your campus community and the people in your classes.'],
+  Featured: ['FEATURED APPS', 'Apps and bots that bring your server to life.'],
+  Games: ['GAMES', 'Jump into solo puzzles, party games, competitive showdowns, and more.'],
+  'Moderation and Tools': ['MODERATION AND TOOLS', 'Keep your server organized, safe and easy to run.'],
+  Social: ['SOCIAL', 'Meet new people and grow your community.'],
+  Utilities: ['UTILITIES', 'Utilities that help your server do more.'],
+};
 
 function onlineCount(g) {
   if (typeof g.onlineCount === 'number') return g.onlineCount;
@@ -30,12 +45,16 @@ function GuildIcon({ guild, size = 56 }) {
 
 export default function DiscoveryView({ navigate, user, toast }) {
   const [q, setQ] = useState('');
-  const [category, setCategory] = useState('');
+  const [rail, setRail] = useState('servers'); // 'servers' | 'apps'
+  const [serverTab, setServerTab] = useState('Home');
+  const [appsTab, setAppsTab] = useState('Featured');
   const [tag, setTag] = useState('');
   const [state, setState] = useState({ loading: true, guilds: [], total: 0, error: '' });
+  const [apps, setApps] = useState({ loading: false, list: [], error: '' });
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const category = serverTab === 'Home' ? '' : serverTab;
 
   const load = useCallback(async (params) => {
     setState((prev) => ({ ...prev, loading: true, error: '' }));
@@ -48,9 +67,27 @@ export default function DiscoveryView({ navigate, user, toast }) {
   }, []);
 
   useEffect(() => {
+    if (rail !== 'servers') return;
     load({ q, category, tag });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, category]);
+  }, [load, category, rail]);
+
+  // Apps side of Discovery: community bots from the app directory.
+  useEffect(() => {
+    if (rail !== 'apps') return undefined;
+    let alive = true;
+    setApps((prev) => ({ ...prev, loading: true, error: '' }));
+    fetchAppDirectory(q.trim() || undefined)
+      .then((list) => {
+        if (alive) setApps({ loading: false, list: Array.isArray(list) ? list : [], error: '' });
+      })
+      .catch((err) => {
+        if (alive) setApps({ loading: false, list: [], error: err.message || 'Could not load apps' });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [rail, q]);
 
   function submitSearch(e) {
     e.preventDefault();
@@ -110,52 +147,131 @@ export default function DiscoveryView({ navigate, user, toast }) {
         )}
       </header>
 
-      <div className="discover-topbar">
-        <div className="discover-tabs" role="tablist" aria-label="Discover">
-          <button type="button" role="tab" aria-selected className="discover-top-tab active">
-            Home
+      <div className="discover-body">
+        <aside className="discover-rail" aria-label="Discovery sections">
+          <div className="discover-rail-title">Discover</div>
+          <button
+            type="button"
+            className={`discover-rail-item ${rail === 'apps' ? 'active' : ''}`}
+            aria-current={rail === 'apps' ? 'page' : undefined}
+            onClick={() => setRail('apps')}
+          >
+            <span className="discover-rail-icon" aria-hidden="true">▦</span> Apps
           </button>
-          {CATEGORIES.map((c) => (
-            <button
-              key={c}
-              type="button"
-              role="tab"
-              aria-selected={category.toLowerCase() === c.toLowerCase()}
-              className={`discover-top-tab ${category.toLowerCase() === c.toLowerCase() ? 'active' : ''}`}
-              onClick={() => setCategory(category.toLowerCase() === c.toLowerCase() ? '' : c)}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-        <form className="discover-search" onSubmit={submitSearch}>
-          <input
-            aria-label="Search public servers"
-            placeholder="Search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <input
-            aria-label="Filter by tag"
-            placeholder="Tag"
-            className="discover-tag-input"
-            value={tag}
-            onChange={(e) => setTag(e.target.value)}
-          />
-          <button type="submit" className="btn btn-primary btn-small">
-            Search
+          <button
+            type="button"
+            className={`discover-rail-item ${rail === 'servers' ? 'active' : ''}`}
+            aria-current={rail === 'servers' ? 'page' : undefined}
+            onClick={() => setRail('servers')}
+          >
+            <span className="discover-rail-icon" aria-hidden="true">▤</span> Servers
           </button>
-        </form>
-      </div>
+        </aside>
+        <div className="discover-main">
+          <div className="discover-topbar">
+            <div className="discover-tabs" role="tablist" aria-label={rail === 'apps' ? 'App categories' : 'Server categories'}>
+              {(rail === 'apps' ? APPS_TABS : SERVERS_TABS).map((c) => {
+                const activeTab = rail === 'apps' ? appsTab : serverTab;
+                const isActive = activeTab === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`discover-top-tab ${isActive ? 'active' : ''}`}
+                    onClick={() => {
+                      if (rail === 'apps') setAppsTab(c);
+                      else setServerTab(c);
+                    }}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+            <form className="discover-search" onSubmit={submitSearch}>
+              <span className="discover-search-icon" aria-hidden="true"><SearchIcon size={14} /></span>
+              <input
+                aria-label={rail === 'apps' ? 'Search apps' : 'Search public servers'}
+                placeholder="Search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              <input
+                aria-label="Filter by tag"
+                placeholder="Tag"
+                className="discover-tag-input"
+                value={tag}
+                onChange={(e) => setTag(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary btn-small">
+                Search
+              </button>
+            </form>
+          </div>
 
-      <section className="discover-hero">
-        <div className="discover-hero-inner">
-          <h1>Find your community on Parallax</h1>
-          <p>From gaming, to music, to learning, there&apos;s a place for you.</p>
-        </div>
-      </section>
+          <section className="discover-hero">
+            <div className="discover-hero-inner">
+              <h1>{(HERO_COPY[rail === 'apps' ? appsTab : serverTab] || HERO_COPY.Home)[0]}</h1>
+              <p>{(HERO_COPY[rail === 'apps' ? appsTab : serverTab] || HERO_COPY.Home)[1]}</p>
+            </div>
+          </section>
 
-      <main className="discover-grid-wrap">
+          {rail === 'apps' ? (
+            <main className="discover-grid-wrap">
+              {apps.error ? <div className="auth-error">{apps.error}</div> : null}
+              {apps.loading ? (
+                <div className="discover-loading"><Spinner size={30} /></div>
+              ) : apps.list.length === 0 ? (
+                <div className="discover-empty">
+                  <p>No apps in the directory yet.</p>
+                  <span>Apps created by the community will show up here.</span>
+                </div>
+              ) : (
+                <>
+                  <div className="discover-count">
+                    {apps.list.length} app{apps.list.length === 1 ? '' : 's'}
+                  </div>
+                  <div className="discover-grid">
+                    {apps.list.map((app) => (
+                      <div
+                        key={app.id}
+                        className="discover-card discover-app-card"
+                        data-testid={`discover-app-${app.id}`}
+                      >
+                        <span
+                          className="discover-card-banner discover-app-banner"
+                          style={{ background: `linear-gradient(135deg, ${colorFor(app.id)}, #5865f2)` }}
+                        >
+                          <span className="discover-app-glyph">
+                            {(app.name || '?').slice(0, 1).toUpperCase()}
+                          </span>
+                          {app.icon ? (
+                            <span className="discover-icon discover-app-icon">
+                              <img src={mediaUrl(app.icon)} alt="" />
+                            </span>
+                          ) : (
+                            <span className="discover-icon discover-app-icon" style={{ background: colorFor(app.id) }}>
+                              {(app.name || '?').slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </span>
+                        <span className="discover-card-body">
+                          <span className="discover-card-name">{app.name}</span>
+                          <span className="discover-card-desc">{app.description || 'A community app.'}</span>
+                          <span className="discover-card-meta">
+                            {(app.commandsCount || 0)} command{(app.commandsCount || 0) === 1 ? '' : 's'}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </main>
+          ) : (
+          <main className="discover-grid-wrap">
         {state.error ? <div className="auth-error">{state.error}</div> : null}
         {!category && !q && !tag && state.guilds.length ? (
           <section className="discover-featured" aria-label="Featured servers">
@@ -246,7 +362,10 @@ export default function DiscoveryView({ navigate, user, toast }) {
             </div>
           </>
         )}
-      </main>
+          </main>
+          )}
+        </div>
+      </div>
 
       {detail ? (
         <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setDetail(null)}>

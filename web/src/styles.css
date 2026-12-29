@@ -11863,3 +11863,68 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .profile-edit-btn:hover { background: rgba(255, 255, 255, 0.16); }
 .context-menu-item.has-subtext { align-items: flex-start; }
 .context-menu-item.has-subtext .context-menu-icon { margin-top: 2px; }
+
+/* P1-6 Discovery two-rail layout (Apps | Servers) */
+.discover-body { display: flex; align-items: stretch; min-height: 0; }
+.discover-rail {
+  width: 216px;
+  flex: 0 0 216px;
+  padding: 16px 10px;
+  background: var(--lowest, #1e1f22);
+  border-right: 1px solid var(--border, rgba(255,255,255,.06));
+}
+.discover-rail-title { padding: 0 10px 10px; font-size: 16px; font-weight: 700; color: var(--text-strong, #f2f3f5); }
+.discover-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 2px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #949ba4);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.discover-rail-item:hover { background: rgba(255,255,255,.06); color: var(--text-strong, #f2f3f5); }
+.discover-rail-item.active { background: rgba(255,255,255,.1); color: #fff; font-weight: 600; }
+.discover-rail-icon { display: inline-flex; width: 16px; justify-content: center; font-size: 15px; }
+.discover-main { flex: 1; min-width: 0; }
+.discover-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  background: var(--low);
+  border-bottom: 1px solid var(--border, rgba(255,255,255,.06));
+  min-height: 44px;
+}
+.discover-tabs { display: flex; align-items: stretch; gap: 2px; flex-wrap: wrap; }
+.discover-top-tab {
+  padding: 12px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-normal, #dbdee1);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.discover-top-tab:hover { color: #fff; }
+.discover-top-tab.active { color: #fff; border-bottom-color: #fff; font-weight: 600; }
+.discover-topbar .discover-search { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; max-width: 340px; }
+.discover-search-icon { display: none; }
+.discover-hero { text-align: left; padding: 56px 48px 30px; background: linear-gradient(200deg, #1b2560 0%, #151a38 55%, var(--lowest, #1e1f22) 100%); }
+.discover-hero h1 { font-size: 44px; font-weight: 900; letter-spacing: -.01em; margin: 0 0 6px; color: #fff; text-transform: uppercase; }
+.discover-hero p { margin: 0; color: var(--muted, #949ba4); font-size: 14px; }
+.discover-main .discover-grid-wrap { max-width: none; padding: 18px 28px 60px; }
+@media (max-width: 860px) {
+  .discover-body { flex-direction: column; }
+  .discover-rail { width: 100%; flex: 0 0 auto; display: flex; gap: 6px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--border, rgba(255,255,255,.06)); }
+  .discover-rail-title { display: none; }
+  .discover-rail-item { width: auto; margin: 0; }
+}

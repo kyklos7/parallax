@@ -313,22 +313,23 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
       {step === 2 ? (
         <div className="event-step event-step-info">
           <h3 className="event-step-title">What&apos;s your event about?</h3>
+          <p className="event-step-sub">Fill out the details of your event.</p>
           <div className="field">
-            <label htmlFor="ev-name">EVENT NAME</label>
-            <input id="ev-name" placeholder="Topic" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+            <label htmlFor="ev-name">Event Topic</label>
+            <input id="ev-name" placeholder="What's your event?" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="gs-grid-2">
             <div className="field">
-              <label htmlFor="ev-start">START</label>
+              <label htmlFor="ev-start">Start Date</label>
               <input id="ev-start" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
             </div>
             <div className="field">
-              <label htmlFor="ev-end">END (OPTIONAL)</label>
+              <label htmlFor="ev-end">End (optional)</label>
               <input id="ev-end" type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
             </div>
           </div>
           <div className="field">
-            <label htmlFor="ev-repeat">REPEAT</label>
+            <label htmlFor="ev-repeat">Event Frequency</label>
             <select id="ev-repeat" value={frequency} onChange={(e) => setFrequency(e.target.value)}>
               <option value="">Does not repeat</option>
               <option value="daily">Daily</option>
@@ -395,14 +396,22 @@ function EventForm({ guild, initial, channels, onSubmit, onCancel, busy }) {
             </div>
           ) : null}
           <div className="field">
-            <label htmlFor="ev-desc">DESCRIPTION</label>
-            <textarea id="ev-desc" rows={3} maxLength={1000} placeholder="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <label htmlFor="ev-desc">Description</label>
+            <textarea
+              id="ev-desc"
+              rows={3}
+              maxLength={1000}
+              placeholder="Tell people a little more about your event. Markdown, new lines, and links are supported."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
           </div>
           <div className="field">
-            <label htmlFor="ev-cover">COVER IMAGE URL (OPTIONAL)</label>
+            <label htmlFor="ev-cover">Cover Image</label>
+            <div className="settings-row-hint">We recommend an image that&apos;s at least 800px wide and 320px tall.</div>
             <input
               id="ev-cover"
-              placeholder="https://…"
+              placeholder="Upload Cover Image (paste an image URL)"
               value={coverImage}
               maxLength={512}
               onChange={(e) => setCoverImage(e.target.value)}

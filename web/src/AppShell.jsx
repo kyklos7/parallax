@@ -6136,6 +6136,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState(view === 'friends' ? 'friends' : 'messages');
   const [friendsStartAdd, setFriendsStartAdd] = useState(false);
+
+  // Escape closes the mobile drawer (it covers the full viewport, so there is
+  // no exposed scrim to tap).
+  useEffect(() => {
+    if (!isMobile || !drawerOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isMobile, drawerOpen]);
   const openMobileAddFriend = useCallback(() => {
     setDrawerOpen(false);
     setMobileTab('friends');

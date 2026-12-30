@@ -4,6 +4,7 @@ import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, ThreadIcon, Phon
 import UserPanel from './UserPanel.jsx';
 import { useLongPress } from '../lib/touch.js';
 import { dmAvatarUser, dmChannelName, dmUnreadCount, isGroupDm, presenceLabel } from '../lib/dms.js';
+import { useIsMobile } from '../mobile/MobileChrome.jsx';
 
 function DmRow({ channel, user, active, unread, onSelect, onContextMenu, onTogglePin, onCloseDm }) {
   const ref = useRef(null);
@@ -112,6 +113,7 @@ export default function DmSidebar({
   // Discord shows "In a call" in the DM sidebar header while the active DM call runs.
   const inCall = !!(voiceSnap && voiceSnap.joined && activeDmId && String(voiceSnap.channelId) === String(activeDmId));
 
+  const isMobile = useIsMobile();
   const [mobileQuery, setMobileQuery] = useState('');
   const q = mobileQuery.trim().toLowerCase();
   const matchesQuery = (channel) => {
@@ -156,6 +158,7 @@ export default function DmSidebar({
         ) : null}
       </div>
 
+      {isMobile ? (
       <div className="dm-mobile-head">
         <h2 className="dm-mobile-title">Messages</h2>
         <div className="dm-mobile-row">
@@ -175,14 +178,15 @@ export default function DmSidebar({
           <button
             type="button"
             className="dm-mobile-new"
-            aria-label="New group DM"
-            title="New Group DM"
+            aria-label="New message"
+            title="New Message"
             onClick={onNewGroup}
           >
             <PlusIcon size={20} />
           </button>
         </div>
       </div>
+      ) : null}
       <div className="dm-tabs" role="tablist" aria-label="Direct messages tabs">
         <button type="button" role="tab" className={`dm-tab ${friendsActive ? 'active' : ''}`} onClick={onOpenFriends}>
           <MembersIcon size={20} />

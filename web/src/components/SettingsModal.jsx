@@ -29,6 +29,7 @@ import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
 import VoiceVideoSettings, { VOICE_TABS } from './VoiceVideoSettings.jsx';
 import { mediaUrl } from '../api.js';
+import { useIsMobile } from '../mobile/MobileChrome.jsx';
 import { nameCosmeticClass } from '../lib/cosmetics.js';
 import {
   ConnectionsSection,
@@ -490,6 +491,7 @@ export default function SettingsModal({
   initialSection = 'account',
 }) {
   const onLogoutLegacyToast = onToast;
+  const isMobile = useIsMobile();
   const [section, setSection] = useState(initialSection);
   const [voiceTab, setVoiceTab] = useState('voice');
   const [profileDraft, setProfileDraft] = useState(null);
@@ -648,12 +650,14 @@ export default function SettingsModal({
   return (
     <div className="settings-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="settings-card" role="dialog" aria-modal="true" aria-label="User settings">
-        <div className="settings-mobile-head">
-          <button className="settings-mobile-close" aria-label="Close settings" onClick={requestClose}>
-            <CloseIcon size={20} />
-          </button>
-          <span className="settings-mobile-title">{current.label}</span>
-        </div>
+        {isMobile ? (
+          <div className="settings-mobile-head">
+            <button className="settings-mobile-close" aria-label="Close settings" onClick={requestClose}>
+              <CloseIcon size={20} />
+            </button>
+            <span className="settings-mobile-title">{current.label}</span>
+          </div>
+        ) : null}
         <nav className="settings-nav" aria-label="Settings sections">
           <div className="settings-nav-search">
             <SearchIcon size={14} />

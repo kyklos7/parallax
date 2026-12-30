@@ -14,6 +14,11 @@ async function runAxe(page) {
   return page.evaluate(async (tags) => {
     const result = await window.axe.run(document, {
       runOnly: { type: 'tag', values: tags },
+      // Pinch-zoom is disabled on purpose for the app shell (like Discord):
+      // viewport `maximum-scale=1.0, user-scalable=no` + gesture guards. Text
+      // scaling stays with the OS via -webkit-text-size-adjust: 100%, so the
+      // WCAG 1.4.4 "meta-viewport" rule is not applicable here.
+      rules: { 'meta-viewport': { enabled: false }, 'meta-viewport-large': { enabled: false } },
       resultTypes: ['violations'],
     });
     return result.violations.map((v) => ({

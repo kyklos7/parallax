@@ -336,9 +336,10 @@ export default async function frontend5UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] private profile UI: friends-only hides bio/connections in profile popout', async () => {
+  await t.check('[F5] private profile UI: people-in-my-servers shows full profile to shared-server viewer', async () => {
     const target = await registerUser(world, 'f5pt', 'F5 Priv Target');
     const other = await registerUser(world, 'f5pv', 'F5 Priv Viewer');
+    const outsider = await registerUser(world, 'f5px', 'F5 Priv Outsider');
     const pg = await createGuild(world, owner, 'F5 Privacy');
     await addMember(world, pg, owner, target);
     await addMember(world, pg, owner, other);
@@ -367,6 +368,10 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await openSettings(tp.page);
       // Profile visibility + bio/status moved to the Profiles pane (settings IA overhaul).
       await tp.page.click('.settings-nav-item:has-text("Profiles")');
+      const visOptions = await tp.page.$$eval('#settings-profile-visibility option', (opts) =>
+        opts.map((o) => o.value)
+      );
+      eq(visOptions.join(','), 'everyone,small_servers', 'profile visibility options are the two-option contract');
       await tp.page.selectOption('#settings-profile-visibility', 'small_servers');
       await tp.page.click('.settings-save-row button[type="submit"]');
       let me = null;
@@ -380,6 +385,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await tp.ctx.close();
     }
 
+    // A viewer sharing a server with the target sees the full profile in the popout.
     const vp = await openGuildChannel(browser, world, other.token, pg, pgGeneral);
     try {
       const row = vp.page.locator('.member-row', { hasText: target.displayName });
@@ -388,28 +394,30 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await clickMenu(vp.page, /^View Profile$/);
       const pop = vp.page.locator('.profile-popout');
       await pop.waitFor({ timeout: 10000 });
-      // ProfilePopout resolves the privacy-aware full user asynchronously;
-      // wait for the hidden-bio notice / profile fetch to settle.
       await vp.page.waitForFunction(
         () => {
           const el = document.querySelector('.profile-popout .profile-bio');
-          return !!(el && (el.textContent || '').includes('This person keeps their bio private.'));
+          return !!(el && (el.textContent || '').includes('qa-private-bio-'));
         },
         null,
         { timeout: 10000 }
       );
-      const bioText = await pop.locator('.profile-bio').innerText().catch(() => '');
+      const bioText = await pop.locator('.profile-bio').innerText();
       const connCount = await pop.locator('.profile-connection').count();
       const problems = [];
-      if (!bioText.includes('This person keeps their bio private.') || bioText.includes(bio)) {
-        problems.push(`bio: expected hidden notice, got ${JSON.stringify(bioText.slice(0, 160))}`);
-      }
-      if (connCount !== 0) problems.push(`connections: expected 0, got ${connCount}`);
-      assert(problems.length === 0, `friends-only popout leaked/omitted notices: ${problems.join(' | ')}`);
-      return 'friends-only visibility hides bio behind notice and connections from non-friend viewer';
+      if (!bioText.includes(bio)) problems.push(`bio: expected visible bio, got ${JSON.stringify(bioText.slice(0, 120))}`);
+      if (connCount !== 1) problems.push(`connections: expected 1, got ${connCount}`);
+      assert(problems.length === 0, `shared-server popout wrong: ${problems.join(' | ')}`);
     } finally {
       await vp.ctx.close();
     }
+
+    // A viewer who shares no server sees the profile hidden.
+    const hidden = await api(world, `/api/users/${target.id}`, { token: outsider.token });
+    eq(hidden.status, 200, 'hidden profile status');
+    eq(hidden.data.bioHidden, true, 'non-shared viewer sees hidden bio');
+    eq(hidden.data.bio, '', 'non-shared viewer bio blank');
+    return 'people-in-my-servers: two-option dropdown, shared-server popout shows bio+connection, non-shared viewer hidden';
   });
 
   await t.check('[F5] spoiler channel shows gate, Reveal Channel persists and reveals messages', async () => {

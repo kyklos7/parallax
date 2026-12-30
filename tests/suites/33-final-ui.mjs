@@ -828,4 +828,50 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.ctx.close();
     }
   });
+
+  await t.check('[F10] Forward modal lists Friends / Users and forwards to a user DM', async () => {
+    const owner = await registerUser(world, 'f10fw', 'F10 Fwd');
+    const friend = await registerUser(world, 'f10fx', 'F10 Fwd Friend');
+    const guild = await createGuild(world, owner, 'F10 Fwd');
+    // Make them friends through the API so the picker lists the user.
+    const req = await api(world, '/api/friends/requests', {
+      method: 'POST',
+      token: owner.token,
+      body: { userId: friend.id },
+    });
+    assert([200, 201].includes(req.status), `friend request ${req.status}`);
+    const reqId = req.data?.id || req.data?.request?.id;
+    const acc = await api(world, `/api/friends/requests/${reqId}/accept`, { method: 'POST', token: friend.token });
+    assert([200, 204].includes(acc.status), `friend accept ${acc.status}`);
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await sendComposer(p.page, `fwd-ui-${world.tag}`);
+      const row = p.page.locator('.msg', { hasText: `fwd-ui-${world.tag}` }).first();
+      await row.waitFor({ timeout: 15000 });
+      await row.hover();
+      await row.locator('[data-testid="msg-hover-forward"]').click();
+      await p.page.waitForSelector('.forward-modal', { timeout: 8000 });
+      await p.page.waitForSelector('[data-testid="forward-users"]', { timeout: 8000 });
+      const groups = await p.page.locator('.forward-group-title').allInnerTexts();
+      assert(groups.includes('Friends / Users'), `Friends / Users group missing: ${groups.join(' | ')}`);
+      await p.page.locator(`[data-testid="forward-user-${friend.id}"]`).click();
+      await p.page.waitForSelector('.forward-modal', { state: 'detached', timeout: 8000 });
+      let dm = null;
+      for (let i = 0; i < 20; i++) {
+        const res = await api(world, '/api/dms', { token: friend.token });
+        dm = (Array.isArray(res.data) ? res.data : []).find((c) => c.type === 1);
+        if (dm) break;
+        await sleep(250);
+      }
+      assert(dm, 'forward created a DM for the friend');
+      const hist = await api(world, `/api/channels/${dm.id}/messages?limit=10`, { token: friend.token });
+      assert(
+        (hist.data || []).some((m) => String(m.content || '').includes(`fwd-ui-${world.tag}`) && m.forwardedFrom),
+        'forwarded message present in the DM'
+      );
+      return `Forward modal lists Friends / Users; forwarding to ${friend.username} created DM ${dm.id}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
 }

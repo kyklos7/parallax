@@ -51,7 +51,43 @@ router.get('/api/commands', (req, res) => {
 router.post('/api/messages/:id/forward', authRequired, (req, res) => {
   if (enforceRateLimit(req, res, 'msg', 120, 60000)) return;
   const { row, channel: source } = requireMessageWithAccess(req.params.id, req.user.id);
-  const targetId = String((req.body || {}).targetChannelId || '');
+  let targetId = String((req.body || {}).targetChannelId || '');
+  const targetUserId = String((req.body || {}).targetUserId || '');
+  if (!targetId && targetUserId) {
+    // Forward to a user: reuse the existing 1:1 DM or create one server-side.
+    const recipient = db.prepare('SELECT * FROM users WHERE id = ?').get(targetUserId);
+    if (!recipient) throw httpError(404, 'Unknown User');
+    if (recipient.id === req.user.id) throw httpError(400, 'Cannot forward to yourself');
+    const blocked = db
+      .prepare('SELECT 1 AS x FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?) LIMIT 1')
+      .get(req.user.id, recipient.id, recipient.id, req.user.id);
+    if (blocked) throw httpError(403, 'Cannot message this user');
+    const existing = db
+      .prepare(
+        `SELECT c.* FROM channels c
+         JOIN dm_members a ON a.channel_id = c.id AND a.user_id = ?
+         JOIN dm_members b ON b.channel_id = c.id AND b.user_id = ?
+         WHERE c.type = 1 AND (SELECT COUNT(*) FROM dm_members d WHERE d.channel_id = c.id) = 2
+         LIMIT 1`
+      )
+      .get(req.user.id, recipient.id);
+    if (existing) {
+      targetId = existing.id;
+    } else {
+      targetId = snowflake();
+      const now = Date.now();
+      const create = db.transaction(() => {
+        db.prepare(
+          'INSERT INTO channels (id, guild_id, name, type, position, topic, parent_id, owner_id, thread_metadata, created_at) VALUES (?, NULL, ?, 1, 0, NULL, NULL, NULL, NULL, ?)'
+        ).run(targetId, '', now);
+        db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(targetId, req.user.id, now);
+        db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(targetId, recipient.id, now);
+      });
+      create();
+      const channel = channelPublic(getChannelRow(targetId));
+      broadcastUsers([req.user.id, recipient.id], { type: 'DM_CHANNEL_CREATE', data: channel });
+    }
+  }
   if (!targetId) throw httpError(400, 'targetChannelId is required');
   const target = requireChannelAccess(targetId, req.user.id);
   if (target.guild_id) requireChannelPerm(target, req.user.id, PERMS.SEND_MESSAGES, 'Missing Access');

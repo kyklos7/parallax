@@ -1,18 +1,33 @@
-import React, { useState } from 'react';
-import { CloseIcon, HashIcon, ReplyIcon } from '../icons.jsx';
-import { forwardMessage } from '../api.js';
+import React, { useEffect, useState } from 'react';
+import { CloseIcon, HashIcon, MembersIcon, ReplyIcon } from '../icons.jsx';
+import { fetchFriends, forwardMessage } from '../api.js';
 import { dmChannelName } from '../lib/dms.js';
 
 export default function ForwardModal({ message, guilds, dms, user, onClose, onForwarded, toast }) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
+  const [friends, setFriends] = useState([]);
   const q = query.trim().toLowerCase();
 
-  async function send(targetChannelId) {
-    if (busy || !targetChannelId) return;
+  useEffect(() => {
+    let alive = true;
+    fetchFriends()
+      .then((data) => {
+        if (!alive) return;
+        const list = Array.isArray(data && data.friends) ? data.friends : Array.isArray(data) ? data : [];
+        setFriends(list.filter((f) => f && f.user && f.status !== 'blocked'));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  async function send(targetChannelId, targetUserId = null) {
+    if (busy || (!targetChannelId && !targetUserId)) return;
     setBusy(true);
     try {
-      const res = await forwardMessage(message.id, targetChannelId);
+      const res = await forwardMessage(message.id, targetChannelId || undefined, targetUserId || undefined);
       toast?.('Message forwarded', 'success');
       onForwarded?.(res, targetChannelId);
       onClose?.();
@@ -22,6 +37,13 @@ export default function ForwardModal({ message, guilds, dms, user, onClose, onFo
       setBusy(false);
     }
   }
+
+  const userMatches = (friends || []).filter((f) => {
+    const u = f.user || {};
+    if (!q) return true;
+    const hay = `${u.username || ''} ${u.displayName || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
 
   const guildMatches = [];
   for (const g of guilds || []) {
@@ -51,11 +73,11 @@ export default function ForwardModal({ message, guilds, dms, user, onClose, onFo
           <span className="forward-preview-text">{String(message.content || '').slice(0, 200)}</span>
         </div>
         <div className="field">
-          <label htmlFor="forward-search">FIND A CHANNEL OR DM</label>
+          <label htmlFor="forward-search">FIND A CHANNEL, USER OR DM</label>
           <input
             id="forward-search"
             autoFocus
-            placeholder="Search channels and DMs"
+            placeholder="Search channels, users and DMs"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -78,6 +100,24 @@ export default function ForwardModal({ message, guilds, dms, user, onClose, onFo
               ))}
             </div>
           ))}
+          {userMatches.length ? (
+            <div className="forward-group" data-testid="forward-users">
+              <div className="forward-group-title">Friends / Users</div>
+              {userMatches.map((f) => (
+                <button
+                  type="button"
+                  key={f.user.id}
+                  className="forward-row"
+                  data-testid={`forward-user-${f.user.id}`}
+                  disabled={busy}
+                  onClick={() => send(null, f.user.id)}
+                >
+                  <MembersIcon size={16} />
+                  <span>{f.user.displayName || f.user.username}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           {dmMatches.length ? (
             <div className="forward-group">
               <div className="forward-group-title">Direct Messages</div>
@@ -89,8 +129,8 @@ export default function ForwardModal({ message, guilds, dms, user, onClose, onFo
               ))}
             </div>
           ) : null}
-          {guildMatches.length === 0 && dmMatches.length === 0 ? (
-            <div className="gs-empty">No channels match that search.</div>
+          {guildMatches.length === 0 && dmMatches.length === 0 && userMatches.length === 0 ? (
+            <div className="gs-empty">No channels or users match that search.</div>
           ) : null}
         </div>
       </div>

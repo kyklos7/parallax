@@ -392,8 +392,14 @@ export const searchAll = (params) => {
   return api(`/api/users/@me/search?${qs.toString()}`);
 };
 
-export const forwardMessage = (messageId, targetChannelId) =>
-  api(`/api/messages/${messageId}/forward`, { method: 'POST', body: { targetChannelId } });
+export const forwardMessage = (messageId, targetChannelId, targetUserId) =>
+  api(`/api/messages/${messageId}/forward`, {
+    method: 'POST',
+    body: {
+      ...(targetChannelId ? { targetChannelId } : {}),
+      ...(targetUserId ? { targetUserId } : {}),
+    },
+  });
 
 export const createPoll = (channelId, payload) =>
   api(`/api/channels/${channelId}/polls`, { method: 'POST', body: payload });

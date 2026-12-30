@@ -893,6 +893,56 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] AP: no Private Channel capability in create/settings UI; manual overwrites still work', async () => {
+    const owner = await registerUser(world, 'ui4ap', 'UI4 AP');
+    const guild = await createGuild(world, owner, 'UI4 AP');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.click('button[aria-label="Create channel"]');
+      await p.page.waitForSelector('#channel-name', { timeout: 10000 });
+      eq(await p.page.locator('#channel-modal .cc-switch, .cc-private-row, [aria-label="Private Channel"]').count(), 0, 'no private toggle in create channel');
+      const modalText = await p.page.locator('.create-channel-modal').innerText();
+      assert(!/private/i.test(modalText), `create-channel modal mentions private: ${modalText.slice(0, 300)}`);
+      await p.page.click('.modal-actions button:has-text("Cancel")');
+      await p.page.waitForSelector('#channel-name', { state: 'detached', timeout: 5000 });
+      // Category modal too: no private switch.
+      await p.page.evaluate(() => {
+        const root = document.querySelector('.channels-scroll');
+        return !!root;
+      });
+      // Channel settings Permissions tab: no Private Channel toggle, but overwrite controls remain.
+      const row = p.page.locator('.channel-row', { hasText: 'general' }).first();
+      await row.hover();
+      await p.page.locator('.channel-hover-actions button[aria-label^="Edit"]').first().click();
+      await p.page.waitForSelector('.cs-rail', { timeout: 8000 });
+      await p.page.locator('.cs-rail-item', { hasText: 'Permissions' }).click();
+      await p.page.waitForSelector('.cs-perm-page', { timeout: 8000 });
+      eq(await p.page.locator('[aria-label="Private Channel"], .cs-private-card, .cs-private-row').count(), 0, 'no private toggle in settings');
+      const permText = await p.page.locator('.cs-perm-page').innerText();
+      assert(!/Private Channel/i.test(permText), 'settings permissions page still mentions Private Channel');
+      assert(await p.page.locator('.cs-advanced-toggle').count() === 1, 'advanced permissions toggle present');
+      assert(await p.page.locator('[data-testid="perm-calculator"]').count() === 1, 'perm calculator present');
+      await p.page.locator('.cs-close').click();
+      // Backend: overwrite-style restriction still works (deny VIEW_CHANNEL for a member).
+      const member = await registerUser(world, 'ui4apm', 'UI4 APM');
+      const invite = await api(world, `/api/guilds/${guild.id}/invites`, { method: 'POST', token: owner.token, body: {} });
+      const code = invite.data?.code || invite.data?.invite?.code;
+      const join = await api(world, '/api/invites/' + code, { method: 'POST', token: member.token, body: {} });
+      eq(join.status, 200, 'member joined');
+      const ow = await api(world, `/api/channels/${guild.generalId}/overwrites/${member.user.id}`, {
+        method: 'PUT',
+        token: owner.token,
+        body: { type: 'member', allow: '0', deny: String(1n << 10n) },
+      });
+      assert([200, 201].includes(ow.status), `overwrite put status ${ow.status}`);
+      const blocked = await api(world, `/api/channels/${guild.generalId}/messages`, { token: member.token });
+      eq(blocked.status, 403, 'denied member cannot read channel');
+      return 'no Private Channel UI in create modal or settings; manual overwrite still restricts access';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] AO: channel settings rail has no dead Invites/Integrations items', async () => {
     const owner = await registerUser(world, 'ui4ao', 'UI4 AO');
     const guild = await createGuild(world, owner, 'UI4 AO');

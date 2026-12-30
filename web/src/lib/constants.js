@@ -87,7 +87,7 @@ export const PERMISSION_GROUPS = [
 ];
 
 export const PERMISSION_DESCRIPTIONS = {
-  10: 'Allows members to view channels by default (excluding private channels).',
+  10: 'Allows members to view channels by default (excluding channels restricted by overwrites).',
   4: 'Allows members to create, edit, or delete channels.',
   28: 'Allows members to create new roles and edit or delete roles lower than their highest role. Also allows members to change permissions of individual channels that they have access to.',
   50: 'Allows members to add custom emoji, stickers, and sounds in this server.',
@@ -137,7 +137,7 @@ export const PERMISSION_DESCRIPTIONS = {
   48: 'Allows apps that members have added to their account to post messages. When disabled, the messages will be private.',
   49: 'Allows members to create events.',
   33: 'Allows members to edit and cancel events.',
-  3: 'Members with this permission will have every permission and will also bypass all channel specific permissions or restrictions (for example, these members would get access to all private channels). This is a dangerous permission to grant.',
+  3: 'Members with this permission will have every permission and will also bypass all channel specific permissions or restrictions (for example, these members would get access to all restricted channels). This is a dangerous permission to grant.',
 };
 
 export const PERMISSION_NAMES = {};

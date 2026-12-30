@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronIcon, CloseIcon, LockGlyph, SearchIcon, SmileIcon, TrashIcon } from '../icons.jsx';
+import { ChevronIcon, CloseIcon, SearchIcon, SmileIcon, TrashIcon } from '../icons.jsx';
 import Avatar from '../Avatar.jsx';
 import {
   deleteOverwrite,
@@ -43,7 +43,7 @@ const TYPE_LABELS = {
 
 // Discord's permission copy shown under each row in Advanced permissions.
 const PERM_DESCRIPTIONS = {
-  10: 'Allows members to view this channel by default. Disabling this for @everyone will make this channel private.',
+  10: 'Allows members to view this channel by default. Disabling this for @everyone will restrict it to the roles and members you allow.',
   4: "Allows members to change this channel's name, description, and text settings. They can also delete the channel.",
   28: "Allows members to change this channel's permissions.",
   29: "Allows members to create, edit, or delete webhooks in this channel, which can post messages from other apps or sites.",
@@ -93,7 +93,7 @@ function setBit(perms, bit, on) {
   return (on ? v | mask : v & ~mask).toString();
 }
 
-function PermissionsTab({ channel, guild, toast, privateChannel, onPrivateChange }) {
+function PermissionsTab({ channel, guild, toast }) {
   const [overwrites, setOverwrites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(null); // { type, id, name, color, user }
@@ -155,31 +155,6 @@ function PermissionsTab({ channel, guild, toast, privateChannel, onPrivateChange
   }, [selected?.key, overwrites]);
 
   const overwriteFor = (t) => overwrites.find((o) => String(o.targetId) === String(t.id) && o.type === t.type);
-
-  const everyoneRow = overwrites.find((o) => o.type === 'role' && String(o.targetId) === String(guild.id));
-  const everyoneDeniesView = !!(everyoneRow && hasPerm(everyoneRow.deny, 10));
-  const priv = privateChannel ?? everyoneDeniesView;
-
-  async function togglePrivate(next) {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const base = everyoneRow || { allow: '0', deny: '0' };
-      const allow = setBit(base.allow, 10, !next);
-      const deny = setBit(base.deny, 10, next);
-      const result = await putOverwrite(channel.id, guild.id, { type: 'role', allow, deny });
-      setOverwrites((prev) => {
-        const rest = prev.filter((o) => !(o.type === 'role' && String(o.targetId) === String(guild.id)));
-        return [...rest, result || { targetId: guild.id, type: 'role', allow, deny }];
-      });
-      onPrivateChange && onPrivateChange(next);
-      toast(next ? 'Channel is now private' : 'Channel is now visible to everyone with access', 'success');
-    } catch (err) {
-      toast(err.message || 'Could not update the channel privacy');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const previewMember = members.find((m) => m.user && String(m.user.id) === String(previewMemberId)) || null;
   const effectivePreview = useMemo(() => {
@@ -292,31 +267,6 @@ function PermissionsTab({ channel, guild, toast, privateChannel, onPrivateChange
         <span>
           Permissions synced with category: <strong>{parentCategory ? parentCategory.name : 'Text Channels'}</strong>
         </span>
-      </div>
-
-      <div className="cs-private-card">
-        <div className="cs-private-row">
-          <span className="cs-private-copy">
-            <span className="cs-private-title">
-              <LockGlyph size={16} />
-              Private Channel
-            </span>
-            <span className="cs-helper">
-              By making a channel private, only select members and roles will be able to view this channel.
-            </span>
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={!!priv}
-            aria-label="Private Channel"
-            className={`cc-switch ${priv ? 'on' : ''}`}
-            disabled={busy}
-            onClick={() => togglePrivate(!priv)}
-          >
-            <span className="cc-switch-knob" />
-          </button>
-        </div>
       </div>
 
       <button
@@ -503,7 +453,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
   const [accent, setAccent] = useState(channel.accent || '');
   const [parentId, setParentId] = useState(channel.parentId || '');
   const [hideAfter, setHideAfter] = useState(String(channel.hideAfterInactivity || 259200));
-  const [privateChannel, setPrivateChannel] = useState(!!channel.private);
   const [topicEmojiOpen, setTopicEmojiOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const canManage = hasPerm(myPerms, 4);
@@ -765,8 +714,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
               channel={channel}
               guild={guild}
               toast={toast}
-              privateChannel={privateChannel}
-              onPrivateChange={setPrivateChannel}
             />
           )}
         </div>

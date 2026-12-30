@@ -933,6 +933,17 @@ if (db.pragma('user_version', { simple: true }) < 31) {
   migrate();
 }
 
+// v32: Remove the "games the server plays" field.
+if (db.pragma('user_version', { simple: true }) < 32) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    if (hasColumn('guilds', 'games')) db.exec('ALTER TABLE guilds DROP COLUMN games');
+    db.pragma('user_version = 32');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");
@@ -999,7 +1010,6 @@ if (db.pragma('user_version', { simple: true }) < 21) {
     addColumn('guilds', 'show_members_channel_list', 'show_members_channel_list INTEGER NOT NULL DEFAULT 0');
     addColumn('guilds', 'restrict_prune_admins', 'restrict_prune_admins INTEGER NOT NULL DEFAULT 0');
     addColumn('guilds', 'activity_alerts', 'activity_alerts INTEGER NOT NULL DEFAULT 1');
-    addColumn('guilds', 'games', "games TEXT NOT NULL DEFAULT '[]'");
     db.pragma('user_version = 21');
   });
   migrate();

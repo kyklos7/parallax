@@ -9897,28 +9897,6 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   color: var(--text-strong);
   background: var(--hover);
 }
-.gs-game-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.gs-game-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 12px;
-  background: var(--surface-2, #2b2d31);
-  border: 1px solid var(--border-strong, #1e1f22);
-  color: var(--text, #dbdee1);
-  font-size: 12px;
-  font-weight: 500;
-}
-.gs-game-chip button { background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; opacity: 0.75; }
-.gs-game-chip button:hover { opacity: 1; }
-.gs-game-input {
-  min-width: 120px;
-  width: auto !important;
-  padding: 4px 8px !important;
-  font-size: 12px !important;
-  border-radius: 12px !important;
-}
 .gs-profile-card {
   border: 1px solid var(--border-strong, #1e1f22);
   border-radius: 10px;

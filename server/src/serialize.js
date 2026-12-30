@@ -229,16 +229,6 @@ export function channelPublic(row) {
 // Guilds
 // ---------------------------------------------------------------------------
 
-export function gamesList(raw) {
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((g) => String(g || '').trim()).filter(Boolean).slice(0, 8);
-  } catch {
-    return [];
-  }
-}
-
 export function guildSummary(guildId) {
   const g = getGuildRow(guildId);
   if (!g) return null;
@@ -272,7 +262,6 @@ export function guildSummary(guildId) {
     showMembersChannelList: !!g.show_members_channel_list,
     restrictPruneAdmins: !!g.restrict_prune_admins,
     activityAlerts: g.activity_alerts !== 0,
-    games: gamesList(g.games),
     channels: getChannels(guildId).map(channelPublic),
   };
 }

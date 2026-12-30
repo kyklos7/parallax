@@ -167,6 +167,47 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F7] Server Games removed: no Games section in Server Profile; PATCH games ignored; guild payload has no games', async () => {
+    const owner = await registerUser(world, 'f7gm', 'F7 Games Owner');
+    const guild = await createGuild(world, owner, 'F7 Boardgame Night');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await openServerSettings(p.page, guild.name);
+      await p.page.locator('.settings-nav-item', { hasText: 'Server Profile' }).click();
+      await p.page.waitForSelector('[data-testid="server-profile-preview"]', { timeout: 10000 });
+      const titles = await p.page.locator('.gs-profile-section-title').allInnerTexts();
+      assert(!titles.some((t) => /^games$/i.test(t.trim())), `Games section still present: ${JSON.stringify(titles)}`);
+      eq(await p.page.locator('.gs-game-chips, .gs-game-chip, .gs-game-input').count(), 0, 'game chip controls gone');
+      eq(await p.page.locator('input[aria-label="Add a game"], input[placeholder*="Add a game"]').count(), 0, 'add-a-game input gone');
+      const bodyText = await p.page.locator('.settings-content').innerText();
+      assert(!/What games does your server play/i.test(bodyText), 'Games helper copy still present');
+      // Server Splash must remain untouched.
+      assert(titles.some((t) => /server splash/i.test(t)), `Server Splash section should stay: ${JSON.stringify(titles)}`);
+    } finally {
+      await p.ctx.close();
+    }
+    // PATCH games is ignored (no error, no effect, no games key in the payload).
+    const before = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    assert(before.status === 200, 'guild detail ok');
+    assert(!('games' in before.data), `guild detail still exposes games: ${JSON.stringify(Object.keys(before.data))}`);
+    const patch = await api(world, `/api/guilds/${guild.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { games: ['Minecraft', 'Chess'] },
+    });
+    assert(patch.status === 200 || patch.status === 400, `PATCH games should not 500 (got ${patch.status})`);
+    const after = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    assert(!('games' in after.data), `guild detail exposes games after PATCH: ${JSON.stringify(Object.keys(after.data))}`);
+    const list = await api(world, '/api/guilds', { token: owner.token });
+    if (list.status === 200) {
+      const row = (list.data.guilds || list.data).find?.((g) => g.id === guild.id) || (Array.isArray(list.data) ? list.data.find((g) => g.id === guild.id) : null);
+      assert(!row || !('games' in row), 'guild list still exposes games');
+    }
+    const db = await api(world, '/api/guilds', { token: owner.token });
+    assert(!('games' in after.data), 'guild payload has no games key');
+    return 'Server Profile has no Games section/chip controls, Server Splash intact; PATCH {games} ignored; guild payload has no games key';
+  });
+
   await t.check('[F7] Profiles → Server Tags opt-in toggle persists (Adopt Server Tag / Unadopt)', async () => {
     const owner = await registerUser(world, 'f7tgo', 'F7 Tags Owner');
     const guild = await createGuild(world, owner, 'F7 Tags');

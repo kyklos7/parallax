@@ -184,8 +184,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const showTheme = mode === 'profile';
   const [name, setName] = useState(guild.name || '');
   const [description, setDescription] = useState(guild.description || '');
-  const [games, setGames] = useState(() => (Array.isArray(guild.games) ? guild.games.slice(0, 8) : []));
-  const [gameDraft, setGameDraft] = useState('');
   const [category, setCategory] = useState(guild.category || '');
   const [vanity, setVanity] = useState(guild.vanityCode || '');
   const [discoverable, setDiscoverable] = useState(!!guild.discoverable);
@@ -205,7 +203,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   useEffect(() => {
     setName(guild.name || '');
     setDescription(guild.description || '');
-    setGames(Array.isArray(guild.games) ? guild.games.slice(0, 8) : []);
     setCategory(guild.category || '');
     setVanity(guild.vanityCode || '');
     setDiscoverable(!!guild.discoverable);
@@ -233,17 +230,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
       .catch(() => {});
   }, [guild.id]);
 
-  function addGame(value) {
-    const game = String(value || '').trim().slice(0, 32);
-    setGameDraft('');
-    if (!game || games.includes(game)) return;
-    setGames((prev) => [...prev, game].slice(0, 8));
-  }
-
-  function removeGame(index) {
-    setGames((prev) => prev.filter((_, i) => i !== index));
-  }
-
   const [insightsState, reloadInsights] = useAsync(
     () => (canInsights ? fetchInsights(guild.id) : Promise.resolve(null)),
     [guild.id, canInsights]
@@ -264,7 +250,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         mfaModeration: !!mfaModeration,
         showMembersChannelList: !!showMembersPref,
         restrictPruneAdmins: !!pruneAdminsPref,
-        games,
         voiceRegion,
       };
       const v = vanity.trim().toLowerCase();
@@ -463,36 +448,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
               placeholder="Tell the world a bit about this server."
               onChange={(e) => setDescription(e.target.value)}
             />
-          </div>
-
-          <div className="gs-profile-section">
-            <div className="gs-profile-section-title">Games</div>
-            <div className="settings-muted">What games does your server play?</div>
-            <div className="gs-game-chips">
-              {games.map((g, i) => (
-                <span className="gs-game-chip" key={`${g}-${i}`}>
-                  {g}
-                  <button type="button" aria-label={`Remove game ${g}`} onClick={() => removeGame(i)}>
-                    ×
-                  </button>
-                </span>
-              ))}
-              <input
-                className="gs-game-input"
-                aria-label="Add a game"
-                placeholder="Add a game…"
-                value={gameDraft}
-                maxLength={32}
-                onChange={(e) => setGameDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ',') {
-                    e.preventDefault();
-                    addGame(gameDraft);
-                  }
-                }}
-                onBlur={() => addGame(gameDraft)}
-              />
-            </div>
           </div>
 
           <div className="gs-profile-section gs-splash-legacy">

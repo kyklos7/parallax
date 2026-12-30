@@ -896,12 +896,15 @@ export default async function frontend4Suite({ world, browser, t }) {
   await t.check('[F4] AM: rail empty-space menu, category + opens create modal, category right-click menu', async () => {
     const owner = await registerUser(world, 'ui4am', 'UI4 AM');
     const guild = await createGuild(world, owner, 'UI4 AM');
-    const catRes = await createChannel(world, owner.token, guild.id, { name: 'AM Cat', type: 4 });
+    const catRes = await createChannel(world, owner.token, guild.id, { name: 'am-cat', type: 4 });
     eq(catRes.status, 201, 'category created');
     const chRes = await createChannel(world, owner.token, guild.id, { name: 'am-chat', type: 0 });
     eq(chRes.status, 201, 'channel created');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
+      await p.page.reload({ waitUntil: 'domcontentloaded' });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.locator('.category-group .category-name', { hasText: 'am-cat' }).waitFor({ timeout: 15000 });
       // 1) Right-click empty rail space (bottom padding area) → server-list menu.
       const rail = p.page.locator('.server-rail');
       const box = await rail.boundingBox();
@@ -914,17 +917,17 @@ export default async function frontend4Suite({ world, browser, t }) {
       await p.page.keyboard.press('Escape');
 
       // 2) Category "+" opens Create Channel modal directly, scoped to the category.
-      const addBtn = p.page.locator(`button[aria-label="Create channel in AM Cat"]`);
+      const addBtn = p.page.locator(`button[aria-label="Create channel in am-cat"]`);
       await addBtn.click();
       await p.page.waitForSelector('#channel-name', { timeout: 8000 });
       eq(await p.page.locator('.add-channel-menu').count(), 0, 'no intermediate Add Channel popup');
       const subtitle = (await p.page.locator('.discord-modal-subtitle').innerText()).trim();
-      assert(subtitle === 'in AM Cat', `channel modal not scoped to category: "${subtitle}"`);
+      assert(subtitle === 'in am-cat', `channel modal not scoped to category: "${subtitle}"`);
       await p.page.click('.modal-actions button:has-text("Cancel")');
       await p.page.waitForSelector('#channel-name', { state: 'detached', timeout: 5000 });
 
       // 3) Category right-click → Discord-shaped menu.
-      await p.page.locator('.category-group .category-name', { hasText: 'AM Cat' }).click({ button: 'right' });
+      await p.page.locator('.category-group .category-name', { hasText: 'am-cat' }).click({ button: 'right' });
       await p.page.waitForSelector('.context-menu', { timeout: 8000 });
       const catItems = await p.page.locator('.context-menu .context-menu-item').allInnerTexts();
       const joined = catItems.join(' | ');

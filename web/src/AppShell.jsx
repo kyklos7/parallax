@@ -6126,6 +6126,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const channelRef = useRef(channelId);
   const guildLoadRef = useRef(null);
   const guildFailedRef = useRef(new Set());
+  const wsEventSeqRef = useRef(0);
+  const presenceSeqRef = useRef({});
   const friendsPresenceRef = useRef({});
   const rulesAcceptedRef = useRef({});
 
@@ -6612,10 +6614,27 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
     let cancelled = false;
     if (guildDetailRef.current && guildDetailRef.current.id !== guildId) setGuildDetail(null);
+    const fetchSeq = wsEventSeqRef.current;
     const loadPromise = fetchGuild(guildId)
       .then((full) => {
         if (cancelled) return;
-        setGuildDetail(full);
+        // A WS presence event received after this HTTP fetch started is newer
+        // than the statuses in its snapshot: keep the live status for those users.
+        setGuildDetail((prev) => {
+          if (!prev || prev.id !== full.id) return full;
+          const prevById = new Map(prev.members.map((m) => [m.user.id, m]));
+          let touched = false;
+          const members = full.members.map((m) => {
+            const seq = presenceSeqRef.current[m.user.id] || 0;
+            const p = prevById.get(m.user.id);
+            if (seq > fetchSeq && p && p.status !== undefined && p.status !== m.status) {
+              touched = true;
+              return { ...m, status: p.status };
+            }
+            return m;
+          });
+          return touched ? { ...full, members } : full;
+        });
         mergeGuild(full);
       })
       .catch((err) => {
@@ -6883,23 +6902,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           applyServerRail(data.guildFolders || [], data.guildOrder || []);
         }
         const ids = new Set(data?.onlineUserIds || []);
-        setGuildDetail((prev) =>
-          prev
-            ? {
-                ...prev,
-                members: prev.members.map((m) => ({
-                  ...m,
-                  status: ids.has(m.user.id)
-                    ? m.user.id === user.id
-                      ? 'online'
-                      : ['idle', 'dnd'].includes(m.status)
-                        ? m.status
-                        : 'online'
-                    : 'offline',
-                })),
-              }
-            : prev
-        );
+        const readySeq = ++wsEventSeqRef.current;
+        setGuildDetail((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            members: prev.members.map((m) => {
+              presenceSeqRef.current[m.user.id] = readySeq;
+              return {
+                ...m,
+                status: ids.has(m.user.id)
+                  ? m.user.id === user.id
+                    ? 'online'
+                    : ['idle', 'dnd'].includes(m.status)
+                      ? m.status
+                      : 'online'
+                  : 'offline',
+              };
+            }),
+          };
+        });
         break;
       }
       case 'GUILD_SCHEDULED_EVENT_NOTIFY': {
@@ -7158,6 +7180,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'PRESENCE_UPDATE': {
         if (!data) break;
+        presenceSeqRef.current[data.userId] = ++wsEventSeqRef.current;
         {
           const prefs = { enabled: true, frequency: 'all', fromFriends: true, ...(user.friendOnlineNotify || {}) };
           const prevStatus = friendsPresenceRef.current[data.userId];

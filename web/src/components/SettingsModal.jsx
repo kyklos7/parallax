@@ -574,6 +574,7 @@ export default function SettingsModal({
       <AccountPage
         user={user}
         toast={onLogoutLegacyToast}
+        onRefreshUser={onRefreshUser}
         statusBlock={<AccountStatusBlock />}
         familyBlock={
           <FamilyCenterBlock

@@ -6,7 +6,6 @@ import {
   addAuthorizedApp,
   addConnection,
   changePassword,
-  confirmEmailVerification,
   createQrLogin,
   deleteAccount,
   deleteConnection,
@@ -30,7 +29,6 @@ import {
   pollQrLogin,
   regenerateBackupCodes,
   registerPasskey,
-  requestEmailVerification,
   revokeAuthorizedApp,
   revokeAllAuthorizedApps,
   revokeOtherSessions,
@@ -96,9 +94,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
   const [confirmDelete, setConfirmDelete] = useState('');
   const [qr, setQr] = useState(null);
   const [qrImage, setQrImage] = useState('');
-  const [emailBusy, setEmailBusy] = useState(false);
-  const [emailInfo, setEmailInfo] = useState(null);
-  const [emailToken, setEmailToken] = useState('');
   const [qrStatus, setQrStatus] = useState('');
   const [googleStatus, setGoogleStatus] = useState(null);
   const [googleBusy, setGoogleBusy] = useState(false);
@@ -288,39 +283,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
     }
   }
 
-  async function sendEmailVerify() {
-    setEmailBusy(true);
-    setError('');
-    try {
-      const res = await requestEmailVerification();
-      setEmailInfo(res || {});
-      setEmailToken('');
-      toast?.('Verification email sent', 'success');
-      await onRefreshUser?.();
-    } catch (err) {
-      setError(err.message || 'Could not start email verification');
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
-  async function confirmEmailNow() {
-    if (!emailToken.trim()) return;
-    setEmailBusy(true);
-    setError('');
-    try {
-      await confirmEmailVerification(emailToken.trim());
-      setEmailInfo(null);
-      setEmailToken('');
-      await onRefreshUser?.();
-      toast?.('Email verified', 'success');
-    } catch (err) {
-      setError(err.message || 'That verification token is invalid or expired');
-    } finally {
-      setEmailBusy(false);
-    }
-  }
-
   async function loadGoogle() {
     try {
       const s = await googleStatusApi();
@@ -437,53 +399,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
           {busy === 'pw' ? 'Saving…' : 'Change Password'}
         </button>
       </form>
-
-      <div className="settings-subhead">Email</div>
-      <div className="sec-block">
-        <div className="sec-row">
-          <span className="sec-row-main">
-            <strong>{user.email || 'No email on file'}</strong>
-            <span className="settings-muted">{user.emailVerified ? 'Verified' : 'Not verified yet'}</span>
-          </span>
-          {user.emailVerified ? (
-            <span className="gs-role-tag">verified</span>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-small"
-              disabled={emailBusy}
-              onClick={sendEmailVerify}
-            >
-              {emailBusy ? 'Working…' : 'Send Verification Email'}
-            </button>
-          )}
-        </div>
-        {emailInfo && !user.emailVerified ? (
-          <div className="sec-email-verify">
-            <p className="settings-muted">
-              {emailInfo.delivery === 'sent'
-                ? 'Check your inbox for the verification link, or paste the token here.'
-                : "Email delivery is logged on this server only right now. Check the link in the log, or paste the token here."}
-            </p>
-            <div className="sec-row">
-              <input
-                aria-label="Email verification token"
-                placeholder="Verification token"
-                value={emailToken}
-                onChange={(e) => setEmailToken(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-primary btn-small"
-                disabled={emailBusy || !emailToken.trim()}
-                onClick={confirmEmailNow}
-              >
-                Verify Email
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </div>
 
       <div className="settings-subhead">Google</div>
       <div className="sec-block" data-testid="google-account">

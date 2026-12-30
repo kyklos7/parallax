@@ -13212,6 +13212,9 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   font-size: 12px;
   font-weight: 600;
 }
+.us-email-row .us-info-value { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.us-verify-email { margin-left: auto; }
+.sec-email-verify.us-email-verify { margin-top: 4px; padding-top: 8px; }
 .us-status-block {
   display: flex;
   flex-direction: column;

@@ -17,14 +17,13 @@ import {
   PinIcon,
   SearchIcon,
   SmileIcon,
-  VideoIcon,
 } from '../icons.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
 import { AccountPage, AccountStatusBlock, FamilyCenterBlock } from './UserSettingsPages.jsx';
-import { SystemPage, LanguageTimePage, DeveloperPage } from './SystemSettingsPages.jsx';
+import { SystemPage } from './SystemSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
 import { applyAppearancePrefs, loadAppearancePrefs, saveAppearancePrefs } from '../lib/prefs.js';
@@ -33,7 +32,6 @@ import { mediaUrl } from '../api.js';
 import { nameCosmeticClass } from '../lib/cosmetics.js';
 import {
   ConnectionsSection,
-  LanguageSection,
   PrivacySection,
   SecuritySection,
 } from './AccountSections.jsx';
@@ -49,11 +47,8 @@ const SECTIONS = [
   { id: 'appearance', label: 'Appearance', group: 'App Settings', icon: <SmileIcon size={18} /> },
   { id: 'voice', label: 'Voice & Video', group: 'App Settings', icon: <MicIcon size={18} /> },
   { id: 'system', label: 'System', group: 'App Settings', icon: <KeyboardIcon size={18} /> },
-  { id: 'language', label: 'Language & Time', group: 'App Settings', icon: <GearIcon size={18} /> },
   { id: 'advanced', label: 'Advanced', group: 'App Settings', icon: <GearIcon size={18} /> },
   // App Settings
-  { id: 'streamer', label: 'Streamer Mode', group: 'App Settings', icon: <VideoIcon size={18} /> },
-  { id: 'developer', label: 'Developer', group: 'App Settings', icon: <GearIcon size={18} /> },
 ];
 const SECTION_GROUPS = ['My Account', 'App Settings'];
 
@@ -584,8 +579,6 @@ export default function SettingsModal({
     content = <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />;
   } else if (section === 'connections') {
     content = <ConnectionsSection toast={onLogoutLegacyToast} />;
-  } else if (section === 'language') {
-    content = <LanguageTimePage toast={onLogoutLegacyToast} />;
   } else if (section === 'system') {
     content = <SystemPage toast={onLogoutLegacyToast} />;
   } else if (section === 'appearance') {
@@ -651,28 +644,6 @@ export default function SettingsModal({
     );
   } else if (section === 'notifications') {
     content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;
-  } else if (section === 'streamer') {
-    content = (
-      <div className="settings-section">
-        <LocalPrefToggle
-          storageKey="parallax_streamer_mode"
-          label="Enable Streamer Mode"
-          hint="Hide personal information when you are streaming."
-        />
-        <LocalPrefToggle
-          storageKey="parallax_streamer_auto"
-          label="Automatically enable and disable Streamer Mode"
-          hint="Turn it on when streaming software is detected."
-        />
-        <LocalPrefToggle
-          storageKey="parallax_streamer_notify"
-          label="Disable notifications"
-          hint="Suppress desktop notifications while Streamer Mode is on."
-        />
-      </div>
-    );
-  } else if (section === 'developer') {
-    content = <DeveloperPage />;
   } else {
     content = (
       <div className="settings-section">
@@ -739,9 +710,6 @@ export default function SettingsModal({
             <button type="button" className="settings-nav-logout" onClick={() => onLogout?.()}>
               <DoorIcon size={16} /> Log Out
             </button>
-            <div className="settings-nav-build">
-              Parallax web · v0.2.0
-            </div>
             <div className="settings-nav-legal">
               <a href="#privacy">Privacy Policy</a> · <a href="#terms">Terms of Service</a>
             </div>

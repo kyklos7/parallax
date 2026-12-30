@@ -134,13 +134,6 @@ export const DEFAULT_PREFS = {
   typingAnimation: 'none',
   typingText: 'is typing...',
   searchDmsDefault: 'selected',
-  streamerAuto: false,
-  streamerHidePersonal: true,
-  streamerHideInvites: true,
-  streamerDisableSounds: true,
-  streamerDisableNotifications: true,
-  streamerHideWindow: false,
-  streamerHideWidgets: 'all',
   density: 'default',
   fontScale: 100,
   chatFontSize: 16,
@@ -153,7 +146,6 @@ export const DEFAULT_PREFS = {
   highContrast: false,
   reduceMotion: false,
   appIcon: 'default',
-  streamerMode: false,
   advanced: { showIds: false },
 };
 
@@ -309,8 +301,6 @@ export function applyAppearancePrefs(prefs, theme) {
     root.style.removeProperty('--muted-2');
   }
 
-  // Streamer mode: blur identifying bits via CSS hook.
-  root.dataset.streamer = p.streamerMode ? 'true' : 'false';
   // Accessibility toggles
   root.dataset.contrast = p.highContrast ? 'high' : 'normal';
   root.dataset.reduceMotion = p.reduceMotion ? 'true' : 'false';

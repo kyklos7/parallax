@@ -123,7 +123,6 @@ export function SystemPage({ toast }) {
     autoStart: true,
     startMinimized: false,
     minimizeToTray: true,
-    hardwareAccel: true,
   });
   const [custom, setCustom] = usePref('custom_keybinds', []);
   const [draft, setDraft] = useState({ action: CUSTOM_ACTIONS[0], keys: '', recording: false });
@@ -188,13 +187,6 @@ export function SystemPage({ toast }) {
             hint="Clicking X minimizes Parallax instead of closing it completely."
             checked={!!general.minimizeToTray}
             onChange={(v) => setGeneral({ ...general, minimizeToTray: v })}
-          />
-          <Toggle
-            label="Enable Hardware Acceleration"
-            hint="Uses your GPU to make Parallax run more smoothly. Turn this off if you're experiencing visual glitches like frame drops in games or performance problems."
-            checked={!!general.hardwareAccel}
-            onChange={(v) => setGeneral({ ...general, hardwareAccel: v })}
-            testId="system-hardware-accel"
           />
         </div>
       ) : null}
@@ -489,40 +481,3 @@ export function LanguageTimePage({ toast }) {
 // Developer
 // ---------------------------------------------------------------------------
 
-export function DeveloperPage() {
-  const [devMode, setDevMode] = usePref('developer_mode', false);
-  const [testMode, setTestMode] = usePref('application_test_mode', false);
-  const [appId, setAppId] = useState('');
-
-  return (
-    <div className="settings-section system-page">
-      <div className="settings-subhead">Developer</div>
-      <Toggle
-        label="Developer Mode"
-        hint="Developer Mode exposes context menu items helpful for people writing apps using the Parallax API."
-        checked={!!devMode}
-        onChange={(v) => setDevMode(v)}
-        testId="developer-mode"
-      />
-      <Toggle
-        label="Application Test Mode"
-        hint="Enter your Parallax application ID to enable test mode for that application."
-        checked={!!testMode}
-        onChange={(v) => setTestMode(v)}
-        testId="application-test-mode"
-      />
-      {testMode ? (
-        <div className="field">
-          <label htmlFor="developer-app-id">APPLICATION ID</label>
-          <input
-            id="developer-app-id"
-            placeholder="Application ID"
-            value={appId}
-            onChange={(e) => setAppId(e.target.value)}
-          />
-        </div>
-      ) : null}
-      <p className="settings-muted">Parallax web client</p>
-    </div>
-  );
-}

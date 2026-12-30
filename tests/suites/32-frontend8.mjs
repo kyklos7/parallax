@@ -327,11 +327,25 @@ export default async function frontend8Suite({ world, browser, t }) {
       // What's New was dropped from the settings nav in the Discord-shaped IA
       // overhaul (ChangelogPanel is still imported by SettingsModal but no longer
       // rendered anywhere). Record the trim instead of failing on a removed pane.
+      // AI/AJ/AL/AK: Streamer/Developer/Language nav gone; About/Hardware note gone;
+      // Language & Time moved into Advanced; footer build notice removed.
+      for (const gone of ['Streamer Mode', 'Developer', 'Language & Time']) {
+        eq(await p.page.locator(`.settings-nav-item:has-text("${gone}")`).count(), 0, `${gone} nav removed`);
+      }
+      assert(!(await p.page.locator('.settings-nav-foot').innerText()).includes('Parallax web'), 'footer build notice removed');
+      await p.page.click('.settings-nav-item:has-text("Advanced")');
+      const advText = await p.page.locator('.settings-content').innerText();
+      assert(!/Hardware Acceleration|hardware-accel/i.test(advText), 'Advanced hardware/about removed');
+      includes(advText, 'Language & Time', 'Language & Time moved into Advanced');
+      assert(await p.page.locator('[data-testid="language-select"]').isVisible(), 'language control available in Advanced');
+      await p.page.click('.settings-nav-item:has-text("System")');
+      await p.page.waitForTimeout(300);
+      assert(!(await p.page.locator('.settings-content').innerText()).includes('Hardware Acceleration'), 'System hardware accel toggle removed');
       assert(
         (await p.page.locator('.settings-nav-item', { hasText: "What's New" }).count()) === 0,
         "What's New nav item should be trimmed"
       );
-      return 'high contrast applied; Appearance has no tabs/app icon/colour filters/streamer; font saves; What\'s New trimmed';
+      return 'high contrast applied; Appearance clean; font saves; Streamer/Developer/Language nav gone; Language in Advanced; About/Hardware/footer removed';
     } finally {
       await p.ctx.close();
     }

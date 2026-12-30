@@ -6856,9 +6856,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       }
       case 'MESSAGE_CREATE': {
         if (!data) break;
-        const streamerOn =
-          typeof document !== 'undefined' && document.documentElement.dataset.streamer === 'true';
-        if (data.author && data.author.id !== user.id && !streamerOn) {
+        if (data.author && data.author.id !== user.id) {
           try {
             const contentText = String(data.content || '');
             const lowerContent = contentText.toLowerCase();

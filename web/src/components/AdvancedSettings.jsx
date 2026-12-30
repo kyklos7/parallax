@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LanguageTimePage } from './SystemSettingsPages.jsx';
 
 function SwitchRow({ label, hint, checked, onChange }) {
   return (
@@ -62,22 +63,8 @@ export default function AdvancedSettings({ draft, onChange, user, toast }) {
 
   return (
     <div className="settings-section advanced-settings">
-      <div className="settings-subhead">Streamer Mode</div>
-      <div className="sec-block">
-        <SwitchRow
-          label="Enable Streamer Mode"
-          hint="Blurs your username and email in the app, hides server invite codes, and silences sounds and desktop notifications while you're live."
-          checked={!!draft.streamerMode}
-          onChange={(v) => {
-            set({ streamerMode: v });
-            toast?.(v ? 'Streamer Mode on' : 'Streamer Mode off', 'success');
-          }}
-        />
-        <p className="settings-muted">
-          Nothing is hidden from other people — this only changes what's visible on your screen.
-        </p>
-      </div>
-
+      <div className="settings-subhead">Language &amp; Time</div>
+      <LanguageTimePage toast={toast} />
       <div className="settings-subhead">Developer Tools</div>
       <div className="sec-block">
         <SwitchRow
@@ -138,21 +125,6 @@ export default function AdvancedSettings({ draft, onChange, user, toast }) {
         </div>
       </div>
 
-      <div className="settings-subhead">About</div>
-      <div className="sec-block">
-        <p className="settings-muted">
-          Parallax — Different angles. Same room. All features are free; there is nothing to buy.
-        </p>
-      </div>
-      <div className="settings-subhead">Hardware Acceleration</div>
-      <div className="sec-block">
-        <p className="settings-muted" data-testid="hardware-accel-note">
-          Video calls, screen share and animations use your browser&apos;s own GPU acceleration. Parallax cannot
-          toggle it from the page — enable &quot;Use hardware acceleration when available&quot; in your browser
-          settings (Chrome/Edge: Settings → System, Firefox: Performance) and restart the browser if video feels
-          choppy.
-        </p>
-      </div>
     </div>
   );
 }

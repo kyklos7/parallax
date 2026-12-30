@@ -427,6 +427,51 @@ export default async function messagingSuite({ world, browser: _browser, t }) {
         await botWs.close();
       }
     });
+    await t.check('[AY] channel create/rename/delete system lines carry no leading # (icon supplies it)', async () => {
+      const guild = await createGuild(world, m1, `AY System ${world.tag}`);
+      const gen = guild.generalId;
+      const ch = await api(world, `/api/guilds/${guild.id}/channels`, {
+        method: 'POST',
+        token: m1.token,
+        body: { name: `ay-chan-${world.tag}`, type: 0 },
+      });
+      eq(ch.status, 201, 'channel create');
+      const cid = ch.data.id;
+      const hist = async () =>
+        (await api(world, `/api/channels/${gen}/messages?limit=50`, { token: m1.token })).data || [];
+      const findSys = async (kind, needle) => {
+        for (let i = 0; i < 20; i++) {
+          const rows = await hist();
+          const hit = rows.find((m) => (m.system?.kind || '') === kind && String(m.content || '').includes(needle));
+          if (hit) return hit;
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        return null;
+      };
+      const created = await findSys('channel_create', `ay-chan-${world.tag}`);
+      assert(created, 'channel_create system message missing');
+      assert(!/#/.test(created.content), `channel_create message has a hashtag: ${created.content}`);
+      assert(created.content.startsWith(`Channel ay-chan-${world.tag} was created`), `unexpected create text: ${created.content}`);
+      const renamed = await api(world, `/api/channels/${cid}`, {
+        method: 'PATCH',
+        token: m1.token,
+        body: { name: `ay-renamed-${world.tag}` },
+      });
+      eq(renamed.status, 200, 'channel rename');
+      const upd = await findSys('channel_update', `ay-renamed-${world.tag}`);
+      assert(upd, 'channel_update system message missing');
+      assert(!/#/.test(upd.content), `channel_update message has a hashtag: ${upd.content}`);
+      assert(
+        upd.content.startsWith(`Channel was renamed to ay-renamed-${world.tag} by `),
+        `unexpected rename text: ${upd.content}`
+      );
+      const del = await api(world, `/api/channels/${cid}`, { method: 'DELETE', token: m1.token });
+      assert([200, 204].includes(del.status), `channel delete ${del.status}`);
+      const gone = await findSys('channel_delete', `ay-renamed-${world.tag}`);
+      assert(gone, 'channel_delete system message missing');
+      assert(!/#/.test(gone.content), `channel_delete message has a hashtag: ${gone.content}`);
+      return `create/rename/delete system lines: "${created.content}" / "${upd.content}" / "${gone.content}"`;
+    });
   } finally {
     for (const c of clients) {
       try {

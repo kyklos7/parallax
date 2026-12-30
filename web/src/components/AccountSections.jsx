@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { AppsGlyphIcon, CheckIcon, CopyIcon, PasskeyIcon, QrGlyph, SearchIcon } from '../icons.jsx';
 import {
-  acceptMessageRequest,
   addAuthorizedApp,
   addConnection,
   changePassword,
@@ -17,13 +16,11 @@ import {
   fetchAuthorizedApps,
   fetchBlocks,
   fetchConnections,
-  fetchMessageRequests,
   fetchPasskeys,
   fetchSessions,
   googleLinkStart,
   googleStatus as googleStatusApi,
   googleUnlink as googleUnlinkApi,
-  ignoreMessageRequest,
   patchConnection,
   passkeyRegistrationOptions,
   pollQrLogin,
@@ -583,16 +580,12 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
   const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone');
   const [friendRequestRule, setFriendRequestRule] = useState(user.friendRequestRule || 'everyone');
-  const [analyticsOptOut, setAnalyticsOptOut] = useState(!!user.analyticsOptOut);
   const [blocks, setBlocks] = useState([]);
-  const [requests, setRequests] = useState({ incoming: [], outgoing: [] });
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [b, r] = await Promise.all([fetchBlocks(), fetchMessageRequests().catch(() => ({ incoming: [], outgoing: [] }))]);
+      const b = await fetchBlocks();
       setBlocks(Array.isArray(b) ? b : []);
-      setRequests({ incoming: r.incoming || [], outgoing: r.outgoing || [] });
     } catch {
       /* ignore */
     }
@@ -634,18 +627,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     }
   }
 
-  async function saveAnalyticsOptOut(value) {
-    const previous = analyticsOptOut;
-    setAnalyticsOptOut(value);
-    try {
-      await updateProfile({ analyticsOptOut: value });
-      toast?.(value ? 'Analytics turned off' : 'Analytics turned on', 'success');
-    } catch (err) {
-      setAnalyticsOptOut(previous);
-      toast?.(err.message || 'Could not update that setting');
-    }
-  }
-
   async function unblock(id) {
     try {
       await unblockUser(id);
@@ -653,30 +634,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
       toast?.('User unblocked', 'success');
     } catch (err) {
       toast?.(err.message || 'Could not unblock that user');
-    }
-  }
-
-  async function accept(req) {
-    setBusy(true);
-    try {
-      await acceptMessageRequest(req.id);
-      setRequests((prev) => ({ ...prev, incoming: prev.incoming.filter((r) => r.id !== req.id) }));
-      await onRefreshDms?.();
-      toast?.('Message request accepted', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not accept that request');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function ignore(req) {
-    try {
-      await ignoreMessageRequest(req.id);
-      setRequests((prev) => ({ ...prev, incoming: prev.incoming.filter((r) => r.id !== req.id) }));
-      toast?.('Message request ignored', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not ignore that request');
     }
   }
 
@@ -691,71 +648,8 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     toast?.('Profile privacy updated', 'success');
   }
 
-  const [dataPrefs, setDataPrefs] = useState(() => {
-    try {
-      return JSON.parse(storageGet('data_privacy_prefs') || '{}') || {};
-    } catch {
-      return {};
-    }
-  });
-
-  function setDataPref(key, value) {
-    setDataPrefs((prev) => {
-      const next = { ...prev, [key]: value };
-      try {
-        storageSet('data_privacy_prefs', JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
-  }
-
-  const dataRows = [
-    {
-      key: 'improve',
-      label: 'Use data to improve Parallax',
-      hint: 'Allow Parallax to use anonymous usage information to understand and improve features.',
-    },
-    {
-      key: 'personalize',
-      label: 'Use data to personalize my experience',
-      hint: 'Use information such as who you talk to and what you play to personalize your experience.',
-    },
-    {
-      key: 'discoverWeb',
-      label: 'Show my message content from Discoverable channels on web pages',
-      hint: 'Messages you write in Discoverable channels can appear on public web pages.',
-    },
-    {
-      key: 'sponsored',
-      label: 'Use my activity to personalize Sponsored Content',
-      hint: 'Personalize sponsored content using the activity you share. Turning this off does not remove sponsored content.',
-    },
-  ];
-
   return (
     <div className="settings-section">
-      {dataRows.map((row) => (
-        <div className="gs-toggle-line" key={row.key}>
-          <div>
-            <div className="gs-row-title">{row.label}</div>
-            <div className="settings-row-hint">{row.hint}</div>
-          </div>
-          <label className="gs-toggle">
-            <input
-              type="checkbox"
-              aria-label={row.label}
-              data-testid={`data-privacy-${row.key}`}
-              checked={dataPrefs[row.key] !== false}
-              onChange={(e) => setDataPref(row.key, e.target.checked)}
-            />
-            <span className="gs-switch">
-              <span />
-            </span>
-          </label>
-        </div>
-      ))}
       <div className="settings-subhead">Profile Privacy</div>
       <p className="settings-muted">
         Control who can see your profile info — like your bio and connected accounts.
@@ -837,26 +731,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
         </select>
       </div>
 
-      <div className="settings-subhead">Message Requests</div>
-      {requests.incoming.length === 0 ? (
-        <p className="settings-muted">No pending message requests.</p>
-      ) : (
-        requests.incoming.map((req) => (
-          <div className="sec-row" key={req.id}>
-            <span className="sec-row-main">
-              <strong>{req.from?.displayName || req.from?.username || 'Someone'}</strong>
-              <span className="settings-muted">wants to message you</span>
-            </span>
-            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => accept(req)}>
-              Accept
-            </button>
-            <button type="button" className="btn btn-ghost btn-small" onClick={() => ignore(req)}>
-              Ignore
-            </button>
-          </div>
-        ))
-      )}
-
       <div className="settings-subhead">Blocked Users</div>
       {blocks.length === 0 ? (
         <p className="settings-muted">You haven't blocked anyone.</p>
@@ -874,10 +748,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
         ))
       )}
 
-      <div className="settings-subhead">Friend Requests</div>
-      <p className="settings-muted">
-        Manage incoming friend requests and your friend list from the Friends view. Report a problem from any message or profile menu.
-      </p>
     </div>
   );
 }

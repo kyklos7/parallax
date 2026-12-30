@@ -730,17 +730,22 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     const guild = await createGuild(world, owner, 'M2 Guild');
     const p = await newPage(browser, { token: owner.token });
     try {
-      // Account settings → Data & Privacy: no Activity Privacy card.
+      // Account settings: no Data & Privacy section, no Messaging Permissions, no activity-era rows.
       await p.page.goto(`${world.web}/channels/@me`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.click('button[aria-label="User settings"]');
       await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
-      await p.page.click('.settings-nav-item:has-text("Data & Privacy")');
+      const navText = await p.page.locator('.settings-nav').innerText();
+      assert(!/Data & Privacy/i.test(navText), 'Data & Privacy nav section still present');
+      assert(!/Messaging Permissions/i.test(navText), 'Messaging Permissions nav section still present');
+      await p.page.click('.settings-nav-item:has-text("Privacy & Safety")');
       await p.page.waitForSelector('.settings-content', { timeout: 10000 });
       const privacyText = await p.page.locator('.settings-content').innerText();
-      assert(!/Activity Privacy/i.test(privacyText), 'Activity Privacy card still in Data & Privacy');
+      assert(!/Activity Privacy/i.test(privacyText), 'Activity Privacy card still in privacy settings');
       assert(!/Share your activity/i.test(privacyText), 'Share your activity row still present');
       assert(!/Display current activity as a status message/i.test(privacyText), 'current activity row still present');
       assert(!/Sync your activity to your profile/i.test(privacyText), 'sync activity row still present');
+      assert(!/Message Requests/i.test(privacyText), 'Message Requests block still in Privacy & Safety');
+      assert(!/My Reports/i.test(privacyText), 'My Reports block still in Privacy & Safety');
       eq(await p.page.locator('[data-testid="activity-privacy-card"]').count(), 0, 'activity-privacy-card gone');
       await p.page.keyboard.press('Escape');
       await sleep(300);
@@ -792,7 +797,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       includes(spText, 'Message requests', 'Message requests row missing');
       eq(await p.page.locator('[data-testid^="server-privacy-activity"], [data-testid^="server-privacy-joining"]').count(), 0, 'activity toggles gone');
       await p.page.keyboard.press('Escape');
-      return 'Data & Privacy has no Activity Privacy card; Safety Setup has no Activity Alerts; Server Privacy modal has only Direct Messages + Message requests (no activity rows)';
+      return 'no Data & Privacy/Messaging Permissions nav, no Activity/Message Requests/Reports rows in Privacy & Safety; Safety Setup has no Activity Alerts; Server Privacy modal has only Direct Messages + Message requests';
     } finally {
       await p.ctx.close();
     }
@@ -1032,7 +1037,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] admin UI smoke: AutoMod tab shows rule; My Reports shows submitted report', async () => {
+  await t.check('[F5] admin UI smoke: AutoMod tab shows rule; reports stored server-side, My Reports UI gone', async () => {
     const owner = await registerUser(world, 'f5ao', 'F5 Admin Owner');
     const member = await registerUser(world, 'f5am', 'F5 Admin Member');
     const guild = await createGuild(world, owner, 'F5 Admin');
@@ -1124,15 +1129,17 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     try {
       await memberPage.page.click('button[aria-label="User settings"]');
       await memberPage.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
-      // Settings IA overhaul: My Reports moved into the Privacy & Safety pane.
+      // Reports are still accepted server-side but the My Reports UI is gone.
       await memberPage.page.click('.settings-nav-item:has-text("Privacy & Safety")');
       const content = memberPage.page.locator('.settings-content');
-      await content.locator('.settings-section', { hasText: reportDetails }).waitFor({ timeout: 10000 });
+      await content.waitFor({ timeout: 10000 });
       const text = await content.innerText();
-      includes(text, reportDetails, 'report details');
-      includes(text, 'spam', 'report reason');
-      assert(/\bopen\b/i.test(text), `report status open missing: ${text.slice(0, 200)}`);
-      return `AutoMod tab lists ${ruleName}; My Reports lists spam report with details/status`;
+      assert(!/My Reports/i.test(text), 'My Reports block still in Privacy & Safety');
+      const mine = await api(world, '/api/reports/mine', { token: member.token });
+      eq(mine.status, 200, 'reports/mine endpoint still works');
+      const mineText = JSON.stringify(mine.data);
+      assert(mineText.includes(reportDetails), 'submitted report missing from reports/mine payload');
+      return `AutoMod tab lists ${ruleName}; report stored and returned by reports/mine; My Reports UI removed`;
     } finally {
       await memberPage.ctx.close();
     }

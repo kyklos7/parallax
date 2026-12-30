@@ -225,7 +225,9 @@ Node lookup table (`tests/lib/net.mjs`).
     another participant (fake media, `HTMLMediaElement.play` spy); attachment
     20MB UI cap (>20MB picker rejected before upload); role color on member
     list name; admin smoke: AutoMod rule listed in Server Settings (SPAM rule; keyword/regex/link
-    trigger types rejected) and My Reports row for a submitted report. Tags: F5.
+    trigger types rejected) and report creation still stored server-side (My
+    Reports UI removed; no Data & Privacy or Messaging Permissions sections,
+    no Message Requests block in Privacy & Safety). Tags: F5.
 29. **29-phase8** — phase-8 API: discovery join
     (`POST /api/discovery/guilds/:id/join` discoverable join, idempotent,
     memberCount, private 404, banned 403), guild banner/splash upload PATCH

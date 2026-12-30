@@ -17,8 +17,6 @@ import {
   MembersIcon,
   MicIcon,
   PinIcon,
-  InboxIcon,
-  LockGlyph,
   SearchIcon,
   SmileIcon,
   VideoIcon,
@@ -27,10 +25,9 @@ import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
-import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
 import AccessibilitySettings from './AccessibilitySettings.jsx';
-import { AccountPage, AccountStatusBlock, FamilyCenterBlock, DataPrivacyPage, MessagingPermissionsPage } from './UserSettingsPages.jsx';
+import { AccountPage, AccountStatusBlock, FamilyCenterBlock } from './UserSettingsPages.jsx';
 import { SystemPage, LanguageTimePage, DeveloperPage } from './SystemSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
@@ -52,8 +49,6 @@ const SECTIONS = [
   { id: 'account', label: 'My Account', group: 'My Account', icon: <MembersIcon size={18} /> },
   { id: 'profiles', label: 'Profiles', group: 'My Account', icon: <EditIcon size={18} /> },
   { id: 'privacy', label: 'Privacy & Safety', group: 'My Account', icon: <PinIcon size={18} /> },
-  { id: 'data-privacy', label: 'Data & Privacy', group: 'My Account', icon: <LockGlyph size={16} /> },
-  { id: 'messaging-permissions', label: 'Messaging Permissions', group: 'My Account', icon: <InboxIcon size={18} /> },
   { id: 'apps', label: 'Authorized Apps', group: 'My Account', icon: <LinkIcon size={18} /> },
   { id: 'devices', label: 'Devices', group: 'My Account', icon: <HeadphonesIcon size={18} /> },
   { id: 'connections', label: 'Connections', group: 'My Account', icon: <GiftIcon size={18} /> },
@@ -595,18 +590,8 @@ export default function SettingsModal({
         </div>
       </AccountPage>
     );
-  } else if (section === 'data-privacy') {
-    content = <DataPrivacyPage user={user} toast={onLogoutLegacyToast} />;
-  } else if (section === 'messaging-permissions') {
-    content = <MessagingPermissionsPage user={user} toast={onLogoutLegacyToast} />;
   } else if (section === 'privacy') {
-    content = (
-      <>
-        <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />
-        <div className="settings-subhead">My Reports</div>
-        <ReportsSection />
-      </>
-    );
+    content = <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />;
   } else if (section === 'apps') {
     content = <AppsSection toast={onLogoutLegacyToast} />;
   } else if (section === 'connections') {

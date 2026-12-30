@@ -547,7 +547,7 @@ export default function FriendsView({
                 {tab === 'friends' && onlineFriends.length < friends.length ? (
                   <div className="friends-group-title">All Friends — {friends.length}</div>
                 ) : null}
-                ) : tab === 'pending' ? (
+                {tab === 'pending' ? (
                   <>
                     {outgoing.length ? (
                       <>

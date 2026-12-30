@@ -636,4 +636,60 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.ctx.close();
     }
   });
+
+  await t.check('[F10] View Server As Role: owner/admin preview hides unseen channels, non-admin disabled, exit banner', async () => {
+    const owner = await registerUser(world, 'f10vro', 'F10 VSR Owner');
+    const plain = await registerUser(world, 'f10vrm', 'F10 VSR Member');
+    const guild = await createGuild(world, owner, 'F10 VSR Guild');
+    await addMember(world, guild, owner, plain);
+    const pub = await createChannel(world, owner.token, guild.id, { name: 'vsr-public', type: 0 });
+    const secret = await createChannel(world, owner.token, guild.id, { name: 'vsr-secret', type: 0 });
+    // Deny VIEW_CHANNEL (bit 10) for @everyone on the secret channel.
+    const ow = await api(world, `/api/channels/${secret.id}/overwrites/${guild.id}`, {
+      method: 'PUT',
+      token: owner.token,
+      body: { type: 'role', allow: '0', deny: String(1 << 10) },
+    });
+    eq(ow.status, 200, 'deny view on secret channel');
+    const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
+      method: 'POST',
+      token: owner.token,
+      body: { name: `vsr-role-${world.tag}`, permissions: '0' },
+    });
+    eq(roleRes.status, 201, 'create preview role');
+    const role = roleRes.data;
+
+    // API: owner preview includes public but not secret; non-admin 403.
+    const prev = await api(world, `/api/guilds/${guild.id}/roles/${role.id}/preview`, { token: owner.token });
+    eq(prev.status, 200, 'owner role preview 200');
+    const names = (prev.data.channels || []).map((c) => c.name);
+    assert(names.includes('vsr-public'), `preview should list visible public channel: ${names.join(',')}`);
+    assert(!names.includes('vsr-secret'), `preview must hide secret channel: ${names.join(',')}`);
+    const denyPrev = await api(world, `/api/guilds/${guild.id}/roles/${role.id}/preview`, { token: plain.token });
+    eq(denyPrev.status, 403, 'non-admin role preview 403');
+
+    // UI: plain member can't use View Server As Role; owner can and gets the banner + hidden channel.
+    const pOwner = await openGuildChannel(browser, world, owner.token, guild, pub);
+    try {
+      await openServerSettings33(pOwner.page, guild.name);
+      await pOwner.page.locator('.settings-nav-item', { hasText: 'Roles' }).click();
+      const row = pOwner.page.locator('.gs-role-main', { hasText: role.name });
+      await row.waitFor({ timeout: 10000 });
+      await row.click();
+      await pOwner.page.waitForSelector('[data-testid="view-as-role"]', { timeout: 8000 });
+      assert(!(await pOwner.page.locator('[data-testid="view-as-role"]').isDisabled()), 'owner View Server As Role enabled');
+      await pOwner.page.locator('[data-testid="view-as-role"]').click();
+      await pOwner.page.waitForSelector('[data-testid="role-preview-banner"]', { timeout: 10000 });
+      includes(await pOwner.page.locator('[data-testid="role-preview-banner"]').innerText(), role.name, 'banner names preview role');
+      const chNames = await pOwner.page.locator('.channel-name').allInnerTexts();
+      assert(chNames.includes('vsr-public'), `public channel still listed: ${chNames.join(',')}`);
+      assert(!chNames.includes('vsr-secret'), `secret channel hidden in preview: ${chNames.join(',')}`);
+      await pOwner.page.locator('[data-testid="role-preview-exit"]').click();
+      await pOwner.page.waitForSelector('[data-testid="role-preview-banner"]', { state: 'detached', timeout: 8000 });
+      return `owner preview shows role banner, hides vsr-secret, exit restores; plain member preview API 403`;
+    } finally {
+      await pOwner.ctx.close();
+    }
+  });
+
 }

@@ -589,7 +589,6 @@ function ChannelSidebar({
   onCopyServerInfo,
   hideMutedChannels = false,
   onToggleHideMuted,
-  onMarkRead,
   onOpenSettingsSection,
   folders = [],
   guildFolderId = null,
@@ -2164,6 +2163,25 @@ function MessageRow({
   const hideRawLink = showSingleEmbed;
   const rowRef = useRef(null);
   const lastTapRef = useRef(0);
+  const [quickEmojis, setQuickEmojis] = useState(() => {
+    const recents = loadRecents();
+    const picks = recents.slice(0, 3).map((x) => x.e).filter(Boolean);
+    return picks.length === 3 ? picks : ['👍', '❤️', '😂'];
+  });
+  function quickReact(em) {
+    if (!onToggleReaction) return;
+    onToggleReaction(message, em);
+    try {
+      const item = emojiItemForChar(em);
+      if (item) saveRecent(item);
+    } catch {
+      /* ignore */
+    }
+    setQuickEmojis((prev) => {
+      const next = [em, ...prev.filter((x) => x !== em)].slice(0, 3);
+      return next.length === 3 ? next : [...next, ...['👍', '❤️', '😂'].filter((x) => !next.includes(x))].slice(0, 3);
+    });
+  }
   const lp = useLongPress(({ clientX, clientY }) => {
     onOpenMenu &&
       onOpenMenu(message, {
@@ -2618,6 +2636,22 @@ function MessageRow({
         </div>
         {!editing ? (
           <div className="msg-actions">
+            {quickEmojis.map((em) => (
+              <button
+                key={em}
+                type="button"
+                className="msg-quick-react"
+                aria-label={`React with ${em}`}
+                title={`React with ${em}`}
+                data-testid={`msg-quick-react-${em}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  quickReact(em);
+                }}
+              >
+                <span aria-hidden="true">{em}</span>
+              </button>
+            ))}
             <button
               aria-label="Add Reaction"
               title="Add Reaction"
@@ -2638,6 +2672,36 @@ function MessageRow({
             >
               <ReplyIcon size={18} />
             </button>
+            {onForward ? (
+              <button
+                type="button"
+                aria-label="Forward"
+                title="Forward"
+                data-testid="msg-hover-forward"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onForward(message);
+                }}
+              >
+                <span className="icon-mirrored" aria-hidden="true">
+                  <ReplyIcon size={18} />
+                </span>
+              </button>
+            ) : null}
+            {isOwn && onEditStart ? (
+              <button
+                type="button"
+                aria-label="Edit Message"
+                title="Edit Message"
+                data-testid="msg-hover-edit"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditStart(message);
+                }}
+              >
+                <EditIcon size={18} />
+              </button>
+            ) : null}
             {onTogglePin ? (
               <button
                 aria-label={message.pinned ? 'Unpin Message' : 'Pin Message'}
@@ -3707,11 +3771,6 @@ function Chat({
     const hasReactions = !!(m.reactions && m.reactions.length);
     const items = [
       {
-        kind: 'quickreact',
-        emojis: ['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥'],
-        onPick: (em) => reactWithPop(m, em),
-      },
-      {
         label: 'Add Reaction',
         icon: <SmileIcon size={16} />,
         onClick: () => {
@@ -3720,7 +3779,17 @@ function Chat({
       },
       ...(own ? [{ label: 'Edit Message', icon: <EditIcon size={16} />, onClick: () => startEdit(m) }] : []),
       { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
-      ...(onForward ? [{ label: 'Forward', icon: <LinkIcon size={16} />, onClick: () => onForward(m) }] : []),
+      ...(onForward
+        ? [{
+            label: 'Forward',
+            icon: (
+              <span className="icon-mirrored" aria-hidden="true">
+                <ReplyIcon size={16} />
+              </span>
+            ),
+            onClick: () => onForward(m),
+          }]
+        : []),
       ...(!isDm && onCreateThread
         ? [{ label: 'Create Thread', icon: <ThreadIcon size={16} />, onClick: () => onCreateThread(m) }]
         : []),
@@ -3774,21 +3843,6 @@ function Chat({
         ? [{ label: 'Edit Attachment Details…', icon: <EditIcon size={16} />, onClick: () => onEditAttachmentMeta(m) }]
         : []),
       { divider: true },
-      {
-        label: 'Mark Unread',
-        icon: <CheckIcon size={16} />,
-        onClick: () => {
-          if (!m.channelId) return;
-          setUnreadLocal((prev) => ({ ...prev, [m.channelId]: Math.max(1, prev[m.channelId] || 0) }));
-          setNewDividerId(m.id);
-          setReadStates((prev) => {
-            if (!prev[m.channelId]) return prev;
-            const next = { ...prev };
-            next[m.channelId] = { ...next[m.channelId], lastMessageId: null };
-            return next;
-          });
-        },
-      },
       {
         label: 'Copy Link',
         icon: <LinkIcon size={16} />,
@@ -3966,6 +4020,7 @@ function Chat({
         onDelete={onDelete}
         onOpenImage={(src, alt, spoiler) => setLightbox({ src, alt, spoiler: !!spoiler })}
         onOpenMenu={openMessageMenu}
+        onForward={onForward}
         onQuickReact={(m, rowEl) => {
           if (!rowEl) return;
           const rect = rowEl.getBoundingClientRect();
@@ -8018,7 +8073,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
 
     // Discord's channel context menu (text, voice and forum):
-    // Mark As Read · Add to Favorites · Invite to Channel/Voice, Invite to
+    // Add to Favorites · Invite to Channel/Voice, Invite to
     // Pin, Copy Link · Mute ▸ · Notification Settings ▸ ·
     // Move to… ▸ · Edit, Duplicate, Create <type> Channel, Delete ·
     // Copy Channel ID.
@@ -8027,8 +8082,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     const pinned = pinnedChannels.includes(String(c.id));
     const chLevel = channelNotifLevel(String(c.id));
     const items = [
-      { label: 'Mark As Read', onClick: () => markChannelRead(c.id) },
-      { divider: true },
       {
         label: isFavourite ? 'Remove from Favorites' : 'Add to Favorites',
         icon: <StarIcon size={16} />,
@@ -8235,11 +8288,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             setChannelParent(null);
             setModal('channel');
           },
-        },
-        {
-          label: 'Mark as Read',
-          icon: <CheckIcon size={16} />,
-          onClick: () => markGuildRead(g),
         },
         {
           label: 'Report Server',
@@ -9266,20 +9314,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setContextMenu({ x: e.clientX, y: e.clientY, header: u.displayName || u.username, items });
   }
 
-  function markChannelRead(cid) {
-    ackChannel(cid)
-      .then((state) => {
-        if (state) setReadStates((prev) => ({ ...prev, [cid]: state }));
-        setUnreadLocal((prev) => {
-          if (!prev[cid]) return prev;
-          const next = { ...prev };
-          delete next[cid];
-          return next;
-        });
-      })
-      .catch(() => {});
-  }
-
   function openDmContextMenu(channel, e) {
     e.preventDefault();
     e.stopPropagation();
@@ -9319,11 +9353,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         },
       });
     }
-    items.push({
-      label: 'Mark as Read',
-      icon: <CheckIcon size={16} />,
-      onClick: () => markChannelRead(channel.id),
-    });
     items.push({
       label: 'Notification Settings',
       icon: <BellIcon size={16} />,
@@ -9845,27 +9874,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     return out;
   }, [guilds, readStates, unreadLocal]);
 
-  async function markGuildRead(g) {
-    const chans = (g.channels || []).filter((c) => c.type === 0 || c.type === 5);
-    await Promise.all(
-      chans.map((c) =>
-        ackChannel(c.id).catch(() => {})
-      )
-    );
-    setUnreadLocal((prev) => {
-      const next = { ...prev };
-      chans.forEach((c) => delete next[c.id]);
-      return next;
-    });
-    setReadStates((prev) => {
-      const next = { ...prev };
-      chans.forEach((c) => {
-        if (next[c.id]) next[c.id] = { ...next[c.id], mentionCount: 0 };
-      });
-      return next;
-    });
-    showToast(`Marked ${g.name} as read`, 'success');
-  }
 
   async function leaveGuildFlow(g) {
     const isOwner = g.ownerId === user.id;
@@ -10208,7 +10216,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 }}
                 onOpenPrivacy={() => setServerPrivacyOpen(true)}
                 onCopyServerInfo={() => copyToClipboard(`${activeGuild.name} · ${activeGuild.id}`)}
-                onMarkRead={() => markGuildRead(activeGuild)}
                 onOpenSettingsSection={(section) => {
                   setGuildSettingsInitialSection(section || 'profile');
                   setGuildSettingsOpen(true);

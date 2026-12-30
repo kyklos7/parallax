@@ -701,4 +701,131 @@ export default async function finalUiSuite({ world, browser, t }) {
     }
   });
 
+
+  await t.check('[F10] hover actions: 3 quick reacts, Smile/Reply/Forward/Edit/Pin/More; no mark-read menu items', async () => {
+    const owner = await registerUser(world, 'f10ha', 'F10 Hover');
+    const member = await registerUser(world, 'f10hb', 'F10 Hover B');
+    const guild = await createGuild(world, owner, 'F10 Hover');
+    await addMember(world, guild, owner, member);
+    const m = await postMessage(world, owner.token, guild.generalId, `hover-${world.tag}`);
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const row = p.page.locator('.msg', { hasText: `hover-${world.tag}` }).first();
+      await row.waitFor({ timeout: 15000 });
+      await row.hover();
+      await row.locator('.msg-actions').waitFor({ timeout: 5000 });
+      const labels = await row.locator('.msg-actions button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+      const quick = labels.filter((l) => l && l.startsWith('React with '));
+      eq(quick.length, 3, `quick-react count: ${labels.join(' | ')}`);
+      includes(quick.join(','), 'React with 👍', 'default quick react 1');
+      includes(quick.join(','), 'React with ❤️', 'default quick react 2');
+      includes(quick.join(','), 'React with 😂', 'default quick react 3');
+      const idx = (l) => labels.indexOf(l);
+      assert(idx('Add Reaction') >= 0 && idx('Reply') >= 0 && idx('Forward') >= 0, `missing action: ${labels.join(' | ')}`);
+      assert(idx('Add Reaction') > labels.lastIndexOf(quick[2]), 'quick reacts should come before Add Reaction');
+      assert(idx('Reply') > idx('Add Reaction'), 'Reply after Smile');
+      assert(idx('Forward') === idx('Reply') + 1, 'Forward after Reply');
+      assert(idx('Edit Message') === idx('Forward') + 1, 'Edit after Forward');
+      assert(idx('Pin Message') > idx('Edit Message') || idx('Unpin Message') > idx('Edit Message'), 'Pin after Edit');
+      assert(idx('More') === labels.length - 1, 'More last');
+      eq(await row.locator('[data-testid="msg-hover-forward"] svg').count(), 1, 'forward uses Reply glyph');
+      const transform = await row.locator('[data-testid="msg-hover-forward"] .icon-mirrored').evaluate((el) => getComputedStyle(el).transform);
+      assert(/matrix\(-1/.test(transform), `forward icon not mirrored: ${transform}`);
+      eq(await row.locator('[data-testid="msg-hover-edit"]').count(), 1, 'own message shows hover edit');
+      // Quick react click adds a reaction and persists it to emoji recents.
+      await p.page.evaluate(() => localStorage.removeItem('emoji_recents'));
+      await row.locator('.msg-quick-react').first().click();
+      await row.locator('.reaction').first().waitFor({ timeout: 8000 });
+      includes(await row.locator('.reaction').first().innerText(), '👍', 'quick react applied');
+      const recents = await p.page.evaluate(() => localStorage.getItem('emoji_recents') || '');
+      includes(recents, '👍', 'quick react saved to emoji recents');
+      // Message context menu: no quickreact strip; Forward row uses the mirrored glyph.
+      await row.click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      eq(await p.page.locator('.context-menu-quickreact').count(), 0, 'quickreact strip removed from message menu');
+      const menuItems = await p.page.locator('.context-menu-item').allInnerTexts();
+      const menuText = menuItems.join(' | ');
+      assert(!/Mark Unread|Mark as Read|Mark As Read/i.test(menuText), `message menu still has mark-read: ${menuText}`);
+      assert(menuItems.some((t) => t.trim() === 'Forward'), 'Forward in message menu');
+      eq(await p.page.locator('.context-menu-item .icon-mirrored').count(), 0, 'icon-mirrored span not in menu item root');
+      await p.page.keyboard.press('Escape');
+      // Another user's message: no Edit button.
+      const mp = await openGuildChannel(browser, world, member.token, guild);
+      try {
+        const mrow = mp.page.locator('.msg', { hasText: `hover-${world.tag}` }).first();
+        await mrow.waitFor({ timeout: 15000 });
+        await mrow.hover();
+        await mrow.locator('.msg-actions').waitFor({ timeout: 5000 });
+        eq(await mrow.locator('[data-testid="msg-hover-edit"]').count(), 0, 'other user message has no hover edit');
+      } finally {
+        await mp.ctx.close();
+      }
+      // Channel/guild/DM menus: no mark-read entries; channel menu has no Mark As Read.
+      const chRow = p.page.locator('.channel-row', { hasText: 'general' }).first();
+      await chRow.click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      const chMenu = (await p.page.locator('.context-menu-item').allInnerTexts()).join(' | ');
+      assert(!/Mark As Read|Mark as Read|Mark Unread/i.test(chMenu), `channel menu has mark-read: ${chMenu}`);
+      await p.page.keyboard.press('Escape');
+      return `hover actions ordered [${labels.join(', ')}]; 3 quick reacts; mirrored forward icon; no mark-read menu items`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10] emoji picker: no GIF pack strip, no unlock bar; attachment modal has no ALT TEXT', async () => {
+    const owner = await registerUser(world, 'f10gp', 'F10 Picker');
+    const guild = await createGuild(world, owner, 'F10 Picker');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.locator('textarea[aria-label^="Message #"]').first().waitFor({ timeout: 15000 });
+      // Open the emoji picker from the composer.
+      const smile = p.page.locator('button[aria-label="Add emoji"], button[aria-label="Emoji"]').first();
+      await smile.click();
+      await p.page.waitForSelector('.emoji-picker', { timeout: 8000 });
+      eq(await p.page.locator('[data-testid="emoji-unlock-bar"], .emoji-unlock-bar').count(), 0, 'unlock bar removed');
+      assert(!(await p.page.locator('.emoji-picker').innerText()).includes('Unlock every emoji'), 'unlock copy removed');
+      // Switch to the GIF tab (button label or tab text).
+      const gifTab = p.page.locator('.emoji-picker button').filter({ hasText: /^GIF$/ }).first();
+      if (await gifTab.count()) await gifTab.click();
+      else await p.page.locator('.emoji-picker [aria-label*="GIF"]').first().click();
+      await p.page.waitForSelector('[data-testid="gif-tab"]', { timeout: 10000 });
+      eq(await p.page.locator('[data-testid="gif-packs"], .gif-pack-strip').count(), 0, 'GIF pack strip removed');
+      const overflow = await p.page.evaluate(() => {
+        const el = document.querySelector('[data-testid="gif-tab"]');
+        return el ? { sw: el.scrollWidth, cw: el.clientWidth } : null;
+      });
+      if (overflow) assert(overflow.sw <= overflow.cw + 2, `GIF tab horizontal overflow: ${JSON.stringify(overflow)}`);
+      await p.page.keyboard.press('Escape');
+      await sleep(200);
+
+      // Upload + send an image via the composer, then open the attachment menu entry.
+      const imgName = `bd-${world.tag}.png`;
+      await p.page.setInputFiles('input[aria-label="Upload files"]', [
+        { name: imgName, mimeType: 'image/png', buffer: tinyPng() },
+      ]);
+      await p.page.waitForSelector(`.attach-item[data-name="${imgName}"]`, { timeout: 10000 });
+      await p.page.locator('textarea[aria-label^="Message #"]').first().fill(`bd-img-${world.tag}`);
+      await p.page.locator('textarea[aria-label^="Message #"]').first().press('Enter');
+      const row = p.page.locator('.msg', { hasText: `bd-img-${world.tag}` }).first();
+      await row.waitFor({ timeout: 15000 });
+      await row.click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      await p.page.locator('.context-menu-item', { hasText: 'Edit Attachment Details' }).click();
+      await p.page.waitForSelector('.attachment-meta-modal', { timeout: 8000 });
+      const modalText = await p.page.locator('.attachment-meta-modal').innerText();
+      assert(!/ALT TEXT/i.test(modalText), `ALT TEXT still in attachment modal: ${modalText}`);
+      eq(await p.page.locator('.attachment-meta-modal input[type="text"], .attachment-meta-modal input:not([type])').count(), 0, 'no alt text inputs');
+      includes(modalText, 'Mark as spoiler', 'spoiler checkbox stays');
+      includes(modalText, 'Mark attachments as spoilers.', 'spoiler subtitle');
+      await p.page.locator('.attachment-meta-modal button:has-text("Save Changes")').click();
+      await p.page.waitForSelector('.attachment-meta-modal', { state: 'detached', timeout: 8000 });
+      // img alt attribute still present on the rendered image.
+      const alt = await row.locator('img').first().getAttribute('alt');
+      assert(alt && alt.length > 0, 'img alt attribute kept');
+      return `no emoji unlock bar, no GIF pack strip (overflow ${overflow ? overflow.sw : 0}/${overflow ? overflow.cw : 0}); attachment modal has no ALT TEXT and keeps img alt`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
 }

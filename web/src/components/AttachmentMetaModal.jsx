@@ -7,9 +7,7 @@ export default function AttachmentMetaModal({ message, onClose, onSaved, toast }
   const [drafts, setDrafts] = useState(() =>
     attachments.map((a) => ({
       id: a.id,
-      altText: a.altText || '',
       spoiler: !!a.spoiler,
-      originalAlt: a.altText || '',
       originalSpoiler: !!a.spoiler,
     }))
   );
@@ -28,10 +26,9 @@ export default function AttachmentMetaModal({ message, onClose, onSaved, toast }
     try {
       const updated = [];
       for (const d of drafts) {
-        const changed = d.altText.trim() !== d.originalAlt.trim() || d.spoiler !== d.originalSpoiler;
+        const changed = d.spoiler !== d.originalSpoiler;
         if (!changed) continue;
         const res = await patchAttachmentMeta(message.id, d.id, {
-          altText: d.altText.trim() || null,
           spoiler: d.spoiler,
         });
         updated.push(res);
@@ -55,22 +52,12 @@ export default function AttachmentMetaModal({ message, onClose, onSaved, toast }
           <CloseIcon size={18} />
         </button>
         <h2 className="modal-title">Edit Attachment Details</h2>
-        <p className="modal-subtitle">Add alt text for screen readers or mark an attachment as a spoiler.</p>
+        <p className="modal-subtitle">Mark attachments as spoilers.</p>
         {attachments.map((a, i) => {
-          const d = drafts[i] || { id: a.id, altText: '', spoiler: false };
+          const d = drafts[i] || { id: a.id, spoiler: false };
           return (
             <div className="attachment-meta-row" key={a.id || i}>
               <div className="attachment-meta-name">{a.filename || 'attachment'}</div>
-              <div className="field">
-                <label htmlFor={`att-alt-${a.id || i}`}>ALT TEXT</label>
-                <input
-                  id={`att-alt-${a.id || i}`}
-                  value={d.altText}
-                  maxLength={1000}
-                  placeholder="Describe this attachment"
-                  onChange={(e) => update(d.id, { altText: e.target.value })}
-                />
-              </div>
               <label className="am-check">
                 <input
                   type="checkbox"

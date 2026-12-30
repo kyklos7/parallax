@@ -84,16 +84,6 @@ function GifThumb({ previewUrl, fallbackUrl, title }) {
   );
 }
 
-// GIF "packs" shown as the bottom strip of the GIF tab (Discord's pack row).
-// KLIPY has no public pack listing here, so each pack is a saved search and
-// its detail view is that search's result grid (row 31/32).
-const GIF_PACKS = [
-  { id: 'high-five', label: 'high five', query: 'high five' },
-  { id: 'good-morning', label: 'good morning', query: 'good morning' },
-  { id: 'youre-welcome', label: "you're welcome", query: "you're welcome" },
-  { id: 'good-night', label: 'good night', query: 'good night' },
-];
-
 const GIF_FAV_KEY = 'parallax_gif_favorites';
 
 function loadGifFavorites() {
@@ -182,18 +172,15 @@ export default function EmojiPicker({
   const [gifError, setGifError] = useState(null);
   const [gifLoadingMore, setGifLoadingMore] = useState(false);
   const [gifReload, setGifReload] = useState(0);
-  const [gifPack, setGifPack] = useState(null); // active pack id or null
   const [gifFavorites, setGifFavorites] = useState(() => loadGifFavorites());
   const [gifFavoritesOpen, setGifFavoritesOpen] = useState(() => loadGifFavorites().length > 0);
   const [gifFrequentOpen, setGifFrequentOpen] = useState(true);
-  const [gifPackThumbs, setGifPackThumbs] = useState({});
   const [gifRecents, setGifRecents] = useState(() => loadRecentMedia(GIF_RECENT_KEY));
   const [stickerRecents, setStickerRecents] = useState(() => loadRecentMedia(STICKER_RECENT_KEY));
   const [stickerPack, setStickerPack] = useState(() => 'all');
   const [stickerCategory, setStickerCategory] = useState('');
   const [stickerKofiOpen, setStickerKofiOpen] = useState(false);
   const gifReqRef = useRef(0);
-  const gifPackObj = gifPack ? GIF_PACKS.find((p) => p.id === gifPack) || null : null;
 
   useEffect(() => {
     if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') setTab(initialTab);
@@ -207,32 +194,6 @@ export default function EmojiPicker({
     if (initialTab === 'gif') setQuery(initialQuery || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab, initialQuery]);
-
-  useEffect(() => {
-    if (tab !== 'gif') setGifPack(null);
-  }, [tab]);
-
-  // Fill each pack tile with a preview GIF from that pack's search.
-  useEffect(() => {
-    if (tab !== 'gif' || !gifConfig) return undefined;
-    let alive = true;
-    (async () => {
-      const next = {};
-      for (const pk of GIF_PACKS) {
-        try {
-          const r = await searchGifs(pk.query, 1);
-          const first = r.items && r.items[0];
-          if (first) next[pk.id] = first.previewUrl || first.url || '';
-        } catch {
-          /* a missing thumb is fine */
-        }
-      }
-      if (alive && Object.keys(next).length) setGifPackThumbs((prev) => ({ ...prev, ...next }));
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [tab, gifConfig]);
 
   useEffect(() => {
     if (tab !== 'gif' || gifConfig !== undefined) return undefined;
@@ -260,7 +221,7 @@ export default function EmojiPicker({
 
   useEffect(() => {
     if (tab !== 'gif' || !gifConfig) return undefined;
-    const q = gifPackObj ? gifPackObj.query : query.trim();
+    const q = query.trim();
     const req = ++gifReqRef.current;
     setGifError(null);
     setGifLoadingMore(false);
@@ -283,11 +244,11 @@ export default function EmojiPicker({
     };
     const timer = setTimeout(run, q ? 300 : 0);
     return () => clearTimeout(timer);
-  }, [tab, query, gifConfig, gifReload, gifPack]);
+  }, [tab, query, gifConfig, gifReload]);
 
   async function loadMoreGifs() {
     if (!gifConfig || gifLoadingMore || !gifHasNext || gifStatus !== 'ready') return;
-    const q = gifPackObj ? gifPackObj.query : query.trim();
+    const q = query.trim();
     const nextPage = gifPage + 1;
     const req = gifReqRef.current;
     setGifLoadingMore(true);
@@ -795,18 +756,7 @@ export default function EmojiPicker({
           )
         ) : tab === 'gif' ? (
           <div className="gif-tab" data-testid="gif-tab">
-            {gifPackObj ? (
-              <div className="gif-pack-back-row" data-testid="gif-pack-back-row">
-                <button
-                  type="button"
-                  className="gif-pack-back"
-                  data-testid="gif-pack-back"
-                  onClick={() => setGifPack(null)}
-                >
-                  <span aria-hidden="true">←</span> {gifPackObj.label}
-                </button>
-              </div>
-            ) : !query.trim() ? (
+            {!query.trim() ? (
               <div className="gif-favorites">
                 <button
                   type="button"
@@ -876,7 +826,7 @@ export default function EmojiPicker({
                 ) : null}
               </div>
             ) : null}
-            {!gifPackObj && !query.trim() ? (
+            {!query.trim() ? (
               <div className="gif-frequently" data-testid="gif-frequently-used">
                 <button
                   type="button"
@@ -1034,39 +984,11 @@ export default function EmojiPicker({
               </>
             ) : (
               <div className="emoji-empty">
-                {gifPackObj
-                  ? `No GIFs in the ${gifPackObj.label} pack right now.`
-                  : query.trim()
-                    ? `No GIFs matched “${query.trim()}”.`
-                    : 'No trending GIFs right now.'}
+                {query.trim()
+                  ? `No GIFs matched “${query.trim()}”.`
+                  : 'No trending GIFs right now.'}
               </div>
             )}
-            {!query.trim() ? (
-              <div className="gif-pack-strip" data-testid="gif-packs" role="tablist" aria-label="GIF packs">
-                {GIF_PACKS.map((pk) => (
-                  <button
-                    key={pk.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={false}
-                    className="gif-pack-tile"
-                    data-testid={`gif-pack-${pk.id}`}
-                    title={pk.label}
-                    style={
-                      gifPackThumbs[pk.id]
-                        ? { backgroundImage: `url(${gifMediaUrl(gifPackThumbs[pk.id])})` }
-                        : undefined
-                    }
-                    onClick={() => {
-                      setGifPack(pk.id);
-                      setGifFavoritesOpen(false);
-                    }}
-                  >
-                    <span>{pk.label}</span>
-                  </button>
-                ))}
-              </div>
-            ) : null}
           </div>
         ) : tab === 'custom' ? (
           customResults.length ? (
@@ -1122,12 +1044,6 @@ export default function EmojiPicker({
         </div>
       </div>
 
-      {kindTab === 'emoji' ? (
-        <div className="emoji-unlock-bar" data-testid="emoji-unlock-bar">
-          <span>Unlock every emoji because they&apos;re all free here</span>
-          <span className="emoji-unlock-star" aria-hidden="true">☆</span>
-        </div>
-      ) : null}
       <div className={`emoji-picker-foot ${reactionMode ? 'emoji-picker-foot-reaction' : ''}`}>
         {reactionMode || kindTab === 'emoji' ? (
           <span className="emoji-foot-preview">

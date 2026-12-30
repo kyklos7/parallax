@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET, JWT_TTL } from './config.js';
-import { db } from './db.js';
+import { db, getUserRow, touchMemberActivity } from './db.js';
 import { publicUser } from './util.js';
 import { snowflake } from './util.js';
 
@@ -146,6 +146,9 @@ function attach(req, auth) {
   const { user, bot, payload, session } = auth;
   if (session && (!session.last_seen_at || Date.now() - session.last_seen_at > 60000)) {
     db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(Date.now(), session.id);
+    // Activity for the Members screen (last_active_at) at most once a minute per session.
+    const gm = /^\/api\/guilds\/([^/]+)/.exec(req.path || '');
+    touchMemberActivity(user.id, gm ? decodeURIComponent(gm[1]) : null);
   }
   if (payload?.sid) req.sessionId = payload.sid;
   if (bot) req.bot = bot;

@@ -121,6 +121,7 @@ export function memberPublic(row) {
     roles: getMemberRoleIds(row.guild_id, row.id),
     joinedAt: row.joined_at,
     joinMethod: row.join_method || null,
+    lastActiveAt: row.last_active_at || null,
     timeoutUntil: row.timeout_until || null,
     status: getVisibleStatus(row.id),
     tagAdopted: adopted,
@@ -131,7 +132,7 @@ export function memberPublic(row) {
 export function memberPublicById(guildId, userId) {
   const row = db
     .prepare(
-      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.last_active_at AS last_active_at, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
        FROM guild_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.guild_id = ? AND gm.user_id = ?`
     )
@@ -277,7 +278,7 @@ export function guildDetail(guildId, viewerId) {
   if (!g) return null;
   const members = db
     .prepare(
-      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.last_active_at AS last_active_at, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
        FROM guild_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.guild_id = ? ORDER BY gm.joined_at ASC`
     )

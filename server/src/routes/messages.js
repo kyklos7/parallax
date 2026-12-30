@@ -3,6 +3,7 @@ import {
   db,
   getChannelRow,
   getMessageRow,
+  touchMemberActivity,
   writeAudit,
 } from '../db.js';
 import { authRequired } from '../auth.js';
@@ -212,6 +213,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
   }
   const row = getMessageRow(id);
   attachAlertsToMessage(automodAlertIds, id);
+  if (channel.guild_id) touchMemberActivity(req.user.id, channel.guild_id);
   processMentions(row, channel);
   if ([11, 12].includes(channel.type)) {
     if (!isThreadMember(channel.id, req.user.id)) {

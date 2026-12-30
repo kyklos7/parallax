@@ -947,6 +947,15 @@ if (db.pragma('user_version', { simple: true }) < 33) {
   db.pragma('foreign_keys = ON');
 }
 
+// v34: Track real member activity for the Members screen/prune (last_active_at).
+if (db.pragma('user_version', { simple: true }) < 34) {
+  const migrate = db.transaction(() => {
+    addColumn('guild_members', 'last_active_at', 'last_active_at INTEGER');
+    db.pragma('user_version = 34');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");
@@ -1309,4 +1318,22 @@ export function writeAudit(guildId, actorId, actionType, targetId, targetType, c
     Date.now()
   );
   return id;
+}
+
+/**
+ * Touch member activity for the Members screen / prune: records last_active_at
+ * on a guild membership (or all memberships of a user when guildId is null).
+ */
+export function touchMemberActivity(userId, guildId = null) {
+  if (!userId) return;
+  try {
+    const now = Date.now();
+    if (guildId) {
+      db.prepare('UPDATE guild_members SET last_active_at = ? WHERE guild_id = ? AND user_id = ?').run(now, guildId, userId);
+    } else {
+      db.prepare('UPDATE guild_members SET last_active_at = ? WHERE user_id = ?').run(now, userId);
+    }
+  } catch {
+    /* activity tracking must never break a request */
+  }
 }

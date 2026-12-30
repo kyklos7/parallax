@@ -95,9 +95,11 @@ router.post('/api/guilds', authRequired, (req, res) => {
       req.user.id,
       now
     );
-    db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at) VALUES (?, ?, NULL, ?)').run(
+    db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, join_method, last_active_at) VALUES (?, ?, NULL, ?, ?, ?)').run(
       id,
       req.user.id,
+      now,
+      'Server Owner',
       now
     );
     db.prepare(
@@ -761,12 +763,13 @@ router.post('/api/invites/:code', authRequired, (req, res) => {
   if (banned) throw httpError(403, 'You are banned from this server');
   if (!isMember(invite.guild_id, req.user.id)) {
     const join = db.transaction(() => {
-      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, temporary, join_method) VALUES (?, ?, NULL, ?, ?, ?)').run(
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, temporary, join_method, last_active_at) VALUES (?, ?, NULL, ?, ?, ?, ?)').run(
         invite.guild_id,
         req.user.id,
         now,
         invite.temporary ? 1 : 0,
-        'Invite'
+        'Invite',
+        now
       );
       db.prepare('UPDATE invites SET uses = uses + 1 WHERE code = ?').run(invite.code);
     });
@@ -857,11 +860,12 @@ router.post('/api/discovery/guilds/:id/join', authRequired, (req, res) => {
   if (!isMember(guild.id, req.user.id)) {
     const now = Date.now();
     const tx = db.transaction(() => {
-      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, join_method) VALUES (?, ?, NULL, ?, ?)').run(
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, join_method, last_active_at) VALUES (?, ?, NULL, ?, ?, ?)').run(
         guild.id,
         req.user.id,
         now,
-        'Discovery'
+        'Discovery',
+        now
       );
     });
     tx();

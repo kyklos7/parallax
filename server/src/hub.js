@@ -2,6 +2,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import crypto from 'node:crypto';
 import {
   db,
+  touchMemberActivity,
   guildMemberIds,
   getDmMemberIds,
   getChannelRow,
@@ -715,6 +716,7 @@ export function initHub(server) {
           sendErr('Missing Access');
           return;
         }
+        if (guildVoice) touchMemberActivity(user.id, channel.guild_id);
         // leave previous channel first
         const prev = voiceStates.get(user.id);
         if (prev && prev.channelId !== channel.id) clearVoice(client, { announce: true });

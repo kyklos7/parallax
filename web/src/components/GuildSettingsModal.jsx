@@ -1577,6 +1577,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
   const [checkedIds, setCheckedIds] = useState(() => new Set());
   const [manageId, setManageId] = useState(null);
   const [rowMenuId, setRowMenuId] = useState(null);
+  const [rowMenuPos, setRowMenuPos] = useState({ left: 0, top: 0 });
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
   const [selectSheetOpen, setSelectSheetOpen] = useState(false);
   const [sortKey, setSortKey] = useState('name');
@@ -1708,6 +1709,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
     return m.joinMethod || 'Unknown';
   }
 
+  // Honest signals only: real member state the server actually tracks.
   function signalsFor(m) {
     const out = [];
     if (m.user?.bot) out.push('BOT');
@@ -1783,7 +1785,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
       return;
     }
     const confirmed = window.confirm(
-      `Prune ${candidates.length} member${candidates.length === 1 ? '' : 's'} who have not been active in the last ${days} days?`
+      `Kicks ${candidates.length} member${candidates.length === 1 ? '' : 's'} inactive for the last ${days} days — they must be re-invited.`
     );
     if (!confirmed) return;
     let done = 0;
@@ -1887,7 +1889,7 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
 
         {pruneOpen ? (
           <div className="gs-prune-row">
-            <span className="settings-muted">Remove members who have not been active in the last</span>
+            <span className="settings-muted">Kicks members inactive for the last</span>
             <select aria-label="Prune inactivity period" value={pruneDays} onChange={(e) => setPruneDays(e.target.value)}>
               <option value="7">7 days</option>
               <option value="14">14 days</option>
@@ -1897,6 +1899,10 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
             <button type="button" className="btn btn-danger btn-small" onClick={pruneInactive}>
               Prune Members
             </button>
+            <div className="settings-muted gs-prune-hint" data-testid="prune-hint">
+              Inactive means no messages, voice or server activity in that period. Kicks members — they must be
+              re-invited.
+            </div>
           </div>
         ) : null}
 
@@ -1951,7 +1957,13 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                       </button>
                     </th>
                     <th>
-                      <button type="button" className="gs-th-btn" onClick={() => clickHeader('signals')}>
+                      <button
+                        type="button"
+                        className="gs-th-btn"
+                        title="Notable member flags: bot, timed out, server owner"
+                        aria-label="Signals: notable member flags — bot, timed out, server owner"
+                        onClick={() => clickHeader('signals')}
+                      >
                         Signals <SortGlyph col="signals" />
                       </button>
                     </th>
@@ -2049,6 +2061,8 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                             title="Member actions"
                             onClick={(e) => {
                               e.stopPropagation();
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setRowMenuPos({ left: Math.max(8, r.right - 150), top: Math.min(r.bottom + 4, window.innerHeight - 110) });
                               setRowMenuId((prev) => (prev === m.user.id ? null : m.user.id));
                             }}
                           >
@@ -2062,6 +2076,8 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                             aria-expanded={menuOpen}
                             onClick={(e) => {
                               e.stopPropagation();
+                              const r = e.currentTarget.getBoundingClientRect();
+                              setRowMenuPos({ left: Math.max(8, r.right - 150), top: Math.min(r.bottom + 4, window.innerHeight - 110) });
                               setRowMenuId((prev) => (prev === m.user.id ? null : m.user.id));
                             }}
                           >
@@ -2069,8 +2085,10 @@ function MembersTab({ guild, user, myPerms, toast, reloadGuild }) {
                           </button>
                           {menuOpen ? (
                             <div
-                              className="gs-row-menu"
+                              className="gs-row-menu gs-row-menu-fixed"
                               role="menu"
+                              data-testid={`member-menu-${m.user.id}`}
+                              style={{ position: 'fixed', left: rowMenuPos.left, top: rowMenuPos.top, right: 'auto', zIndex: 4000 }}
                               onClick={(e) => e.stopPropagation()}
                             >
                               <button

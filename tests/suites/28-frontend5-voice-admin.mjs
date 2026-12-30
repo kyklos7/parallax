@@ -504,6 +504,76 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[M4c] Members: join method per join path, lastActiveAt activity tracking, prune copy, row menu Timeout/Kick', async () => {
+    const owner = await registerUser(world, 'xr4cow', 'M4c Owner');
+    const viaInvite = await registerUser(world, 'xr4cin', 'M4c Invitee');
+    const viaDiscovery = await registerUser(world, 'xr4cdi', 'M4c Discovery');
+    const guild = await createGuild(world, owner, 'M4c Guild');
+    await addMember(world, guild, owner, viaInvite);
+    await api(world, `/api/guilds/${guild.id}`, { method: 'PATCH', token: owner.token, body: { discoverable: true } });
+    const dj = await api(world, `/api/discovery/guilds/${guild.id}/join`, { method: 'POST', token: viaDiscovery.token, body: {} });
+    eq(dj.status, 200, 'discovery join succeeds');
+
+    const listRes = await api(world, `/api/guilds/${guild.id}/members?limit=100`, { token: owner.token });
+    eq(listRes.status, 200, 'members list 200');
+    const members = listRes.data.members || listRes.data;
+    const byId = new Map(members.map((m) => [m.user.id, m]));
+    eq(byId.get(owner.user.id).joinMethod, 'Server Owner', 'owner member joinMethod is Server Owner');
+    eq(byId.get(viaInvite.user.id).joinMethod, 'Invite', 'invite-joined member joinMethod is Invite');
+    eq(byId.get(viaDiscovery.user.id).joinMethod, 'Discovery', 'discovery-joined member joinMethod is Discovery');
+    const before = byId.get(viaInvite.user.id).lastActiveAt;
+    assert(before > 0, `lastActiveAt should be set on join, got ${before}`);
+
+    // Activity: sending a message bumps lastActiveAt.
+    await sleep(1100);
+    const genRes = await createChannel(world, owner.token, guild.id, { name: 'm4c-chat', type: 0 });
+    const genId = genRes.data && genRes.data.id;
+    assert(genId, `channel create failed: ${genRes.status} ${genRes.text.slice(0,200)}`);
+    const pm = await postMessage(world, viaInvite.token, genId, { content: 'activity ping' });
+    assert(pm.status === 201, `message post failed: ${pm.status} ${pm.text.slice(0,200)}`);
+    const afterList = await api(world, `/api/guilds/${guild.id}/members?limit=100`, { token: owner.token });
+    const after = (afterList.data.members || afterList.data).find((m) => m.user.id === viaInvite.user.id);
+    assert(after.lastActiveAt > before, `lastActiveAt should update after activity: ${before} -> ${after.lastActiveAt}`);
+
+    // UI: prune hint copy and the always-visible row menu with Timeout/Kick.
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.setViewportSize({ width: 1440, height: 900 });
+      await p.page.goto(`${world.web}/channels/${guild.id}/${genId}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.locator(`.rail-guild[title="${guild.name}"]`).click({ button: 'right' });
+      await p.page.locator('.context-menu-item', { hasText: 'Server Settings' }).click();
+      await p.page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("Members")');
+      await p.page.waitForSelector('.gs-members-table-wrap', { timeout: 10000 });
+      await p.page.waitForTimeout(600);
+      await p.page.locator('[data-testid="members-prune-button"]').click();
+      const hint = await p.page.locator('[data-testid="prune-hint"]').innerText();
+      includes(hint, 'Kicks members inactive for the last', 'prune hint copy');
+      includes(hint, 'they must be re-invited', 'prune hint mentions re-invite');
+
+      const row = p.page.locator('tr.gs-member-row', { hasText: `M4c Invitee` }).first();
+      await row.waitFor({ timeout: 10000 });
+      const menuBtn = row.locator('[data-testid^="member-menu-"]');
+      const moreBtn = row.locator('.gs-row-more');
+      eq(await moreBtn.count(), 1, 'row more button rendered');
+      assert(await moreBtn.isVisible(), 'row more button always visible without hover');
+      await moreBtn.click();
+      await p.page.waitForSelector('.gs-row-menu', { timeout: 5000 });
+      const box = await p.page.locator('.gs-row-menu').boundingBox();
+      assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900, `row menu should be positioned within viewport: ${JSON.stringify(box)}`);
+      const items = await p.page.locator('.gs-row-menu .gs-row-menu-item').allInnerTexts();
+      assert(items.some((t) => /Timeout/.test(t)) && items.some((t) => /Kick/.test(t)), `row menu should offer Timeout and Kick: ${items.join(',')}`);
+      await p.page.keyboard.press('Escape');
+
+      const signals = await p.page.locator('.gs-members-table th', { hasText: 'Signals' }).first().getAttribute('aria-label');
+      includes(signals || '', 'bot', 'Signals header tooltip/aria describes flags');
+      return `joinMethod: owner=Server Owner, invite=Invite, discovery=Discovery; lastActiveAt ${before} -> ${after.lastActiveAt}; prune hint copy honest; row menu fixed-position visible with Timeout/Kick`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[M5b] member context menu has no per-server profile entry; View Profile still targets the clicked member', async () => {
     const owner = await registerUser(world, 'xr5bow', 'M5b Owner');
     const other = await registerUser(world, 'xr5bom', 'M5b Member');

@@ -9687,11 +9687,12 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   cursor: pointer; padding: 4px; border-radius: 4px; display: inline-flex; align-items: center;
 }
 .gs-row-action:hover, .gs-row-more:hover { color: var(--text-strong, #f2f3f5); background: var(--hover, rgba(255,255,255,0.08)); }
-.gs-col-menu { position: relative; text-align: right; white-space: nowrap; }
-.gs-row-action { display: none; }
-.gs-member-row:hover .gs-row-action, .gs-member-row.menu-open .gs-row-action { display: inline-flex; }
+.gs-col-menu { position: relative; text-align: right; white-space: nowrap; overflow: visible; }
+.gs-members-table td.gs-col-menu { overflow: visible; }
+.gs-row-action { display: inline-flex; opacity: 0.75; }
+.gs-member-row:hover .gs-row-action, .gs-member-row.menu-open .gs-row-action { opacity: 1; }
 .gs-row-menu {
-  position: absolute; right: 8px; top: calc(100% - 4px); z-index: 30;
+  position: fixed; z-index: 4000;
   background: var(--surface-3, #111214); border: 1px solid var(--border, rgba(255,255,255,0.08));
   border-radius: 6px; padding: 6px; min-width: 140px; text-align: left;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 2px;

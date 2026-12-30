@@ -1,6 +1,7 @@
 import express from 'express';
 import { db, getChannelRow, getGuildRow, getMessageRow, getUserRow, guildMemberIds, writeAudit } from '../db.js';
 import { authRequired } from '../auth.js';
+import { BADGE_CATALOG, badgeById } from '../badges.js';
 import { cleanText, httpError, snowflake } from '../util.js';
 import { userWithLivePresence } from '../serialize.js';
 import { broadcastGuild, broadcastMessageEvent } from '../hub.js';
@@ -205,16 +206,8 @@ router.patch('/api/guilds/:id/theme', authRequired, (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Badges (cosmetic, free)
+// Badges (earned only — self-assignment routes removed)
 // ---------------------------------------------------------------------------
-
-const BADGE_CATALOG = [
-  { id: 'early_supporter', name: 'Early Supporter', description: 'Joined during the launch window', icon: '🌟' },
-  { id: 'bug_hunter', name: 'Bug Hunter', description: 'Reported a real bug', icon: '🐛' },
-  { id: 'developer', name: 'Developer', description: 'Built an app or bot', icon: '🛠️' },
-  { id: 'artist', name: 'Artist', description: 'Contributed artwork', icon: '🎨' },
-  { id: 'helper', name: 'Helper', description: 'Helped the community', icon: '🤝' },
-];
 
 router.get('/api/badges', (req, res) => {
   res.json(BADGE_CATALOG);
@@ -222,31 +215,22 @@ router.get('/api/badges', (req, res) => {
 
 router.get('/api/users/@me/badges', authRequired, (req, res) => {
   const rows = db.prepare('SELECT badge_id, granted_at FROM user_badges WHERE user_id = ?').all(req.user.id);
-  res.json(rows.map((r) => ({ ...BADGE_CATALOG.find((b) => b.id === r.badge_id), id: r.badge_id, grantedAt: r.granted_at })));
+  res.json(rows.map((r) => ({ ...(badgeById(r.badge_id) || {}), id: r.badge_id, grantedAt: r.granted_at })));
 });
 
 router.get('/api/users/:id/badges', authRequired, (req, res) => {
   const rows = db.prepare('SELECT badge_id, granted_at FROM user_badges WHERE user_id = ?').all(req.params.id);
-  res.json(rows.map((r) => ({ ...BADGE_CATALOG.find((b) => b.id === r.badge_id), id: r.badge_id, grantedAt: r.granted_at })));
+  res.json(rows.map((r) => ({ ...(badgeById(r.badge_id) || {}), id: r.badge_id, grantedAt: r.granted_at })));
 });
 
+// Self-assignment is gone: badges are granted server-side by badges.js
+// checkAndGrant() when the user meets a badge's unlock criteria.
 router.put('/api/users/@me/badges/:badgeId', authRequired, (req, res) => {
-  if (!BADGE_CATALOG.some((b) => b.id === req.params.badgeId)) throw httpError(404, 'Unknown Badge');
-  const count = db.prepare('SELECT COUNT(*) AS n FROM user_badges WHERE user_id = ?').get(req.user.id).n;
-  const existing = db
-    .prepare('SELECT 1 AS ok FROM user_badges WHERE user_id = ? AND badge_id = ?')
-    .get(req.user.id, req.params.badgeId);
-  db.prepare('INSERT OR IGNORE INTO user_badges (user_id, badge_id, granted_at) VALUES (?, ?, ?)').run(
-    req.user.id,
-    req.params.badgeId,
-    Date.now()
-  );
-  res.json({ badges: db.prepare('SELECT badge_id FROM user_badges WHERE user_id = ?').all(req.user.id).map((r) => r.badge_id) });
+  throw httpError(403, 'Badges are earned, not self-assigned');
 });
 
 router.delete('/api/users/@me/badges/:badgeId', authRequired, (req, res) => {
-  db.prepare('DELETE FROM user_badges WHERE user_id = ? AND badge_id = ?').run(req.user.id, req.params.badgeId);
-  res.status(204).end();
+  throw httpError(403, 'Badges are earned, not self-assigned');
 });
 
 export default router;

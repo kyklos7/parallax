@@ -435,7 +435,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F5] invite landing /join/:code logged-out shows guild/channel, hands off to login', async () => {
+  await t.check('[F5] invite landing /join/:code logged-out shows guild name + CTAs (server-wide invite), hands off to login', async () => {
     const inv = await createInvite(world, guild, owner);
     assert(inv.code, 'invite code missing');
     const p = await newPage(browser);
@@ -448,7 +448,10 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await p.page.waitForSelector('.invite-landing-guild, .invite-landing-error', { timeout: 12000 });
       const landing = await p.page.locator('[data-testid="invite-landing"]').innerText();
       includes(landing, guild.name, 'invite landing guild name');
-      includes(landing, `#${general.name}`, 'invite landing channel name');
+      // Invites are server-wide now: landing shows the guild and the generic
+      // subtitle, never a per-channel '#name' label.
+      assert(!landing.includes(`#${general.name}`), `server-wide invite landing still shows a channel label: ${landing}`);
+      includes(landing, 'A new place to hang out', 'invite landing generic subtitle');
       assert((await p.page.locator('button', { hasText: 'Log In to Join' }).count()) >= 1, 'Log In to Join button missing');
       assert((await p.page.locator('button', { hasText: 'Create an account' }).count()) >= 1, 'Create account button missing');
 
@@ -460,7 +463,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
         inv.code,
         'pending_invite stored'
       );
-      return `logged-out /join displayed ${guild.name} / #${general.name}; Log In to Join → /login with pending_invite`;
+      return `logged-out /join displayed ${guild.name} with generic server-wide subtitle (no #channel); Log In to Join → /login with pending_invite`;
     } finally {
       await p.ctx.close();
     }

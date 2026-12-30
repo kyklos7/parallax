@@ -164,7 +164,7 @@ The E2E suite drives Chromium against the **live** deployment (override with `QA
 `QA_API_URL`); no npm dependencies — it reuses the host Playwright install.
 
 ```bash
-node tests/run.mjs               # full suite, 37 suites / ~313 checks, ~5-6 min
+node tests/run.mjs               # full suite, 37 suites / ~316 checks, ~5-6 min
 QA_ONLY=15 node tests/run.mjs    # one suite (or prefix list: QA_ONLY=01,13)
 QA_ONLY=26,27,28 node tests/run.mjs
 node tests/load/load-test.mjs    # K8 load test (100 users / WS clients)
@@ -172,7 +172,7 @@ node tests/cross-browser.mjs     # K5 Firefox/WebKit smoke
 node tests/ui-tour.mjs           # screenshot tour
 ```
 
-Baseline: **312 passed, 1 skipped** (313 checks; the skip is a known conditional check, e.g. DM voice when unavailable).
+Baseline: **315 passed, 1 skipped** (316 checks; the skip is a known conditional check, e.g. DM voice when unavailable).
 Browser suites can flake under load; re-run the failing suite alone with `QA_ONLY=NN` before
 treating it as a regression. Reports and screenshots land in `tests/artifacts/` (gitignored):
 `results.json`, `layout-report.json`, `latency-report.json`, `a11y-report.json`,

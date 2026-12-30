@@ -975,16 +975,13 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'tabs actions'
-      'tabs actions';
+      'left actions'
+      'tabs tabs';
     align-items: center;
     height: auto;
     flex: 0 0 auto;
     gap: 4px 8px;
     padding: 8px 12px 4px;
-  }
-  .friends-topbar-left {
-    display: none;
   }
   .friends-topbar-title {
     font-size: 20px;

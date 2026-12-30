@@ -2140,6 +2140,7 @@ function MessageRow({
   onRemoveLocal,
   threads,
   onOpenThread,
+  onForward,
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
@@ -9514,6 +9515,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           },
         },
         {
+          label: 'Add Members',
+          onClick: () => {
+            if (parent) setThreadPanel({ channel: parent, thread: t, guildId, openMembers: true });
+          },
+        },
+        {
           label: 'Search',
           onClick: () => {
             setThreadSearchTarget({ thread: t });
@@ -10704,6 +10711,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onOpenNotification={(t) => setNotifModal({ scope: 'channel', target: { id: t.id, name: t.name } })}
                 notifNonce={notifNonce}
                 onOpenInbox={() => setThreadsInboxOpen(true)}
+                openMembers={!!threadPanel.openMembers}
+                onMembersOpened={() => setThreadPanel((prev) => (prev ? { ...prev, openMembers: false } : prev))}
                 onThreadsChanged={(t) => {
                   setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
                 }}

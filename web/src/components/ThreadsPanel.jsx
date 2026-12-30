@@ -16,6 +16,8 @@ import {
   mediaUrl,
 } from '../api.js';
 
+import { hasPerm, memberPermissions } from '../lib/constants.js';
+
 function fmtTime(ts) {
   try {
     return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -33,11 +35,13 @@ function fmtWhen(ts) {
   }
 }
 
-function ThreadCreateForm({ channel, onCreated, onCancel, toast }) {
+function ThreadCreateForm({ channel, onCreated, onCancel, toast, guildMembers }) {
   const [name, setName] = useState('');
   const [isPrivate, setIsPrivate] = useState(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState([]);
+  const [memberQuery, setMemberQuery] = useState('');
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -55,9 +59,21 @@ function ThreadCreateForm({ channel, onCreated, onCancel, toast }) {
         type: isPrivate ? 12 : 11,
         content: message.trim(),
       });
+      // Invite everyone picked up front; each call is a PUT /threads/:id/members/:userId.
+      const invited = [];
+      for (const uid of picked) {
+        try {
+          await joinThread(channel.id, thread.id, uid);
+          invited.push(uid);
+        } catch (err) {
+          toast?.(err.message || 'Could not add a selected member');
+        }
+      }
       setName('');
       setMessage('');
-      onCreated?.(thread);
+      setPicked([]);
+      setMemberQuery('');
+      onCreated?.(thread, invited);
     } catch (err) {
       toast?.(err.message || 'Could not create the thread');
     } finally {
@@ -90,11 +106,74 @@ function ThreadCreateForm({ channel, onCreated, onCancel, toast }) {
           <input
             type="checkbox"
             checked={isPrivate}
-            onChange={(e) => setIsPrivate(e.target.checked)}
+            onChange={(e) => {
+              setIsPrivate(e.target.checked);
+              if (!e.target.checked) {
+                setPicked([]);
+                setMemberQuery('');
+              }
+            }}
           />
           <span>Private Thread</span>
         </label>
         <div className="thread-new-private-hint">Only people you invite and moderators can see</div>
+        {isPrivate ? (
+          <div className="thread-new-members" data-testid="thread-new-members">
+            {picked.length ? (
+              <div className="thread-new-chips">
+                {picked.map((uid) => {
+                  const m = (guildMembers || []).find((x) => x.user && x.user.id === uid);
+                  const nm = m ? m.nickname || m.user.displayName || m.user.username : uid;
+                  return (
+                    <span className="thread-new-chip" key={uid}>
+                      {nm}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${nm}`}
+                        onClick={() => setPicked((prev) => prev.filter((x) => x !== uid))}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            ) : null}
+            <input
+              aria-label="Search members to invite"
+              placeholder="Add members"
+              value={memberQuery}
+              onChange={(e) => setMemberQuery(e.target.value)}
+            />
+            {memberQuery.trim() ? (
+              <div className="thread-new-member-list">
+                {(guildMembers || [])
+                  .filter((m) => m.user && !picked.includes(m.user.id))
+                  .filter((m) =>
+                    String(m.nickname || m.user.displayName || m.user.username || '')
+                      .toLowerCase()
+                      .includes(memberQuery.trim().toLowerCase())
+                  )
+                  .slice(0, 20)
+                  .map((m) => (
+                    <button
+                      type="button"
+                      key={m.user.id}
+                      className="thread-new-member-row"
+                      data-testid={`thread-pick-user-${m.user.id}`}
+                      onClick={() => {
+                        setPicked((prev) => (prev.includes(m.user.id) ? prev : [...prev, m.user.id]));
+                        setMemberQuery('');
+                      }}
+                    >
+                      <Avatar user={m.user} size={22} />
+                      <span>{m.nickname || m.user.displayName || m.user.username}</span>
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="thread-new-composer">
           <input
             aria-label="Starter message"
@@ -200,6 +279,181 @@ function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, on
   );
 }
 
+function ThreadMembersModal({
+  channel,
+  thread,
+  guildMembers,
+  user,
+  canManage,
+  toast,
+  onClose,
+  onChanged,
+  initialPickerOpen,
+}) {
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(!!initialPickerOpen);
+  const [query, setQuery] = useState('');
+  const [busyId, setBusyId] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await fetchThreadMembers(channel.id, thread.id);
+      setMembers((d && d.members) || []);
+    } catch (err) {
+      toast?.(err.message || 'Could not load thread members');
+    } finally {
+      setLoading(false);
+    }
+  }, [channel.id, thread.id]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const memberIds = useMemo(() => new Set(members.map((m) => String(m.userId))), [members]);
+  const available = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (guildMembers || [])
+      .filter((m) => m.user && !memberIds.has(String(m.user.id)))
+      .filter((m) => !q || String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase().includes(q));
+  }, [guildMembers, memberIds, query]);
+
+  async function add(userId) {
+    setBusyId(userId);
+    try {
+      await joinThread(channel.id, thread.id, userId);
+      await load();
+      onChanged?.();
+    } catch (err) {
+      toast?.(err.message || 'Could not add that member');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function remove(userId) {
+    setBusyId(userId);
+    try {
+      await leaveThread(channel.id, thread.id, userId);
+      await load();
+      onChanged?.();
+    } catch (err) {
+      toast?.(err.message || 'Could not remove that member');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const displayName = (m) => {
+    const u = m.user || {};
+    return u.displayName || u.username || m.userId;
+  };
+
+  return (
+    <div
+      className="thread-members-overlay"
+      data-testid="thread-members-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="thread-members-modal" role="dialog" aria-label="Thread members" data-testid="thread-members-modal">
+        <div className="thread-members-head">
+          <div>
+            <h3>Members</h3>
+            <div className="thread-members-sub">
+              {thread.type === 12 ? 'Private' : 'Public'} thread · {thread.name}
+            </div>
+          </div>
+          <button type="button" className="icon-btn" aria-label="Close members" onClick={onClose}>
+            <CloseIcon size={18} />
+          </button>
+        </div>
+        {canManage ? (
+          <div className="thread-members-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              data-testid="thread-add-members"
+              onClick={() => setPickerOpen((v) => !v)}
+            >
+              {pickerOpen ? 'Close Picker' : 'Add Members'}
+            </button>
+          </div>
+        ) : null}
+        {pickerOpen && canManage ? (
+          <div className="thread-members-picker" data-testid="thread-members-picker">
+            <input
+              aria-label="Search members to add"
+              placeholder="Search members"
+              value={query}
+              autoFocus
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <div className="thread-members-picker-list">
+              {available.length === 0 ? (
+                <div className="thread-members-empty">No members to add.</div>
+              ) : (
+                available.slice(0, 100).map((m) => (
+                  <button
+                    type="button"
+                    key={m.user.id}
+                    className="thread-members-picker-row"
+                    data-testid={`thread-picker-user-${m.user.id}`}
+                    disabled={busyId === m.user.id}
+                    onClick={() => add(m.user.id)}
+                  >
+                    <Avatar user={m.user} size={24} />
+                    <span className="thread-members-row-name">{m.nickname || m.user.displayName || m.user.username}</span>
+                    <span className="thread-members-row-sub">@{m.user.username}</span>
+                    <span className="thread-members-add">Add</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        ) : null}
+        <div className="thread-members-list" data-testid="thread-members-list">
+          {loading ? (
+            <div className="thread-members-empty">Loading members…</div>
+          ) : members.length === 0 ? (
+            <div className="thread-members-empty">No members yet.</div>
+          ) : (
+            members.map((m) => {
+              const isOwner = String(m.userId) === String(thread.ownerId);
+              return (
+                <div className="thread-members-row" key={m.userId} data-testid={`thread-member-row-${m.userId}`}>
+                  <Avatar user={m.user || { username: m.userId }} size={28} />
+                  <span className="thread-members-row-body">
+                    <span className="thread-members-row-name">{displayName(m)}</span>
+                    <span className="thread-members-row-sub">
+                      @{(m.user && m.user.username) || m.userId}
+                      {isOwner ? ' · Thread owner' : ''}
+                    </span>
+                  </span>
+                  {canManage && !isOwner ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-small thread-members-remove"
+                      data-testid={`thread-member-remove-${m.userId}`}
+                      disabled={busyId === m.userId}
+                      onClick={() => remove(m.userId)}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ThreadChat({
   thread,
   parentChannel,
@@ -214,6 +468,8 @@ function ThreadChat({
   onOpenNotification,
   notifNonce,
   editingThread,
+  openMembers,
+  onMembersOpened,
 }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
@@ -221,6 +477,9 @@ function ThreadChat({
   const [joined, setJoined] = useState(false);
   const [notifLevel, setNotifLevel] = useState('all');
   const [memberCount, setMemberCount] = useState(null);
+  const [memberRows, setMemberRows] = useState([]);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [membersStartPicker, setMembersStartPicker] = useState(false);
   const [renaming, setRenaming] = useState(!!editingThread);
   const [nameDraft, setNameDraft] = useState(thread.name || '');
   const scrollRef = useRef(null);
@@ -259,11 +518,26 @@ function ThreadChat({
       .then((d) => {
         if (!d) return;
         const list = d.members || [];
+        setMemberRows(list);
         setMemberCount(list.length);
         if (list.some((m) => m.userId === user.id)) setJoined(true);
       })
       .catch(() => {});
   }, [thread.id, parentChannel.id]);
+
+  useEffect(() => {
+    if (openMembers) {
+      setMembersOpen(true);
+      onMembersOpened?.();
+    }
+  }, [openMembers]);
+
+  const myPerms = useMemo(
+    () => (guild ? memberPermissions(guild, (guild.members || []).find((m) => m.user && m.user.id === user.id) || { user, roles: [] }) : '0'),
+    [guild, user.id]
+  );
+  const canManageMembers =
+    String(thread.ownerId) === String(user.id) || hasPerm(myPerms, 34);
 
   useEffect(() => {
     let alive = true;
@@ -296,8 +570,15 @@ function ThreadChat({
     } else if (ev.type === 'THREAD_UPDATE' && d.thread && d.thread.id === thread.id) {
       onThreadUpdated?.(d.thread);
     } else if (ev.type === 'THREAD_MEMBERS_UPDATE' && d.threadId === thread.id) {
-      setMemberCount((n) => Math.max(0, (n ?? 0) + (d.added?.length || 0) - (d.removed?.length || 0)));
-      if ((d.removed || []).includes(user.id)) setJoined(false);
+      fetchThreadMembers(parentChannel.id, thread.id)
+        .then((res) => {
+          const list = (res && res.members) || [];
+          setMemberRows(list);
+          setMemberCount(list.length);
+          if (list.some((m) => m.userId === user.id)) setJoined(true);
+          else if ((d.removed || []).includes(user.id)) setJoined(false);
+        })
+        .catch(() => {});
     }
   }, [lastEvent, thread.id]);
 
@@ -358,6 +639,28 @@ function ThreadChat({
 
   return (
     <div className="thread-chat">
+      {membersOpen ? (
+        <ThreadMembersModal
+          channel={parentChannel}
+          thread={thread}
+          guildMembers={members || []}
+          user={user}
+          canManage={canManageMembers}
+          toast={toast}
+          initialPickerOpen={membersStartPicker}
+          onClose={() => setMembersOpen(false)}
+          onChanged={() => {
+            fetchThreadMembers(parentChannel.id, thread.id)
+              .then((res) => {
+                const list = (res && res.members) || [];
+                setMemberRows(list);
+                setMemberCount(list.length);
+                if (list.some((m) => m.userId === user.id)) setJoined(true);
+              })
+              .catch(() => {});
+          }}
+        />
+      ) : null}
       <div className="thread-chat-head">
         <button type="button" className="icon-btn" aria-label="Back to threads" title="All threads" onClick={onBack}>
           ←
@@ -392,7 +695,23 @@ function ThreadChat({
                   </span>
                 ) : null}
                 Thread in #{parentChannel.name}
-                {memberCount != null ? ` · ${memberCount} member${memberCount === 1 ? '' : 's'}` : ''}
+                {memberCount != null ? (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      className="thread-member-count-btn"
+                      data-testid="thread-member-count"
+                      title="View thread members"
+                      onClick={() => {
+                        setMembersStartPicker(false);
+                        setMembersOpen(true);
+                      }}
+                    >
+                      {memberCount} member{memberCount === 1 ? '' : 's'}
+                    </button>
+                  </>
+                ) : null}
                 {archived ? ' · archived' : ''}
                 {locked ? ' · locked' : ''}
               </span>
@@ -407,6 +726,19 @@ function ThreadChat({
         <button type="button" className="btn btn-ghost btn-small" onClick={toggleMembership}>
           {joined ? 'Leave Thread' : 'Join Thread'}
         </button>
+        {canManageMembers ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            data-testid="thread-add-members-action"
+            onClick={() => {
+              setMembersStartPicker(true);
+              setMembersOpen(true);
+            }}
+          >
+            Add Members
+          </button>
+        ) : null}
         <button
           type="button"
           className={`thread-notif-chip ${notifLevel === 'none' ? 'muted' : notifLevel === 'mentions' ? 'mentions' : ''}`}
@@ -524,6 +856,8 @@ export default function ThreadsPanel({
   onOpenInbox,
   startCreating,
   editingThread,
+  openMembers,
+  onMembersOpened,
 }) {
   const [threads, setThreads] = useState([]);
   const [archived, setArchived] = useState(false);
@@ -575,6 +909,8 @@ export default function ThreadsPanel({
           editingThread={editingThread}
           onBack={onCloseThread}
           onCloseThread={onCloseThread}
+          openMembers={!!openMembers}
+          onMembersOpened={onMembersOpened}
           onThreadUpdated={(t) => {
             onThreadsChanged?.(t);
             setThreads((prev) => prev.map((x) => (x.id === t.id ? t : x)));
@@ -598,6 +934,7 @@ export default function ThreadsPanel({
           </div>
           <ThreadCreateForm
             channel={channel}
+            guildMembers={guild?.members || []}
             toast={toast}
             onCancel={() => setCreating(false)}
             onCreated={(t) => {

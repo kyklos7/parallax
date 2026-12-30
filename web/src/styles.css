@@ -15348,3 +15348,27 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .server-tag-adopt:hover { color: var(--text-normal); border-color: var(--text-muted); }
 .server-tag-unadopt { background: transparent; border: 1px solid var(--border-strong, #4e5058); color: var(--muted, #96979e); cursor: pointer; font-family: inherit; }
 .server-tag-unadopt:hover { color: var(--text-normal); border-color: var(--text-muted); }
+
+/* Shared role text styles (web/src/lib/roleStyle.js) */
+.role-style-gradient,
+.role-style-holographic {
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.role-style-holographic {
+  background-size: 300% 100%;
+  animation: role-holo-shift 6s linear infinite;
+}
+@keyframes role-holo-shift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 300% 50%; }
+}
+.role-style-gradient .role-icon,
+.role-style-holographic .role-icon {
+  -webkit-text-fill-color: initial;
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-style-holographic { animation: none; }
+}

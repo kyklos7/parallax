@@ -61,7 +61,7 @@ import {
   uploadSound,
   updateGuildTheme,
 } from '../api.js';
-import RoleIcon, { roleIconKind } from '../RoleIcon.jsx';
+import RoleIcon from '../RoleIcon.jsx';
 import { storageGet, storageSet } from '../lib/storage.js';
 import { searchEmojis } from '../lib/emoji.js';
 import AutoModTab from './AutoModTab.jsx';
@@ -82,6 +82,7 @@ import {
   setPerm,
 } from '../lib/constants.js';
 import { BrandGlyph } from '../lib/brandGlyphs.jsx';
+import { roleTextStyle, normalizeRoleStyle } from '../lib/roleStyle.js';
 
 // Brand list for the Add Connection requirement modal (Linked Roles).
 const ROLE_LINK_BRANDS = [
@@ -762,7 +763,6 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
       name: selected.name,
       color: permColor(selected.color),
       icon: selected.icon || null,
-      iconDraft: selected.icon && roleIconKind(selected.icon) === 'emoji' ? selected.icon : '',
       hoist: !!selected.hoist,
       mentionable: !!selected.mentionable,
       permissions: String(selected.permissions || '0'),
@@ -1020,18 +1020,13 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
 
   const roleColor = draft ? draft.color || '#99aab5' : '#99aab5';
   const roleLabel = draft ? draft.name || 'new role' : 'new role';
-  const previewStyleFor = (mode) => {
-    if (mode === 'solid') return { color: roleColor };
-    if (mode === 'gradient') return { color: 'transparent', background: `linear-gradient(90deg, ${roleColor}, #eb459e)`, WebkitBackgroundClip: 'text', backgroundClip: 'text' };
-    return { color: '#fff', background: 'linear-gradient(90deg,#5865f2,#eb459e,#faa81a,#3ba55c)', WebkitBackgroundClip: 'text', backgroundClip: 'text' };
-  };
+  const roleStyleFor = (mode) => roleTextStyle({ color: draft ? draft.color : 0, style: mode });
+  const previewStyleFor = (mode) => roleStyleFor(mode).style;
   const roleIconPreview = draft ? draft.icon : null;
-  const sampleThemes = [
-    { key: 'on', cls: 'rl-prev-on' },
-    { key: 'hover', cls: 'rl-prev-hover' },
-    { key: 'black', cls: 'rl-prev-black' },
-    { key: 'light', cls: 'rl-prev-light' },
-  ];
+  // One preview strip, using the real signed-in user's name/avatar so it
+  // reads like a real chat message with this role applied.
+  const previewUser = user || { username: 'user' };
+  const previewUserName = previewUser.displayName || previewUser.username || 'user';
   const permQ = permQuery.trim().toLowerCase();
   const tLabel = (id) => (id === 'display' ? 'Display' : id === 'permissions' ? 'Permissions' : id === 'links' ? 'Links' : `Manage Members (${roleMembers.length})`);
 
@@ -1161,7 +1156,10 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
                         disabled={!canManage}
                         onClick={() => setDraft({ ...draft, style: st.id })}
                       >
-                        <span className="gs-role-style-sample" style={st.id === 'solid' ? { color: roleColor } : undefined}>
+                        <span
+                          className={`gs-role-style-sample ${roleTextStyle({ color: draft && draft.color, style: st.id }).className}`}
+                          style={roleTextStyle({ color: draft && draft.color, style: st.id }).style || undefined}
+                        >
                           {roleLabel}
                         </span>
                         <span className="gs-role-style-foot">{st.label}</span>
@@ -1207,8 +1205,8 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
                 <div className="field">
                   <label>Role icon</label>
                   <div className="settings-row-hint">
-                    Upload an image under 256 KB or pick a custom emoji from this server. We recommend at least 64x64
-                    pixels. Members will see the icon for their highest role if they have multiple roles.
+                    Upload an image under 256 KB. We recommend at least 64x64 pixels. Members will see the icon for their
+                    highest role if they have multiple roles.
                   </div>
                   <div className="gs-role-icon-row">
                     <span className="gs-role-icon-preview" data-testid="role-icon-preview">
@@ -1228,52 +1226,44 @@ function RolesTab({ guild, myPerms, toast, reloadGuild }) {
                           if (!f) return;
                           try {
                             const att = await uploadImage(f);
-                            setDraft((d) => ({ ...d, icon: att.url, iconDraft: '' }));
+                            setDraft((d) => ({ ...d, icon: att.url }));
                           } catch (err) {
                             setError(err.message || 'Could not upload the role icon');
                           }
                         }}
                       />
                     </label>
-                    <input
-                      className="gs-role-icon-input"
-                      aria-label="Role icon emoji"
-                      placeholder="Emoji or text"
-                      maxLength={32}
-                      disabled={!canManage}
-                      value={draft.iconDraft || ''}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v.includes(':') || v.includes('/')) return;
-                        setDraft((d) => ({ ...d, iconDraft: v, icon: v.trim() ? v.trim() : null }));
-                      }}
-                    />
                     {draft.icon ? (
                       <button
                         type="button"
                         className="btn btn-ghost btn-small"
                         disabled={!canManage}
-                        onClick={() => setDraft((d) => ({ ...d, icon: null, iconDraft: '' }))}
+                        onClick={() => setDraft((d) => ({ ...d, icon: null }))}
                       >
                         Clear
                       </button>
                     ) : null}
                   </div>
                 </div>
-                <div className="gs-role-previews" aria-label="Role previews">
-                  {sampleThemes.map((th) => (
-                    <div key={th.key} className={`gs-role-preview-strip ${th.cls}`}>
-                      <span className="rl-prev-avatar" aria-hidden="true" />
-                      <span className="rl-prev-body">
-                        <span className="rl-prev-name">
-                          <span style={previewStyleFor(draft.style || 'solid')}>{roleLabel === 'new role' ? 'Wumpus' : roleLabel}</span>
-                          {roleIconPreview ? <RoleIcon icon={roleIconPreview} size={14} /> : null}
-                          <span className="rl-prev-time">4:38 PM</span>
+                <div className="gs-role-previews" aria-label="Role preview">
+                  {(() => {
+                    const cur = roleStyleFor(normalizeRoleStyle(draft && draft.style));
+                    return (
+                      <div className="gs-role-preview-strip rl-prev-on">
+                        <Avatar user={{ ...previewUser, displayName: previewUserName }} size={34} />
+                        <span className="rl-prev-body">
+                          <span className="rl-prev-name">
+                            {roleIconPreview ? <RoleIcon icon={roleIconPreview} size={14} /> : null}
+                            <span className={cur.className} style={cur.style || undefined}>
+                              {previewUserName}
+                            </span>
+                            <span className="rl-prev-time">4:38 PM</span>
+                          </span>
+                          <span className="rl-prev-msg">rocks are really old</span>
                         </span>
-                        <span className="rl-prev-msg">rocks are really old</span>
-                      </span>
-                    </div>
-                  ))}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div className="gs-toggle-line">
                   <div>

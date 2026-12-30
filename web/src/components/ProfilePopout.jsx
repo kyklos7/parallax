@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Avatar, { colorFor } from '../Avatar.jsx';
+import RoleIcon from '../RoleIcon.jsx';
 import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, MembersIcon, MoreIcon, PhoneIcon, ReplyIcon, SmileIcon, UserPlusIcon } from '../icons.jsx';
 import {
   fetchMutual,
@@ -11,6 +12,7 @@ import {
 import { fetchGuildMemberIds } from '../lib/membersCache.js';
 import { Markdown } from '../lib/markdown.jsx';
 import { nameCosmeticClass } from '../lib/cosmetics.js';
+import { roleTextStyle } from '../lib/roleStyle.js';
 
 const CONNECTION_LABELS = {
   github: 'GitHub',
@@ -187,6 +189,11 @@ export default function ProfilePopout({
   const roleObjs = (guild && guild.roles ? guild.roles : []).filter(
     (r) => Array.isArray(member.roles) && member.roles.includes(r.id) && r.name !== '@everyone'
   );
+  const topRole = roleObjs.length
+    ? [...roleObjs].sort((a, b) => (b.position || 0) - (a.position || 0)).find((r) => r.color) ||
+      [...roleObjs].sort((a, b) => (b.position || 0) - (a.position || 0))[0]
+    : null;
+  const topRoleStyle = roleTextStyle(topRole);
   const cosmetics = { ...user, ...(fullUser || {}) };
   const avatarUser = {
     ...user,
@@ -364,7 +371,12 @@ export default function ProfilePopout({
           )}
         </div>
         <div className="profile-names">
-          <div className={`profile-display-name ${nameCosmeticClass(cosmetics)}`}>{name}</div>
+          <div
+            className={`profile-display-name ${nameCosmeticClass(cosmetics)} ${topRoleStyle.className}`}
+            style={topRoleStyle.style || undefined}
+          >
+            {name}
+          </div>
           <div className="profile-username-line">
             <span className="profile-username">@{user.username}</span>
             {pronouns ? <span className="profile-pronouns">{pronouns}</span> : null}
@@ -542,15 +554,21 @@ export default function ProfilePopout({
           <div className="profile-roles-section">
             {roleObjs.length ? (
               <div className="profile-roles-chips">
-                {roleObjs.map((r) => (
-                  <span
-                    key={r.id}
-                    className="profile-role-chip"
-                    style={r.color ? { borderColor: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}
-                  >
-                    {r.name}
-                  </span>
-                ))}
+                {roleObjs.map((r) => {
+                  const rs = roleTextStyle(r);
+                  return (
+                    <span
+                      key={r.id}
+                      className={`profile-role-chip ${rs.className}`}
+                      style={r.color ? { borderColor: `#${r.color.toString(16).padStart(6, '0')}` } : undefined}
+                    >
+                      {r.icon ? <RoleIcon role={r} size={12} /> : null}
+                      <span className={rs.className} style={rs.style || undefined}>
+                        {r.name}
+                      </span>
+                    </span>
+                  );
+                })}
               </div>
             ) : null}
             {canManageRoles && !isSelf && onManageMember ? (

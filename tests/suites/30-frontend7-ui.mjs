@@ -257,7 +257,7 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F7] role editor emoji icon saves and renders on member list', async () => {
+  await t.check('[F7] role editor is image-only icon, one preview strip with the real user name/avatar and role styling', async () => {
     const owner = await registerUser(world, 'f7ro', 'F7 Role Owner');
     const member = await registerUser(world, 'f7rm', 'F7 Role Member');
     const guild = await createGuild(world, owner, 'F7 Role Icon');
@@ -265,7 +265,7 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
       method: 'POST',
       token: owner.token,
-      body: { name: `qa-icon-${world.tag}`, permissions: '0' },
+      body: { name: `qa-icon-${world.tag}`, permissions: '0', style: 'holographic', color: 0xeb459e },
     });
     eq(roleRes.status, 201, 'role create');
     const role = roleRes.data;
@@ -283,27 +283,20 @@ export default async function frontend7UiSuite({ world, browser, t }) {
       const roleRow = p.page.locator('.gs-role-main', { hasText: role.name });
       await roleRow.waitFor({ timeout: 10000 });
       await roleRow.click();
-      const emojiInput = p.page.locator('input[aria-label="Role icon emoji"]');
-      await emojiInput.waitFor({ timeout: 8000 });
-      await emojiInput.fill('🎮');
-      await p.page.waitForSelector('[data-testid="role-icon-preview"] .role-icon', { timeout: 5000 });
-      includes(await p.page.locator('[data-testid="role-icon-preview"]').innerText(), '🎮', 'role icon preview');
-      await p.page.locator('.settings-content .gs-save-row button.btn-primary', { hasText: 'Save Changes' }).click();
-      let roles = null;
-      for (let i = 0; i < 40; i++) {
-        roles = await api(world, `/api/guilds/${guild.id}/roles`, { token: owner.token });
-        if (roles.data.find((r) => r.id === role.id)?.icon === '🎮') break;
-        await sleep(250);
-      }
-      eq(roles.data.find((r) => r.id === role.id)?.icon, '🎮', 'saved role icon');
-      await p.page.locator('.settings-close').click();
-      await p.page.waitForSelector('.settings-card[aria-label="Server settings"]', { state: 'detached', timeout: 8000 });
+      await p.page.waitForSelector('.gs-role-previews', { timeout: 8000 });
+      eq(await p.page.locator('input[aria-label="Role icon emoji"]').count(), 0, 'no emoji/text role icon input');
+      eq(await p.page.locator('.gs-role-icon-input').count(), 0, 'no emoji/text icon input element');
+      eq(await p.page.locator('.gs-role-preview-strip').count(), 1, 'exactly one role preview strip');
+      const prevName = await p.page.locator('.gs-role-preview-strip .rl-prev-name').innerText();
+      includes(prevName, owner.displayName, 'preview shows the signed-in user name');
+      assert(!prevName.includes(role.name), `preview must not show the role name as the member name: ${prevName}`);
+      assert(await p.page.locator('.gs-role-preview-strip .avatar').count() >= 1, 'preview shows the real avatar');
+      assert(await p.page.locator('.gs-role-preview-strip .role-style-holographic').count() >= 1, 'preview applies the role style');
       const memberRow = p.page.locator('.member-row', { hasText: member.displayName });
       await memberRow.waitFor({ timeout: 12000 });
-      await p.page.waitForSelector('.member-name .role-icon', { timeout: 8000 });
-      const memberIcon = await memberRow.locator('.member-name .role-icon').innerText();
-      includes(memberIcon, '🎮', 'member list role icon');
-      return `role editor saved emoji icon 🎮; member list renders it on ${member.displayName}`;
+      const styled = await memberRow.locator('.member-name .role-style-holographic').count();
+      eq(styled, 1, 'member list applies sequential role style class');
+      return `role editor: no emoji input, single preview with ${owner.displayName} + avatar + holographic styling; member list styled`;
     } finally {
       await p.ctx.close();
     }

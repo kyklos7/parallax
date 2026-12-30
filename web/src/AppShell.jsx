@@ -111,6 +111,7 @@ import ServerRail from './components/ServerRail.jsx';
 import { CHANNEL_TYPES, hasPerm, memberPermissions } from './lib/constants.js';
 import { uploadFileWithProgress } from './lib/upload.js';
 import { nameCosmeticClass } from './lib/cosmetics.js';
+import { roleTextStyle, roleColorHex, topRoleForMember, topRoleForMemberIcon } from './lib/roleStyle.js';
 import { playSound, playAudioUrl, unlockAudio } from './lib/sounds.js';
 import { showDesktopNotification } from './lib/notifications.js';
 import { setFaviconBadge } from './lib/favicon.js';
@@ -1868,6 +1869,13 @@ function MessageRow({
 }) {
   const author = message.author || { id: '?', username: 'Unknown', displayName: 'Unknown' };
   const name = author.displayName || author.username;
+  const authorRoleIds = ctx && ctx.memberRolesByUser ? ctx.memberRolesByUser[author.id] : null;
+  const authorGuildRoles = ctx && ctx.guildRoles ? ctx.guildRoles : [];
+  const authorRole = authorRoleIds ? topRoleForMember(authorRoleIds, authorGuildRoles, ctx && ctx.guildId) : null;
+  const authorRoleStyle = roleTextStyle(authorRole);
+  const authorRoleIcon = authorRoleIds
+    ? topRoleForMemberIcon(authorRoleIds, authorGuildRoles, ctx && ctx.guildId)
+    : null;
   const hasContent = message.content != null && message.content !== '';
   const singleEmbed = useMemo(() => singleMediaEmbed(message.content), [message.content]);
   const [singleEmbedFailed, setSingleEmbedFailed] = useState(false);
@@ -2089,7 +2097,13 @@ function MessageRow({
         <div className="msg-body">
           {newGroup && !compact ? (
             <div className="msg-head">
-              <span className={`msg-author ${nameCosmeticClass(author)}`}>{name}</span>
+              <span
+                className={`msg-author ${nameCosmeticClass(author)} ${authorRoleStyle.className}`}
+                style={authorRoleStyle.style || undefined}
+              >
+                {authorRoleIcon ? <RoleIcon role={authorRoleIcon} size={14} /> : null}
+                {name}
+              </span>
               <span className="msg-time" title={formatFull(message.createdAt)}>
                 {formatTime(message.createdAt)}
               </span>
@@ -2147,7 +2161,13 @@ function MessageRow({
               <div className="msg-content">
                 {compact && newGroup ? (
                   <span className="compact-prefix">
-                    <span className={`msg-author ${nameCosmeticClass(author)}`}>{name}</span>
+                    <span
+                      className={`msg-author ${nameCosmeticClass(author)} ${authorRoleStyle.className}`}
+                      style={authorRoleStyle.style || undefined}
+                    >
+                      {authorRoleIcon ? <RoleIcon role={authorRoleIcon} size={12} /> : null}
+                      {name}
+                    </span>
                     <span className="msg-time" title={formatFull(message.createdAt)}>
                       {formatTime(message.createdAt)}
                     </span>
@@ -2675,10 +2695,17 @@ function Chat({
       if (e && e.name) customEmoji[e.name] = e;
       if (e && e.id) emojiById[e.id] = e;
     });
+    const memberRolesByUser = {};
+    (members || []).forEach((m) => {
+      if (m.user && Array.isArray(m.roles)) memberRolesByUser[m.user.id] = m.roles;
+    });
     return {
       usersById,
       channelsById,
       rolesById,
+      memberRolesByUser,
+      guildRoles: roles && roles.length ? roles : (guild && guild.roles) || [],
+      memberRolesLoaded: (members || []).length > 0,
       customEmoji,
       emojiById,
       guildId: guild && guild.id,
@@ -4542,27 +4569,6 @@ function Chat({
 // member list
 // ---------------------------------------------------------------------------
 
-function roleColorHex(color) {
-  const n = Number(color);
-  if (!n) return null;
-  try {
-    return `#${n.toString(16).padStart(6, '0')}`;
-  } catch {
-    return null;
-  }
-}
-
-function memberRoleColor(member, guild) {
-  const roles = (guild.roles || []).filter((r) => r && r.id !== guild.id && (member.roles || []).includes(r.id));
-  const top = roles.sort((a, b) => (b.position || 0) - (a.position || 0)).find((r) => r.color);
-  return top ? roleColorHex(top.color) : null;
-}
-
-function memberRoleWithIcon(member, guild) {
-  const roles = (guild.roles || []).filter((r) => r && r.id !== guild.id && (member.roles || []).includes(r.id));
-  return roles.sort((a, b) => (b.position || 0) - (a.position || 0)).find((r) => r.icon) || null;
-}
-
 function memberActivityText(member) {
   const cs = member.user && member.user.customStatus;
   if (cs && (cs.text || cs.emoji)) {
@@ -4575,8 +4581,10 @@ function memberActivityText(member) {
 function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, prioritySpeaker = false, serverTag, onOpenServerTag, onAdoptTag }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
-  const color = memberRoleColor(member, guild);
-  const iconRole = memberRoleWithIcon(member, guild);
+  const topRole = topRoleForMember(member.roles, guild.roles, guild.id);
+  const roleStyle = roleTextStyle(topRole);
+  const color = roleStyle.style ? roleStyle.style.color : null;
+  const iconRole = topRoleForMemberIcon(member.roles, guild.roles, guild.id);
   const line = memberActivityText(member);
   const lp = useLongPress(
     ({ clientX, clientY }) =>
@@ -4598,7 +4606,10 @@ function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, pr
       <Avatar user={{ ...member.user, displayName: name }} size={32} status={member.status} />
       <span className="member-row-text">
         <span className="member-name-line">
-          <span className={`member-name ${nameCosmeticClass(member.user)}`} style={color ? { color } : undefined}>
+          <span
+            className={`member-name ${nameCosmeticClass(member.user)} ${roleStyle.className}`}
+            style={roleStyle.style || undefined}
+          >
             {iconRole ? <RoleIcon role={iconRole} size={14} /> : null}
             {name}
           </span>

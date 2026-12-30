@@ -733,11 +733,11 @@ export default async function finalUiSuite({ world, browser, t }) {
       assert(/matrix\(-1/.test(transform), `forward icon not mirrored: ${transform}`);
       eq(await row.locator('[data-testid="msg-hover-edit"]').count(), 1, 'own message shows hover edit');
       // Quick react click adds a reaction and persists it to emoji recents.
-      await p.page.evaluate(() => localStorage.removeItem('emoji_recents'));
+      await p.page.evaluate(() => localStorage.removeItem('parallax_emoji_recents'));
       await row.locator('.msg-quick-react').first().click();
       await row.locator('.reaction').first().waitFor({ timeout: 8000 });
       includes(await row.locator('.reaction').first().innerText(), '👍', 'quick react applied');
-      const recents = await p.page.evaluate(() => localStorage.getItem('emoji_recents') || '');
+      const recents = await p.page.evaluate(() => localStorage.getItem('parallax_emoji_recents') || '');
       includes(recents, '👍', 'quick react saved to emoji recents');
       // Message context menu: no quickreact strip; Forward row uses the mirrored glyph.
       await row.click({ button: 'right' });
@@ -747,7 +747,8 @@ export default async function finalUiSuite({ world, browser, t }) {
       const menuText = menuItems.join(' | ');
       assert(!/Mark Unread|Mark as Read|Mark As Read/i.test(menuText), `message menu still has mark-read: ${menuText}`);
       assert(menuItems.some((t) => t.trim() === 'Forward'), 'Forward in message menu');
-      eq(await p.page.locator('.context-menu-item .icon-mirrored').count(), 0, 'icon-mirrored span not in menu item root');
+      eq(await p.page.locator('.context-menu-item > .icon-mirrored').count(), 0, 'icon-mirrored span not in menu item root');
+      eq(await p.page.locator('.context-menu-item .context-menu-icon .icon-mirrored').count(), 1, 'Forward menu icon is mirrored inside the icon slot');
       await p.page.keyboard.press('Escape');
       // Another user's message: no Edit button.
       const mp = await openGuildChannel(browser, world, member.token, guild);

@@ -89,15 +89,32 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
   });
 
   await t.check('[A6] backup codes removed: regen endpoint gone, backupCode login rejected', async () => {
+    // Fresh user so the TOTP replay window is unused.
+    const nb = await registerUser(world, 'p3fb', 'P3 NoBackup');
+    const setupB = await api(world, '/api/users/@me/2fa/setup', {
+      method: 'POST',
+      token: nb.token,
+      body: {},
+    });
+    eq(setupB.status, 200, '2fa setup (no-backup user)');
+    const secretB = setupB.data.secret;
+    const stepB0 = Math.floor(Date.now() / 30000);
+    const enB = await api(world, '/api/users/@me/2fa/enable', {
+      method: 'POST',
+      token: nb.token,
+      body: { code: totpCode(secretB, stepB0 * 30000) },
+    });
+    eq(enB.status, 200, 'enable 2fa (no-backup user)');
     const regen = await api(world, '/api/users/@me/2fa/backup-codes', {
       method: 'POST',
-      token: u2fa.token,
-      body: { password: u2fa.password },
+      token: nb.token,
+      body: { password: nb.password },
     });
     eq(regen.status, 404, 'backup codes regen endpoint is gone');
+
     const login = await api(world, '/api/auth/login', {
       method: 'POST',
-      body: { login: u2fa.username, password: u2fa.password },
+      body: { login: nb.username, password: nb.password },
     });
     eq(login.status, 200, 'password login');
     eq(login.data.mfaRequired, true, 'mfaRequired');
@@ -107,11 +124,22 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
       body: { challengeId, challengeToken, backupCode: 'AAAAA-BBBBB' },
     });
     eq(fake.status, 401, 'backupCode alone is not accepted at login');
-    // TOTP still completes the challenge.
-    const step = Math.floor(Date.now() / 30000) + 2;
+
+    // TOTP still completes a challenge (fresh challenge after the failed attempt).
+    const login2 = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: nb.username, password: nb.password },
+    });
+    eq(login2.status, 200, 'password login 2');
+    const ch2 = login2.data;
+    const stepB1 = stepB0 + 1;
     const ok = await api(world, '/api/auth/login/2fa', {
       method: 'POST',
-      body: { challengeId, challengeToken, code: totpCode(secret, step * 30000) },
+      body: {
+        challengeId: ch2.challengeId,
+        challengeToken: ch2.challengeToken,
+        code: totpCode(secretB, stepB1 * 30000),
+      },
     });
     eq(ok.status, 200, 'TOTP login still works');
     assert(ok.data.token, 'TOTP token missing');

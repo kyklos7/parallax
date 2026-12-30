@@ -27,6 +27,12 @@ async function openSettings(page) {
   await page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
 }
 
+async function openServerSettings33(page, guildName) {
+  await page.locator(`.rail-guild[title="${guildName}"]`).click({ button: 'right' });
+  await page.locator('.context-menu-item', { hasText: 'Server Settings' }).click();
+  await page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 10000 });
+}
+
 async function sendComposer(page, text) {
   const ta = page.locator('textarea[aria-label^="Message #"]').first();
   await ta.click();
@@ -478,7 +484,7 @@ export default async function finalUiSuite({ world, browser, t }) {
     const guild = await createGuild(world, owner, 'F10 Onboarding');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
-      await openServerSettings(p.page, guild.name);
+      await openServerSettings33(p.page, guild.name);
       const nav = await p.page.locator('.settings-nav-item').allInnerTexts();
       assert(!nav.some((t) => /Enable Community/i.test(t)), `Enable Community tab present: ${JSON.stringify(nav)}`);
       assert(!nav.some((t) => /^Onboarding$/i.test(t.trim())), `Onboarding tab present: ${JSON.stringify(nav)}`);
@@ -493,7 +499,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       await sleep(800);
       eq(await p.page.locator('[data-testid="server-guide-page"]').count(), 0, 'Server Guide page removed');
       // Access page keeps Server Rules and shows no join-mode cards or application UI.
-      await openServerSettings(p.page, guild.name);
+      await openServerSettings33(p.page, guild.name);
       await p.page.locator('.settings-nav-item', { hasText: 'Access' }).click();
       await p.page.waitForSelector('.access-page', { timeout: 10000 });
       eq(await p.page.locator('.sa-join-card, .sa-join-cards, .sa-apply-profile, .sa-preview-link').count(), 0, 'join-mode cards / application UI gone');

@@ -3,21 +3,9 @@ import { fetchAppDirectory, fetchDiscoveryGuild, joinDiscoveredGuild, mediaUrl, 
 import { ParallaxMark, SearchIcon, Spinner } from '../icons.jsx';
 import { colorFor } from '../Avatar.jsx';
 
-const SERVERS_TABS = ['Home', 'Gaming', 'Music', 'Entertainment', 'Science & Tech', 'Education', 'Student Hubs'];
-const APPS_TABS = ['Featured', 'Games', 'Entertainment', 'Moderation and Tools', 'Social', 'Utilities'];
 const HERO_COPY = {
-  Home: ['FIND YOUR COMMUNITY ON PARALLAX', "From gaming, to music, to learning, there's a place for you."],
-  Gaming: ['GAMING', 'Join servers for your favorite games and meet players who play them.'],
-  Music: ['MUSIC', 'Talk about the artists you love, share playlists and discover new sounds.'],
-  Entertainment: ['ENTERTAINMENT', 'Watch videos, listen to music, and share moments together.'],
-  'Science & Tech': ['SCIENCE & TECH', 'Discuss the latest in science, code, hardware and the web.'],
-  Education: ['EDUCATION', 'Study groups, classrooms and communities that teach and learn together.'],
-  'Student Hubs': ['STUDENT HUBS', 'Find your campus community and the people in your classes.'],
-  Featured: ['FEATURED APPS', 'Apps and bots that bring your server to life.'],
-  Games: ['GAMES', 'Jump into solo puzzles, party games, competitive showdowns, and more.'],
-  'Moderation and Tools': ['MODERATION AND TOOLS', 'Keep your server organized, safe and easy to run.'],
-  Social: ['SOCIAL', 'Meet new people and grow your community.'],
-  Utilities: ['UTILITIES', 'Utilities that help your server do more.'],
+  servers: ['FIND YOUR COMMUNITY ON PARALLAX', "From gaming, to music, to learning, there's a place for you."],
+  apps: ['APPS AND BOTS', 'Apps and bots that bring your server to life.'],
 };
 
 function onlineCount(g) {
@@ -46,20 +34,17 @@ function GuildIcon({ guild, size = 56 }) {
 export default function DiscoveryView({ navigate, user, toast }) {
   const [q, setQ] = useState('');
   const [rail, setRail] = useState('servers'); // 'servers' | 'apps'
-  const [serverTab, setServerTab] = useState('Home');
-  const [appsTab, setAppsTab] = useState('Featured');
-  const [tag, setTag] = useState('');
   const [state, setState] = useState({ loading: true, guilds: [], total: 0, error: '' });
   const [apps, setApps] = useState({ loading: false, list: [], error: '' });
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
-  const category = serverTab === 'Home' ? '' : serverTab;
+  const category = '';
 
   const load = useCallback(async (params) => {
     setState((prev) => ({ ...prev, loading: true, error: '' }));
     try {
-      const data = await searchDiscovery({ q: params.q, category: params.category, tag: params.tag, limit: 48 });
+      const data = await searchDiscovery({ q: params.q, category: '', limit: 48 });
       setState({ loading: false, guilds: data.guilds || [], total: data.total || 0, error: '' });
     } catch (err) {
       setState({ loading: false, guilds: [], total: 0, error: err.message || 'Could not load the directory' });
@@ -68,18 +53,16 @@ export default function DiscoveryView({ navigate, user, toast }) {
 
   useEffect(() => {
     if (rail !== 'servers') return;
-    load({ q, category, tag });
+    load({ q });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, category, rail]);
+  }, [load, rail]);
 
-  // Apps side of Discovery: community bots from the app directory, filtered by
-  // the selected category tab (Featured = unfiltered).
-  const appCategory = appsTab === 'Featured' ? '' : appsTab;
+  // Apps side of Discovery: community bots from the app directory (unfiltered).
   useEffect(() => {
     if (rail !== 'apps') return undefined;
     let alive = true;
     setApps((prev) => ({ ...prev, loading: true, error: '' }));
-    fetchAppDirectory(q.trim() || undefined, appCategory || undefined)
+    fetchAppDirectory(q.trim() || undefined)
       .then((list) => {
         if (alive) setApps({ loading: false, list: Array.isArray(list) ? list : [], error: '' });
       })
@@ -89,11 +72,11 @@ export default function DiscoveryView({ navigate, user, toast }) {
     return () => {
       alive = false;
     };
-  }, [rail, q, appCategory]);
+  }, [rail, q]);
 
   function submitSearch(e) {
     e.preventDefault();
-    load({ q, category, tag });
+    load({ q });
   }
 
   async function openDetail(guild) {
@@ -171,27 +154,6 @@ export default function DiscoveryView({ navigate, user, toast }) {
         </aside>
         <div className="discover-main">
           <div className="discover-topbar">
-            <div className="discover-tabs" role="tablist" aria-label={rail === 'apps' ? 'App categories' : 'Server categories'}>
-              {(rail === 'apps' ? APPS_TABS : SERVERS_TABS).map((c) => {
-                const activeTab = rail === 'apps' ? appsTab : serverTab;
-                const isActive = activeTab === c;
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    className={`discover-top-tab ${isActive ? 'active' : ''}`}
-                    onClick={() => {
-                      if (rail === 'apps') setAppsTab(c);
-                      else setServerTab(c);
-                    }}
-                  >
-                    {c}
-                  </button>
-                );
-              })}
-            </div>
             <form className="discover-search" onSubmit={submitSearch}>
               <span className="discover-search-icon" aria-hidden="true"><SearchIcon size={14} /></span>
               <input
@@ -199,13 +161,6 @@ export default function DiscoveryView({ navigate, user, toast }) {
                 placeholder="Search"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-              />
-              <input
-                aria-label="Filter by tag"
-                placeholder="Tag"
-                className="discover-tag-input"
-                value={tag}
-                onChange={(e) => setTag(e.target.value)}
               />
               <button type="submit" className="btn btn-primary btn-small">
                 Search
@@ -215,8 +170,8 @@ export default function DiscoveryView({ navigate, user, toast }) {
 
           <section className="discover-hero">
             <div className="discover-hero-inner">
-              <h1>{(HERO_COPY[rail === 'apps' ? appsTab : serverTab] || HERO_COPY.Home)[0]}</h1>
-              <p>{(HERO_COPY[rail === 'apps' ? appsTab : serverTab] || HERO_COPY.Home)[1]}</p>
+              <h1>{HERO_COPY[rail][0]}</h1>
+              <p>{HERO_COPY[rail][1]}</p>
             </div>
           </section>
 
@@ -275,7 +230,7 @@ export default function DiscoveryView({ navigate, user, toast }) {
           ) : (
           <main className="discover-grid-wrap">
         {state.error ? <div className="auth-error">{state.error}</div> : null}
-        {!category && !q && !tag && state.guilds.length ? (
+        {!q && state.guilds.length ? (
           <section className="discover-featured" aria-label="Featured servers">
             <h2 className="discover-section-title">Featured Servers</h2>
             <div className="discover-featured-grid">

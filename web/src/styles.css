@@ -15906,3 +15906,87 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   color: var(--accent, #5865f2);
   font-weight: 700;
 }
+
+/* BE: Discover layout — app shell scrolls the main column under a sticky topbar */
+.discover-page {
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.discover-head {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 2;
+}
+.discover-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.discover-rail {
+  overflow-y: auto;
+}
+.discover-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+.discover-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 8px 20px;
+  background: var(--low, var(--frame));
+}
+.discover-topbar .discover-search {
+  margin: 0 0 0 auto;
+  width: 100%;
+  max-width: 420px;
+  flex-wrap: nowrap;
+}
+.discover-topbar .discover-search input {
+  min-width: 0;
+  padding: 8px 10px;
+}
+.discover-hero {
+  flex: 0 0 auto;
+  padding: 40px 48px 26px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.06));
+}
+.discover-hero h1 {
+  font-size: 38px;
+}
+.discover-main .discover-grid-wrap {
+  flex: 0 0 auto;
+  max-width: none;
+  padding: 18px 28px 60px;
+}
+.discover-section-title {
+  margin-top: 4px;
+}
+@media (max-width: 860px) {
+  .discover-page {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  .discover-body {
+    flex-direction: column;
+    overflow: visible;
+  }
+  .discover-main {
+    overflow: visible;
+  }
+  .discover-topbar .discover-search {
+    max-width: none;
+  }
+}

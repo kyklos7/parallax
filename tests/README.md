@@ -20,8 +20,21 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~5-6 minutes for the full 37-suite run
-(345 checks; green baseline **344 passed, 1 skipped**). Browser checks can flake under load; re-run a
-failing suite alone with `QA_ONLY=NN` before treating it as a regression.
+(345 checks; green baseline **344 passed, 1 skipped**).
+
+Browser checks wait on conditions, not sleeps. The app root exposes its gateway
+state (`.app[data-ws-status="connected"][data-ws-ready="1"][data-booted="1"]`),
+and `waitGatewayReady` / `waitMemberRow` / `waitForCondition` in
+`tests/lib/helpers.mjs` poll that DOM/API assertion with a generous timeout.
+Make sure the gateway has processed its `READY` frame before asserting on
+presence, member rows, unread badges or DM header status. Suite 27 records
+toasts with a `MutationObserver` (`installToastRecorder` /
+`waitRecordedToast`) so 4 s auto-dismiss toasts are never missed under load, and
+waits for the crosspost response before checking the crossposted copy. If a
+branch adds an async server push, subscribe to or poll for the event rather than
+adding a fixed timeout. Re-run a failing suite alone with `QA_ONLY=NN` before
+treating it as a regression; suite 02 depends on suite 01's seeded world
+(`world.tokens.A`).
 
 Standalone scripts:
 

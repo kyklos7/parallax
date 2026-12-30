@@ -20,7 +20,7 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~5-6 minutes for the full 37-suite run
-(343 checks; green baseline **342 passed, 1 skipped**). Browser checks can flake under load; re-run a
+(345 checks; green baseline **344 passed, 1 skipped**). Browser checks can flake under load; re-run a
 failing suite alone with `QA_ONLY=NN` before treating it as a regression.
 
 Standalone scripts:
@@ -290,7 +290,10 @@ Node lookup table (`tests/lib/net.mjs`).
     offline gateway queue → reconnect flush; event-end WS
     `GUILD_SCHEDULED_EVENT_NOTIFY kind=end` (inbox removed, 404);
     `POST /api/auth/refresh` fresh
-    token same `sid`, old token valid, bad token 401, bot 403. Tags: F10b.
+    token same `sid`, old token valid, bad token 401, bot 403; emoji picker defaults
+    to server emojis only (unicode through search, composer + reaction picker);
+    channel menu has no favorites/Set Channel Status, voice status line removed,
+    channel `status` field/API/permission bit dropped. Tags: F10b.
 
 ## Suites 36-37 (added after the original 35-suite list)
 

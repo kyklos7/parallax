@@ -530,15 +530,14 @@ export default async function finalUiSuite({ world, browser, t }) {
       const preview = p.page.locator('[data-testid="bio-preview"]');
       await preview.waitFor({ timeout: 8000 });
       await preview.locator('strong', { hasText: 'QA bold bio' }).waitFor({ timeout: 5000 });
-      const progress = p.page.locator('[data-testid="badge-progress"]');
-      await progress.waitFor({ timeout: 8000 });
-      includes(await progress.innerText(), '/5', 'badge progress slots');
+      // Badges are earned-only now: read-only earned grid, no directory/progress slots.
+      await p.page.waitForSelector('[data-testid="badges-earned-grid"]', { timeout: 8000 });
       // Video Background and device selects are gone from the Voice & Video pane.
       await p.page.click('.settings-nav-item:has-text("Voice & Video")');
       await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 8000 });
       eq(await p.page.locator('[data-testid="video-background-settings"]').count(), 0, 'Video Background removed');
       eq(await p.page.locator('[data-testid="vv-camera-select"]').count(), 0, 'camera device select removed');
-      return 'bio markdown preview rendered; badge progress shows x/5 slots; Video Background + camera select removed';
+      return 'bio markdown preview rendered; earned badges grid shown; Video Background + camera select removed';
     } finally {
       await p.ctx.close();
     }

@@ -264,10 +264,19 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     eq(filtered.status, 200, 'filtered directory');
     assert(filtered.data.some((a) => a.id === games.data.app.id), 'Games filter includes games app');
     assert(filtered.data.every((a) => a.category === 'Games'), 'Games filter only returns Games apps');
-    assert(!filtered.data.some((a) => a.id === utility.data.app.id), 'Games filter excludes other-category app');
-    const other = await api(world, `/api/apps?category=${encodeURIComponent(utility.data.app.category)}`);
+    // A default-category app may randomly land in Games; pick the first
+    // category that differs from Games so the exclusion assertion always holds.
+    // A default-category app can land on any of the five slugs (including
+    // Games), so only assert exclusion from Games when the slug differs.
+    const defCat = utility.data.app.category;
+    if (defCat !== 'Games') {
+      assert(!filtered.data.some((a) => a.id === utility.data.app.id), 'Games filter excludes other-category app');
+    }
+    const other = await api(world, `/api/apps?category=${encodeURIComponent(defCat)}`);
     assert(other.data.some((a) => a.id === utility.data.app.id), 'matching tab includes app');
-    assert(!other.data.some((a) => a.id === games.data.app.id), 'other tab excludes games app');
+    if (defCat !== 'Games') {
+      assert(!other.data.some((a) => a.id === games.data.app.id), 'other tab excludes games app');
+    }
     const counts = {};
     for (const cat of ['Games', 'Entertainment', 'Moderation and Tools', 'Social', 'Utilities']) {
       const res = await api(world, `/api/apps?category=${encodeURIComponent(cat)}`);

@@ -14094,50 +14094,11 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 /* Community wizard */
 .community-wizard { max-width: 900px; margin: 0 auto; padding-bottom: 56px; }
 
-/* Server Web Page */
-.wp-layout { display: grid; grid-template-columns: 1fr 230px; gap: 28px; align-items: start; }
-.wp-checking { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; height: 150px; border-radius: 8px; background: var(--modal, #2b2d31); margin: 8px 0 16px; }
-.wp-checking-title { font-size: 13px; font-weight: 600; color: var(--text-strong); }
-.wp-checking-dots { display: flex; gap: 6px; }
-.wp-checking-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--brand, #5865f2); animation: wp-dot 1s infinite ease-in-out; }
-.wp-checking-dots span:nth-child(2) { animation-delay: 0.15s; }
-.wp-checking-dots span:nth-child(3) { animation-delay: 0.3s; }
-@keyframes wp-dot { 0%, 100% { opacity: 0.25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
-.wp-ok { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 8px; background: rgba(59, 165, 92, 0.15); color: #57f287; font-size: 13px; margin: 8px 0 16px; }
-.wp-not-discoverable { border-radius: 8px; background: var(--modal, #2b2d31); overflow: hidden; margin: 8px 0 16px; }
-.wp-nd-head { display: flex; gap: 12px; padding: 16px; background: rgba(0, 0, 0, 0.25); }
-.wp-nd-icon { font-size: 22px; }
-.wp-nd-head strong { display: block; font-size: 14px; color: var(--text-strong); margin-bottom: 4px; }
-.wp-nd-head p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-.wp-req-list { padding: 6px 16px 10px; }
-.wp-req { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.wp-req:last-child { border-bottom: 0; }
-.wp-req strong { display: block; font-size: 13px; color: var(--text-strong); }
-.wp-req small { font-size: 11px; line-height: 1.4; color: var(--muted); }
-.wp-req-icon { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; flex: none; margin-top: 1px; }
-.wp-req-ok { background: var(--brand, #5865f2); color: #fff; }
-.wp-req-bad { background: #f23f43; color: #fff; }
-.wp-req-warn { background: #faa81a; color: #111; }
-.wp-select { width: 100%; padding: 10px 12px; border-radius: 6px; background: var(--input-bg, #1e1f22); border: 1px solid var(--border-strong, #1e1f22); color: var(--text-strong); font-size: 13px; margin-bottom: 6px; }
-.wp-cover-block { display: flex; gap: 16px; align-items: flex-start; margin-top: 16px; }
-.wp-cover-block > div:first-child { flex: 1; }
-.wp-cover-preview { width: 170px; height: 96px; border-radius: 8px; background: var(--modal, #2b2d31); display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 30px; flex: none; }
-.wp-cover-preview img { width: 100%; height: 100%; object-fit: cover; }
-.wp-side { padding-top: 4px; }
-.wp-side-title { font-size: 14px; font-weight: 700; color: var(--text-strong); margin-bottom: 12px; }
-.wp-side-row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; font-size: 13px; }
-.wp-side-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border-strong, #4e5058); }
-.wp-side-dot.done { border-color: var(--brand, #5865f2); background: var(--brand, #5865f2); }
-
 /* Insights */
-.wp-info-note { display: flex; gap: 8px; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(88, 101, 242, 0.45); background: rgba(88, 101, 242, 0.1); font-size: 12px; line-height: 1.45; color: var(--text-normal); margin: 12px 0 16px; }
-.wp-info-note span:first-child { color: #6d80ff; font-weight: 700; }
 .ins-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
 .ins-stat { padding: 14px; border-radius: 8px; background: var(--modal, #2b2d31); text-align: center; }
 .ins-stat-value { font-size: 22px; font-weight: 800; color: var(--text-strong); }
 .ins-stat-label { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.ins-hosted { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 20px; border-radius: 8px; background: var(--modal, #2b2d31); text-align: center; }
-.ins-hosted p { margin: 0; font-size: 13px; color: var(--text-normal); max-width: 380px; }
 
 /* Bans */
 .bans-search-row { display: flex; gap: 10px; margin: 12px 0 16px; }

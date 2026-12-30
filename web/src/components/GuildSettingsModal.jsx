@@ -68,7 +68,6 @@ import IntegrationsTab from './IntegrationsTab.jsx';
 import {
   AccessPage,
   ServerInsightsPage,
-  ServerWebPage,
 } from './ServerAdminPages.jsx';
 import {
   AUDIT_ACTIONS,
@@ -4064,7 +4063,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'bans', label: 'Bans', group: 'Moderation', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
     { id: 'automod', label: 'AutoMod', group: 'Moderation', icon: <CheckIcon size={18} />, show: canManage },
     { id: 'insights', label: 'Server Insights', group: '', icon: <StarIcon size={18} />, show: canManage && hasPerm(myPerms, 19) },
-    { id: 'webpage', label: 'Server Web Page', group: '', icon: <LinkIcon size={18} />, show: canManage },
   ].filter((t) => t.show);
 
   useEffect(() => {
@@ -4128,9 +4126,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     } else if (section === 'access') {
       content = <AccessPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'insights') {
-      content = <ServerInsightsPage guild={g} myPerms={myPerms} toast={toast} />;
-    } else if (section === 'webpage') {
-      content = <ServerWebPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
+      content = <ServerInsightsPage guild={g} myPerms={myPerms} />;
     }
   }
 

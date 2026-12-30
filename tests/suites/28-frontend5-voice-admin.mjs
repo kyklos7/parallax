@@ -1095,6 +1095,14 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await ownerPage.page.locator(`.rail-guild[title="${guild.name}"]`).click({ button: 'right' });
       await ownerPage.page.locator('.context-menu-item', { hasText: 'Server Settings' }).click();
       await ownerPage.page.waitForSelector('.settings-card[aria-label="Server settings"]', { timeout: 10000 });
+      const serverNav = await ownerPage.page.locator('.settings-nav').innerText();
+      if (/Server Web Page/i.test(serverNav)) throw new Error('Server Web Page tab still in Server Settings');
+      await ownerPage.page.click('.settings-nav-item:has-text("Server Insights")');
+      await ownerPage.page.waitForSelector('.insights-tab', { timeout: 10000 });
+      const insText = await ownerPage.page.locator('.insights-tab').innerText();
+      if (/separate website|isn.t quite ready|full insights|Go to Server Insights/i.test(insText)) {
+        throw new Error('Server Insights still shows hosted-site or "not ready" copy');
+      }
       await ownerPage.page.click('.settings-nav-item:has-text("AutoMod")');
       await ownerPage.page.waitForSelector('.automod-tab', { timeout: 10000 });
       await ownerPage.page.locator('.am-rule', { hasText: ruleName }).waitFor({ timeout: 10000 });

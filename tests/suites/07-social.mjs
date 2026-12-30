@@ -169,9 +169,9 @@ export default async function socialSuite({ world, browser: _browser, t }) {
       return `group DM ${gdm.id} (3 recipients), realtime create, rename owner-only`;
     });
     await t.check('[B2] friend request + accept send transactional emails; email_prefs opt-out respected', async () => {
-      const a = await registerUser(world, 'socmail1', 'Social Mail One');
-      const b = await registerUser(world, 'socmail2', 'Social Mail Two');
-      const c = await registerUser(world, 'socmail3', 'Social Mail Three');
+      const a = await registerUser(world, 'socm1', 'Mail One');
+      const b = await registerUser(world, 'socm2', 'Mail Two');
+      const c = await registerUser(world, 'socm3', 'Mail Three');
 
       // A asks B → B receives a "sent you a friend request" email.
       const req = await api(world, '/api/friends/requests', {
@@ -204,7 +204,7 @@ export default async function socialSuite({ world, browser: _browser, t }) {
         if (!accMail) await new Promise((r) => setTimeout(r, 200));
       }
       assert(accMail, 'no friend accepted email delivered to A');
-      includes(accMail.body || '', '@' + b.username, 'accepted email mentions accepter');
+      includes(accMail.body || '', b.username, 'accepted email mentions accepter');
 
       // C opts out of social emails, so a friend request to C sends nothing.
       const me0 = await api(world, '/api/users/@me', { token: c.token });

@@ -255,8 +255,6 @@ export default async function frontend4Suite({ world, browser, t }) {
       if (!/Enable Desktop Notifications/i.test(text)) throw new Error('desktop notification toggle missing');
       if (!/Friends come online/i.test(text)) throw new Error('friends online toggle missing');
       if (!/Communication Emails/i.test(text)) throw new Error('email preferences missing');
-      await p.page.keyboard.press('Escape');
-      await sleep(200);
       // Voice & Video has no Sounds settings tab.
       await p.page.click('.settings-nav-item:has-text("Voice & Video")');
       await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 10000 });

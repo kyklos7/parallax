@@ -192,7 +192,7 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       );
       await clickMenu(p.page, /^Publish$/);
       const publishRes = await publishResp;
-      eq(publishRes.status(), 200, 'crosspost API status');
+      eq(publishRes.status(), 201, 'crosspost API status');
       await waitRecordedToast(p.page, 'Published');
 
       const targetMsgs = await api(world, `/api/channels/${target.id}/messages?limit=50`, { token: owner.token });

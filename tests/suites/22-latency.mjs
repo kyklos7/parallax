@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { assert, eq } from '../lib/harness.mjs';
-import { api, newPage, waitGatewayReady, waitPresence, waitMemberRow } from '../lib/helpers.mjs';
+import { api, newPage, waitForMessage, waitGatewayReady, waitPresence, waitMemberRow } from '../lib/helpers.mjs';
 import { addMember, createGuild, registerUser } from '../lib/p2.mjs';
 
 const SAMPLE_COUNT = 15;

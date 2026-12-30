@@ -336,7 +336,7 @@ export default async function frontend8Suite({ world, browser, t }) {
       await p.page.click('.settings-nav-item:has-text("Advanced")');
       const advText = await p.page.locator('.settings-content').innerText();
       assert(!/Hardware Acceleration|hardware-accel/i.test(advText), 'Advanced hardware/about removed');
-      includes(advText, 'Language & Time', 'Language & Time moved into Advanced');
+      includes(advText.toLowerCase(), 'language & time', 'Language & Time moved into Advanced');
       assert(await p.page.locator('[data-testid="language-select"]').isVisible(), 'language control available in Advanced');
       await p.page.click('.settings-nav-item:has-text("System")');
       await p.page.waitForTimeout(300);

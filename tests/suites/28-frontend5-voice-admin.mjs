@@ -549,8 +549,13 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.waitForTimeout(600);
       await p.page.locator('[data-testid="members-prune-button"]').click();
       const hint = await p.page.locator('[data-testid="prune-hint"]').innerText();
-      includes(hint, 'Kicks members inactive for the last', 'prune hint copy');
-      includes(hint, 'they must be re-invited', 'prune hint mentions re-invite');
+      const pruneRow = await p.page.locator('.gs-prune-row').innerText();
+      includes(pruneRow, 'Kicks members inactive for the last', 'prune row copy');
+      includes(hint, 'must be re-invited', 'prune hint mentions re-invite');
+
+      const signalsBtn = p.page.locator('.gs-members-table th .gs-th-btn', { hasText: 'Signals' }).first();
+      const signals = await signalsBtn.getAttribute('aria-label');
+      includes(signals || '', 'bot', 'Signals header tooltip/aria describes flags');
 
       const row = p.page.locator('tr.gs-member-row', { hasText: `M4c Invitee` }).first();
       await row.waitFor({ timeout: 10000 });
@@ -564,10 +569,6 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       assert(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1440 && box.y + box.height <= 900, `row menu should be positioned within viewport: ${JSON.stringify(box)}`);
       const items = await p.page.locator('.gs-row-menu .gs-row-menu-item').allInnerTexts();
       assert(items.some((t) => /Timeout/.test(t)) && items.some((t) => /Kick/.test(t)), `row menu should offer Timeout and Kick: ${items.join(',')}`);
-      await p.page.keyboard.press('Escape');
-
-      const signals = await p.page.locator('.gs-members-table th', { hasText: 'Signals' }).first().getAttribute('aria-label');
-      includes(signals || '', 'bot', 'Signals header tooltip/aria describes flags');
       return `joinMethod: owner=Server Owner, invite=Invite, discovery=Discovery; lastActiveAt ${before} -> ${after.lastActiveAt}; prune hint copy honest; row menu fixed-position visible with Timeout/Kick`;
     } finally {
       await p.ctx.close();

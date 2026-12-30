@@ -431,10 +431,14 @@ function GuildMenuList({ items, onClose, depth = 0, parentClose = null }) {
               onMouseEnter={() => setOpenSub(i)}
               onMouseLeave={() => setOpenSub((v) => (v === i ? null : v))}
               onKeyDown={(e) => {
-                if (e.key === 'Escape' && open) {
+                if (e.key !== 'Escape') return;
+                if (open) {
                   e.stopPropagation();
                   setOpenSub(null);
                   e.currentTarget.querySelector(':scope > .guild-menu-item')?.focus();
+                } else if (depth > 0) {
+                  e.stopPropagation();
+                  parentClose?.();
                 }
               }}
             >
@@ -483,7 +487,13 @@ function GuildMenuList({ items, onClose, depth = 0, parentClose = null }) {
                     items={item.children}
                     onClose={onClose}
                     depth={depth + 1}
-                    parentClose={() => setOpenSub(null)}
+                    parentClose={() => {
+                      setOpenSub(null);
+                      requestAnimationFrame(() => {
+                        const wrap = subWrapRefs.current[i];
+                        wrap?.querySelector(':scope > .guild-menu-item')?.focus();
+                      });
+                    }}
                   />
                 </div>
               ) : null}

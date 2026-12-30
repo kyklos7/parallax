@@ -174,6 +174,61 @@ export default async function hotfixSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[HF] submenu hover bridge keeps flyout open and keyboard opens/closes', async () => {
+    const owner = await registerUser(world, 'hf_sub', 'HF Submenu');
+    const guild = await createGuild(world, owner, 'HF Submenu');
+    const p = await openGuild(browser, world, owner.token, guild);
+    try {
+      await p.page.click('button[aria-label="Server menu"]');
+      await p.page.waitForSelector('.guild-menu', { timeout: 5000 });
+      const item = p.page.locator('.guild-menu-item', { hasText: 'Copy Server Info' }).first();
+      await item.hover();
+      await p.page.waitForSelector('.guild-menu-submenu', { timeout: 5000 });
+      const ib = await item.boundingBox();
+      const pb = await p.page.locator('.guild-menu-submenu-panel').first().boundingBox();
+      const gap = pb.x - (ib.x + ib.width);
+      assert(gap >= 0 && gap <= 1, `submenu bridge gap should be 0px, got ${gap}`);
+      const child = p.page.locator('.guild-menu-submenu .guild-menu-item').first();
+      const cb = await child.boundingBox();
+      const sx = ib.x + ib.width - 8;
+      const sy = ib.y + ib.height / 2;
+      const ex = cb.x + 24;
+      const ey = cb.y + cb.height / 2;
+      for (let t = 0; t <= 12; t++) {
+        await p.page.mouse.move(sx + (ex - sx) * (t / 12), sy + (ey - sy) * (t / 12));
+        await p.page.waitForTimeout(15);
+      }
+      await p.page.waitForTimeout(150);
+      eq(await p.page.locator('.guild-menu-submenu').count(), 1, 'submenu stays open while gliding into it');
+      await child.click();
+      await p.page.keyboard.press('Escape');
+      await p.page.waitForTimeout(150);
+      if (!(await p.page.locator('.guild-menu').count())) {
+        await p.page.click('button[aria-label="Server menu"]');
+        await p.page.waitForSelector('.guild-menu', { timeout: 5000 });
+      }
+      const mv = p.page.locator('.guild-menu-item', { hasText: 'Move to...' }).first();
+      await mv.focus();
+      await p.page.keyboard.press('ArrowRight');
+      await p.page.waitForTimeout(200);
+      eq(await p.page.locator('.guild-menu-submenu').count(), 1, 'ArrowRight opens submenu');
+      includes(
+        await p.page.evaluate(() => document.activeElement?.textContent || ''),
+        'Folder',
+        'focus moves into submenu'
+      );
+      await p.page.keyboard.press('ArrowRight');
+      await p.page.waitForTimeout(200);
+      eq(await p.page.locator('.guild-menu-submenu').count(), 2, 'nested submenu opens');
+      await p.page.keyboard.press('Escape');
+      await p.page.waitForTimeout(150);
+      eq(await p.page.locator('.guild-menu-submenu').count(), 1, 'Escape closes only the nested submenu');
+      return `zero-gap bridge (${gap}px), hover glide keeps submenu open, ArrowRight/Escape keyboard nav`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[HF] server menu Notification Settings opens guild modal, persists level, refreshes hint', async () => {
     const owner = await registerUser(world, 'hf_notif', 'HF Notif');
     const guild = await createGuild(world, owner, 'HF Notif');

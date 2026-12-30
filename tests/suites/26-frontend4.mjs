@@ -201,6 +201,39 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] settings: one email instance with in-place Reveal toggle', async () => {
+    const u = await registerUser(world, 'ui4mail', 'UI4 Email');
+    const p = await newPage(browser, { token: u.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("My Account")');
+      await p.page.waitForSelector('.us-account-info', { timeout: 10000 });
+      const content = await p.page.locator('.settings-content').innerText();
+      const emailCount = (content.match(new RegExp(u.email.replace(/[.+]/g, '\\$&'), 'g')) || []).length;
+      eq(emailCount, 0, 'full email not shown before Reveal');
+      if (/^\s*EMAIL\s*$/m.test(content)) throw new Error('second EMAIL block still present in Account Info');
+      eq(await p.page.locator('.us-email-state').count(), 1, 'single email verification chip');
+      const val = p.page.locator('[data-testid="account-email-value"]');
+      const masked = await val.innerText();
+      assert(masked.startsWith('••••••••'), `email should start masked, got ${masked}`);
+      const revealBtn = p.page.locator('.us-reveal').first();
+      await revealBtn.click();
+      eq(await val.innerText(), u.email, 'Reveal shows full email in place');
+      eq((await revealBtn.innerText()).trim(), 'Hide', 'button label toggles to Hide');
+      await revealBtn.click();
+      eq(await val.innerText(), masked, 'Hide restores the mask');
+      // The email must appear only once in Password & Security (no second email block).
+      const secText = await p.page.locator('.settings-content').innerText();
+      const secEmail = (secText.match(/Send Verification Email|Not verified yet|No email on file/g) || []).length;
+      eq(secEmail, 0, 'no second email block below password');
+      return `single email row; Reveal/Hide toggles ${masked} ↔ full address`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] passkey registration with CDP virtual authenticator + passkey sign-in', async () => {
     const pkUser = await registerUser(world, 'ui4pk', 'UI4 Passkey');
     const p = await newPage(browser, { token: pkUser.token });

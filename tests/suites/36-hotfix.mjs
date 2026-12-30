@@ -173,4 +173,57 @@ export default async function hotfixSuite({ world, browser, t }) {
       await p.ctx.close();
     }
   });
+
+  await t.check('[HF] server menu Notification Settings opens guild modal, persists level, refreshes hint', async () => {
+    const owner = await registerUser(world, 'hf_notif', 'HF Notif');
+    const guild = await createGuild(world, owner, 'HF Notif');
+    const p = await openGuild(browser, world, owner.token, guild);
+    try {
+      const errs = [];
+      p.page.on('pageerror', (e) => errs.push(String(e)));
+      await p.page.click('button[aria-label="Server menu"]');
+      await p.page.waitForSelector('.guild-menu', { timeout: 5000 });
+      eq(
+        await p.page.locator('.guild-menu-item', { hasText: 'Notification Settings' }).locator('.guild-menu-subtext').innerText(),
+        'All Messages',
+        'initial notification hint'
+      );
+      await p.page.locator('.guild-menu-item', { hasText: 'Notification Settings' }).click();
+      const flyout = p.page.locator('.notif-flyout');
+      await flyout.waitFor({ timeout: 5000 });
+      await p.page.waitForTimeout(500);
+      eq(await flyout.count(), 1, 'guild notification modal stays open after menu click');
+      includes(await flyout.locator('.notif-flyout-sub').innerText(), guild.name, 'guild notification modal shows server name');
+      eq(await flyout.locator('input[type=radio]').count(), 3, 'three notification levels');
+      eq(errs.length, 0, `no page errors: ${errs[0] || ''}`);
+      await flyout.locator('.notif-level', { hasText: 'Only @mentions' }).click();
+      await p.page.waitForTimeout(700);
+      const res = await api(world, '/api/users/@me/notification-settings', { token: owner.token });
+      const g = (res.data?.guilds || []).find((x) => String(x.id) === String(guild.id));
+      eq(g?.level, 'mentions', 'guild level persisted');
+      await flyout.locator('.modal-close').click();
+      await flyout.waitFor({ state: 'detached', timeout: 5000 }).catch(() => {});
+      eq(await flyout.count(), 0, 'modal closes');
+      await p.page.click('button[aria-label="Server menu"]');
+      await p.page.waitForSelector('.guild-menu', { timeout: 5000 });
+      eq(
+        await p.page.locator('.guild-menu-item', { hasText: 'Notification Settings' }).locator('.guild-menu-subtext').innerText(),
+        'Only @mentions',
+        'hint refreshed after save'
+      );
+      await p.page.locator('.guild-menu-item', { hasText: 'Notification Settings' }).click();
+      await flyout.waitFor({ timeout: 5000 });
+      eq(
+        await flyout.locator('input[type=radio]:checked').getAttribute('value'),
+        'mentions',
+        'reopening shows saved level'
+      );
+      // channel-scoped flyout still opens from the DM menu path helper
+      await flyout.locator('.modal-close').click();
+      await p.page.keyboard.press('Escape');
+      return 'menu Notification Settings opens guild modal, Only @mentions persists, hint and reopen agree';
+    } finally {
+      await p.ctx.close();
+    }
+  });
 }

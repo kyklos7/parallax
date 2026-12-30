@@ -744,8 +744,10 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       assert(!/Share your activity/i.test(privacyText), 'Share your activity row still present');
       assert(!/Display current activity as a status message/i.test(privacyText), 'current activity row still present');
       assert(!/Sync your activity to your profile/i.test(privacyText), 'sync activity row still present');
-      assert(!/Message Requests/i.test(privacyText), 'Message Requests block still in Privacy & Safety');
-      assert(!/My Reports/i.test(privacyText), 'My Reports block still in Privacy & Safety');
+      const heads = await p.page.$$eval('.settings-content .settings-subhead', (els) => els.map((e) => (e.textContent || '').trim()));
+      assert(!heads.includes('Message Requests'), 'Message Requests block still in Privacy & Safety');
+      assert(!heads.includes('My Reports'), 'My Reports block still in Privacy & Safety');
+      assert(!privacyText.includes('No pending message requests.'), 'Message Requests empty state still present');
       eq(await p.page.locator('[data-testid="activity-privacy-card"]').count(), 0, 'activity-privacy-card gone');
       await p.page.keyboard.press('Escape');
       await sleep(300);

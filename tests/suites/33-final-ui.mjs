@@ -481,7 +481,7 @@ export default async function finalUiSuite({ world, browser, t }) {
 
   await t.check('[F10] community/onboarding removed: no Enable Community/Onboarding tabs, no Server Guide page', async () => {
     const owner = await registerUser(world, 'f10ro', 'F10 Onboard');
-    const guild = await createGuild(world, owner, 'F10 Onboarding');
+    const guild = await createGuild(world, owner, 'F10 Access Cleanup');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       await openServerSettings33(p.page, guild.name);
@@ -494,18 +494,17 @@ export default async function finalUiSuite({ world, browser, t }) {
       const prof = await p.page.locator('.settings-content').innerText();
       assert(!/Enable Community/i.test(prof), 'Enable Community row still in Server Profile');
       assert(!/onboarding/i.test(prof), 'onboarding wording still in Server Profile');
-      // The Server Guide page is gone.
-      await p.page.goto(`${world.web}/guide/${guild.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await sleep(800);
-      eq(await p.page.locator('[data-testid="server-guide-page"]').count(), 0, 'Server Guide page removed');
       // Access page keeps Server Rules and shows no join-mode cards or application UI.
-      await openServerSettings33(p.page, guild.name);
       await p.page.locator('.settings-nav-item', { hasText: 'Access' }).click();
       await p.page.waitForSelector('.access-page', { timeout: 10000 });
       eq(await p.page.locator('.sa-join-card, .sa-join-cards, .sa-apply-profile, .sa-preview-link').count(), 0, 'join-mode cards / application UI gone');
       const access = await p.page.locator('.access-page').innerText();
       includes(access, 'Server Rules', 'Server Rules kept on Access');
       assert(!/Join Application|Apply to Join|How can people join/i.test(access), 'application/join-mode copy still on Access');
+      // The Server Guide page is gone.
+      await p.page.goto(`${world.web}/guide/${guild.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await sleep(800);
+      eq(await p.page.locator('[data-testid="server-guide-page"]').count(), 0, 'Server Guide page removed');
       return 'Enable Community/Onboarding tabs + Server Profile row removed; /guide gone; Access = Server Rules only';
     } finally {
       await p.ctx.close();

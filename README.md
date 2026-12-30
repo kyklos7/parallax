@@ -25,24 +25,27 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   search (full-text with filters), threads + threads inbox, forums, and announcement
   follow/crosspost.
 - **Voice, video & screen share:** WebRTC mesh calls with mute/deafen, push-to-talk and voice
-  activity, input/output device pickers and mic test, participant tiles with speaking rings,
-  camera on/off and backgrounds, Go Live screen share with picker and viewer controls, stage
-  channels (audience/speaker, raise hand), DM and group-DM calls, soundboard playback in call,
-  voice regions + connection stats, and p2p DTLS-SRTP with safety-code verification. TURN is
-  available for relay (`TURN_URL` / `TURN_SECRET`).
-- **Social:** friends (requests, notes, privacy rules), DMs, group DMs (up to 25), message
-  requests, blocks, presence (online/idle/dnd/invisible), custom status with expiry, profiles
+  activity, mic test + level meter, participant tiles with speaking rings, camera on/off,
+  Go Live screen share with picker and viewer controls, stage channels (audience/speaker,
+  raise hand), DM and group-DM calls, soundboard playback in call, RTT/jitter/loss connection
+  stats, and p2p DTLS-SRTP with safety-code verification. TURN is available for relay
+  (`TURN_URL` / `TURN_SECRET`).
+- **Social:** friends (requests, notes, privacy rules, transactional email on request and
+  accept), DMs, group DMs (up to 25), blocks, presence (online/idle/dnd/invisible), custom status with expiry, profiles
   with one global profile (avatar/banner/bio), earned badges, connections, profile widgets/effects and
   the multi-account switcher (Switch Accounts / Manage Accounts in the user panel, switch
   without re-login).
 - **Server administration:** roles with bitfield permissions + hierarchy, channel overwrites,
-  kick/ban/timeout, audit log, AutoMod rules (mention spam + spam detection, with block/alert/timeout actions), server rules (accept-before-posting gate: scrollable rules list must be read to the bottom before accepting; the gate also appears at join time),
+  kick/ban/timeout (device-associated accounts are moderated together — see Auth), audit log,
+  AutoMod rules (mention spam + spam detection, with block/alert/timeout actions), server rules (accept-before-posting gate: scrollable rules list must be read to the bottom before accepting; the gate also appears at join time),
   reports, insights, app directory
   + installed apps, webhooks, integrations and the Discover directory (Servers + Apps tabs).
 - **Account & settings:** email+password auth, 2FA (TOTP only, no backup codes), passkeys/WebAuthn,
   QR-code login, sessions/devices, data export, account disable/delete, themes and appearance,
-  accessibility and keybinds, privacy controls, notifications, web push, the What's New
-  changelog panel, and the legal pages (terms, privacy, support).
+  accessibility controls consolidated into Appearance, keybinds, privacy controls, notifications
+  (single condensed page), built-in synthesized UI/notification sounds (Web Audio, default on,
+  no sound settings UI), the What's New changelog panel, and the legal pages (terms, privacy,
+  support).
 - **Out of scope (intentional):** games — including the removed "games the server plays"
   server-profile field (no `guilds.games` column since migration v32) — music/activities,
   boosts (retired, stub returns 410 on write), wishlist, phone verification, date of birth /

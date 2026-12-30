@@ -181,6 +181,7 @@ import {
   patchGuild,
   invokeInteraction,
   fetchGuildApps,
+  fetchRolePreview,
   getToken,
   joinInvite,
   leaveGuild,
@@ -5897,6 +5898,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   }, []);
   const [guildSettingsOpen, setGuildSettingsOpen] = useState(false);
   const [guildSettingsInitialSection, setGuildSettingsInitialSection] = useState(null);
+  // View Server As Role: client-side preview of what a role can see/do.
+  const [rolePreview, setRolePreview] = useState(null);
   const [browseChannelsOpen, setBrowseChannelsOpen] = useState(false);
   const [rulesGate, setRulesGate] = useState(null);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
@@ -5999,7 +6002,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     [guildDetail, user.id]
   );
   const myPerms = useMemo(() => memberPermissions(guildDetail, myMember), [guildDetail, myMember]);
-  const canManageChannels = hasPerm(myPerms, 4);
+  const canManageChannels = hasPerm(myPerms, 4) && !rolePreview;
 
   const wsRef = useRef(null);
   const handlersRef = useRef(null);
@@ -6585,8 +6588,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       clearInterval(timer);
     };
   }, [guildId]);
-  const channels = activeGuild?.channels || [];
+  useEffect(() => {
+    setRolePreview(null);
+  }, [guildId]);
+  const allGuildChannels = activeGuild?.channels || [];
+  const channels = rolePreview
+    ? allGuildChannels.filter((c) => c.type === 4 || rolePreview.channelIds.includes(String(c.id)))
+    : allGuildChannels;
   const activeChannel = channels.find((c) => c.id === channelId) || null;
+  // While previewing as a role, jump to the first channel the role can see.
+  useEffect(() => {
+    if (!rolePreview || !activeGuild || activeChannel) return;
+    const first = channels.find((c) => c.type !== 4 && c.type !== 2 && c.type !== 13);
+    if (first) navigate(`/channels/${activeGuild.id}/${first.id}`, { replace: true });
+  }, [rolePreview, activeGuild, activeChannel, channels, navigate]);
   const activeDm = dmId ? dms.find((c) => c.id === dmId) || null : null;
 
   // Landing on "/" while logged in with servers: open the first channel.
@@ -9736,7 +9751,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     applyRailPrefs(createFolder(railPrefsRef.current, { name: (name || 'Folder').trim().slice(0, 40) || 'Folder', guildIds: [g.id] }));
   }
 
-  const postingBlocked = !!(rulesGate && rulesGate.rules && rulesGate.rules.enabled && rulesGate.guildId === guildId);
+  const rolePreviewNoSend = !!(rolePreview && !hasPerm(rolePreview.permissions, 11));
+  const postingBlocked = !!(rulesGate && rulesGate.rules && rulesGate.rules.enabled && rulesGate.guildId === guildId) || rolePreviewNoSend;
   const showFriends = view === 'friends';
   const showDmSidebar = showFriends || !!dmId;
   const dmOther = activeDm ? dmOthers(activeDm, user)[0] : null;
@@ -10004,12 +10020,12 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   setDrawerOpen(false);
                   navigate(`/channels/${activeGuild.id}/${cid}`);
                 }}
-                onCreateChannel={(parentId) => {
+                onCreateChannel={rolePreview ? undefined : (parentId) => {
                   setChannelType(0);
                   setChannelParent(parentId || null);
                   setModal('channel');
                 }}
-                onCreateVoiceChannel={(parentId) => {
+                onCreateVoiceChannel={rolePreview ? undefined : (parentId) => {
                   setChannelType(2);
                   setChannelParent(parentId || null);
                   setModal('channel');
@@ -10018,7 +10034,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onReorderChannels={handleReorderChannels}
                 onVoiceChannelClick={handleVoiceChannelClick}
                 onChannelContextMenu={openChannelContextMenu}
-                onInvite={openInvite}
+                onInvite={rolePreview ? undefined : openInvite}
                 onOpenSettings={() => setGuildSettingsOpen(true)}
                 onOpenAppDirectory={() => {
                   setGuildSettingsOpen(true);
@@ -10472,6 +10488,22 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   </button>
                 </div>
               )}
+              {rolePreview ? (
+                <div className="role-preview-banner" role="status" data-testid="role-preview-banner">
+                  <span>
+                    Viewing server as <strong>{rolePreview.role.name}</strong> — channels and actions are limited to what
+                    this role can see and do.
+                  </span>
+                  <button
+                    type="button"
+                    className="ws-banner-action"
+                    data-testid="role-preview-exit"
+                    onClick={() => setRolePreview(null)}
+                  >
+                    Exit Preview
+                  </button>
+                </div>
+              ) : null}
               {wsStatus !== 'connected' ? (
                 <div className="ws-banner" role="status">
                   {wsStatus === 'connecting' ? 'Connecting to gateway…' : 'Gateway disconnected — reconnecting…'}
@@ -10952,6 +10984,20 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           guild={guildDetail || activeGuild}
           user={user}
           initialSection={guildSettingsInitialSection || 'profile'}
+          onViewAsRole={async (role) => {
+            try {
+              const prev = await fetchRolePreview(guildId, role.id);
+              setRolePreview({
+                role,
+                permissions: prev.permissions,
+                channelIds: (prev.channels || []).map((c) => String(c.id)),
+              });
+              setGuildSettingsOpen(false);
+              setGuildSettingsInitialSection(null);
+            } catch (err) {
+              showToast(err.message || 'Could not preview that role');
+            }
+          }}
           onClose={() => {
             setGuildSettingsOpen(false);
             setGuildSettingsInitialSection(null);

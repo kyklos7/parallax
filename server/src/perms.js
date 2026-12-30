@@ -1,4 +1,4 @@
-import { db, getRoles, getMemberRoleIds, getGuildRow, isMember, getChannelRow } from './db.js';
+import { db, getRoles, getMemberRoleIds, getGuildRow, isMember, getChannelRow, getChannels } from './db.js';
 import { httpError } from './util.js';
 
 export const PERMS = {
@@ -162,6 +162,53 @@ export function channelPermissions(channel, userId) {
     }
   }
   return perms;
+}
+
+/** Base guild permissions for a role (everyone + that role; admin => ALL). */
+export function roleBasePermissions(guildId, roleId) {
+  const guild = getGuildRow(guildId);
+  if (!guild) return 0n;
+  const roles = getRoles(guildId);
+  const role = roles.find((r) => r.id === roleId);
+  if (!role) return 0n;
+  let perms = 0n;
+  const everyone = roles.find((r) => r.id === guildId);
+  if (everyone) perms |= BigInt(everyone.permissions || '0');
+  if (roleId !== guildId) perms |= BigInt(role.permissions || '0');
+  if (perms & PERMS.ADMINISTRATOR) return ALL_PERMS;
+  return perms;
+}
+
+/** Channel permissions for a role (mirrors channelPermissions for a member). */
+export function roleChannelPermissions(channel, guildId, roleId) {
+  if (!channel) return 0n;
+  let perms = roleBasePermissions(guildId, roleId);
+  if (perms === ALL_PERMS) return ALL_PERMS;
+  let overwriteChannel = channel;
+  if ((channel.type === 11 || channel.type === 12) && channel.parent_id) {
+    const parent = getChannelRow(channel.parent_id);
+    if (parent) overwriteChannel = parent;
+  }
+  const overwrites = db.prepare('SELECT * FROM channel_overwrites WHERE channel_id = ?').all(overwriteChannel.id);
+  const everyone = overwrites.find((o) => o.type === 'role' && o.target_id === guildId);
+  if (everyone) perms = (perms & ~BigInt(everyone.deny || '0')) | BigInt(everyone.allow || '0');
+  const roleOw = overwrites.find((o) => o.type === 'role' && o.target_id === roleId);
+  if (roleOw) perms = (perms & ~BigInt(roleOw.deny || '0')) | BigInt(roleOw.allow || '0');
+  if (channel.type === 12) {
+    if (!(perms & PERMS.MANAGE_THREADS)) {
+      // Private threads: previewing as a role cannot see them unless the role can manage threads.
+      return 0n;
+    }
+  }
+  return perms;
+}
+
+/** Channels a role can see (categories always listed, like visibleChannelsForUser). */
+export function visibleChannelsForRole(guildId, roleId) {
+  const all = getChannels(guildId);
+  const base = roleBasePermissions(guildId, roleId);
+  if (base & PERMS.ADMINISTRATOR) return all;
+  return all.filter((ch) => ch.type === 4 || (roleChannelPermissions(ch, guildId, roleId) & PERMS.VIEW_CHANNEL));
 }
 
 export function canGuild(guildId, userId, bit) {

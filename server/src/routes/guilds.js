@@ -38,6 +38,8 @@ import {
   guildBasePermissions,
   highestRolePosition,
   requireGuildPerm,
+  roleBasePermissions,
+  visibleChannelsForRole,
   toBigIntPerm,
 } from '../perms.js';
 
@@ -562,6 +564,24 @@ router.delete('/api/guilds/:id/bans/:userId', authRequired, (req, res) => {
 router.get('/api/guilds/:id/roles', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
   res.json(getRoles(req.params.id).map(rolePublic));
+});
+
+// View Server As Role preview: what channels a role can see + its effective
+// guild permissions. Owner/admin only.
+router.get('/api/guilds/:id/roles/:roleId/preview', authRequired, (req, res) => {
+  const guild = requireGuildMember(req.params.id, req.user.id);
+  const actorIsOwner = guild.owner_id === req.user.id;
+  const actorAdmin = actorIsOwner || (guildBasePermissions(guild.id, req.user.id) & PERMS.ADMINISTRATOR) !== 0n;
+  if (!actorAdmin) throw httpError(403, 'View Server As Role is only available to Server Owners and Admins');
+  const role = getRoleRow(req.params.roleId);
+  if (!role || role.guild_id !== guild.id) throw httpError(404, 'Unknown Role');
+  const perms = roleBasePermissions(guild.id, role.id);
+  const visible = visibleChannelsForRole(guild.id, role.id);
+  res.json({
+    role: rolePublic(role),
+    permissions: perms.toString(),
+    channels: visible.map((c) => ({ id: c.id, name: c.name, type: c.type, parentId: c.parent_id || null, position: c.position })),
+  });
 });
 
 router.post('/api/guilds/:id/roles', authRequired, (req, res) => {

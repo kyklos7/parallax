@@ -244,6 +244,7 @@ export const updateGuildTheme = (guildId, payload) =>
 export const uploadImage = (file) => uploadFile(file);
 
 export const fetchRoles = (guildId) => api(`/api/guilds/${guildId}/roles`);
+export const fetchRolePreview = (guildId, roleId) => api(`/api/guilds/${guildId}/roles/${roleId}/preview`);
 export const createRole = (guildId, payload) =>
   api(`/api/guilds/${guildId}/roles`, { method: 'POST', body: payload });
 export const patchRole = (guildId, roleId, payload) =>

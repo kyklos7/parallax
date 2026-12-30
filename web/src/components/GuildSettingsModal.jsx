@@ -706,8 +706,10 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 // Roles
 // ---------------------------------------------------------------------------
 
-function RolesTab({ guild, user, myPerms, toast, reloadGuild }) {
+function RolesTab({ guild, user, myPerms, toast, reloadGuild, onViewAsRole }) {
   const canManage = hasPerm(myPerms, 28);
+  // View Server As Role is owner/admin only (mirrors the server check).
+  const canViewAsRole = hasPerm(myPerms, 3) || !!(guild && guild.ownerId === (user && user.id));
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
@@ -1287,7 +1289,17 @@ function RolesTab({ guild, user, myPerms, toast, reloadGuild }) {
                     This will let you test what actions this role can take and what channels it can see. Only available
                     to Server Owners and Admins.
                   </div>
-                  <button type="button" className="btn btn-ghost btn-small" disabled>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    data-testid="view-as-role"
+                    disabled={!canViewAsRole || !selected || !canManage}
+                    title={canViewAsRole ? 'Preview the server as this role' : 'Only available to Server Owners and Admins'}
+                    onClick={() => {
+                      if (!canViewAsRole || !selected) return;
+                      onViewAsRole && onViewAsRole(selected);
+                    }}
+                  >
                     View Server As Role <span aria-hidden="true">→</span>
                   </button>
                 </div>
@@ -4008,7 +4020,7 @@ function AccessTab({ guild, toast, reloadGuild }) {
 // Shell
 // ---------------------------------------------------------------------------
 
-export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, initialSection }) {
+export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, onGuildUpdate, onToast, onLeave, initialSection, onViewAsRole }) {
   const [section, setSection] = useState(initialSection || 'profile');
   const [detail, setDetail] = useState(guild);
   const toast = useCallback((text, kind = 'error') => onToast?.(text, kind), [onToast]);
@@ -4092,7 +4104,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     } else if (section === 'discovery') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="discovery" />;
     } else if (section === 'roles') {
-      content = <RolesTab guild={g} user={user} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
+      content = <RolesTab guild={g} user={user} myPerms={myPerms} toast={toast} reloadGuild={reload} onViewAsRole={onViewAsRole} />;
     } else if (section === 'members') {
       content = <MembersTab guild={g} user={user} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'bans') {

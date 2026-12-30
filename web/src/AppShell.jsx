@@ -829,6 +829,19 @@ function ChannelSidebar({
   }, [menuOpen]);
 
   useEffect(() => {
+    const reload = () => {
+      try {
+        const raw = storageGet(`sidebar-collapsed:${guild.id}`);
+        setCollapsed(raw ? JSON.parse(raw) : {});
+      } catch {
+        setCollapsed({});
+      }
+    };
+    window.addEventListener('parallax-collapsed-changed', reload);
+    return () => window.removeEventListener('parallax-collapsed-changed', reload);
+  }, [guild.id]);
+
+  useEffect(() => {
     let alive = true;
     const loadThreads = () => {
       fetchGuildThreads(guild.id, { filter: 'active' })
@@ -1339,8 +1352,7 @@ function ChannelSidebar({
                   title="Create Channel"
                   onClick={(e) => {
                     e.stopPropagation();
-                    const r = e.currentTarget.getBoundingClientRect();
-                    setAddMenu({ x: r.left - 180, y: r.bottom + 4, parentId: cat.id });
+                    onCreateChannel && onCreateChannel(cat.id);
                   }}
                 >
                   <PlusIcon size={16} />
@@ -1362,8 +1374,7 @@ function ChannelSidebar({
               title="Create Channel"
               onClick={(e) => {
                 e.stopPropagation();
-                const r = e.currentTarget.getBoundingClientRect();
-                setAddMenu({ x: r.left - 180, y: r.bottom + 4, parentId: null });
+                onCreateChannel && onCreateChannel(null);
               }}
             >
               <PlusIcon size={16} />
@@ -1383,8 +1394,8 @@ function ChannelSidebar({
                 title="Create Voice Channel"
                 onClick={(e) => {
                   e.stopPropagation();
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setAddMenu({ x: r.left - 180, y: r.bottom + 4, parentId: null, voice: true });
+                  if (onCreateVoiceChannel) onCreateVoiceChannel(null);
+                  else if (onCreateChannel) onCreateChannel(null);
                 }}
               >
                 <PlusIcon size={16} />
@@ -7795,12 +7806,194 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
 
     if (c.type === 4) {
-      // Category rail menu (single click, not Discord's channel menu).
-      const items = [];
+      // Discord-shaped category menu: Collapse Category · Collapse All ·
+      // Mute Category ▸ · Notification Settings ▸ · Move to… ▸ ·
+      // Edit, Delete (danger) · Copy Category ID.
+      const catChildren = (channels || []).filter((x) => x.type !== 4 && String(x.parentId) === String(c.id));
+      const catNotifLevel = channelNotifLevel(c.id);
+      const collapsedMap = (() => {
+        try {
+          return JSON.parse(storageGet(`sidebar-collapsed:${guildId}`) || '{}');
+        } catch {
+          return {};
+        }
+      })();
+      const isCollapsed = !!collapsedMap[String(c.id)];
+      const setCollapsedFlag = (nextCollapsed) => {
+        const next = { ...collapsedMap };
+        if (nextCollapsed) next[String(c.id)] = true;
+        else delete next[String(c.id)];
+        try {
+          storageSet(`sidebar-collapsed:${guildId}`, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+        // The sidebar reads collapsed state from its own hook; force a
+        // re-read by writing then dispatching a storage event.
+        try {
+          window.dispatchEvent(new Event('parallax-collapsed-changed'));
+        } catch {
+          /* ignore */
+        }
+      };
+      const items = [
+        {
+          label: 'Collapse Category',
+          checkbox: true,
+          checked: isCollapsed,
+          keepOpen: true,
+          onClick: () => setCollapsedFlag(!isCollapsed),
+        },
+        {
+          label: 'Collapse All',
+          onClick: () => {
+            const next = {};
+            for (const cat of (channels || []).filter((x) => x.type === 4)) next[String(cat.id)] = true;
+            try {
+              storageSet(`sidebar-collapsed:${guildId}`, JSON.stringify(next));
+              window.dispatchEvent(new Event('parallax-collapsed-changed'));
+            } catch {
+              /* ignore */
+            }
+          },
+        },
+        { divider: true },
+        {
+          label: 'Mute Category',
+          hint: catNotifLevel === 'none' ? 'Muted' : null,
+          children: [
+            {
+              label: 'Mute Category',
+              onClick: async () => {
+                try {
+                  await patchNotificationSettings({ scope: 'guild', id: guildId, level: 'none' });
+                  await Promise.all(
+                    catChildren.map((child) =>
+                      patchNotificationSettings({ scope: 'channel', id: child.id, level: 'none' }).catch(() => {})
+                    )
+                  );
+                  showToast(`Muted ${c.name}`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not mute that category');
+                }
+              },
+            },
+            {
+              label: 'Unmute Category',
+              onClick: async () => {
+                try {
+                  await Promise.all(
+                    catChildren.map((child) =>
+                      patchNotificationSettings({ scope: 'channel', id: child.id, level: 'all' }).catch(() => {})
+                    )
+                  );
+                  showToast(`Unmuted ${c.name}`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not unmute that category');
+                }
+              },
+            },
+          ],
+        },
+        {
+          label: 'Notification Settings',
+          hint: catNotifLevel === 'none' ? 'Muted' : catNotifLevel === 'mentions' ? 'Only @mentions' : 'All Messages',
+          children: [
+            {
+              label: 'All Messages',
+              onClick: async () => {
+                await Promise.all(
+                  catChildren.map((child) =>
+                    patchNotificationSettings({ scope: 'channel', id: child.id, level: 'all' }).catch(() => {})
+                  )
+                );
+                showToast(`${c.name} notifications: All Messages`, 'success');
+              },
+            },
+            {
+              label: 'Only @mentions',
+              onClick: async () => {
+                await Promise.all(
+                  catChildren.map((child) =>
+                    patchNotificationSettings({ scope: 'channel', id: child.id, level: 'mentions' }).catch(() => {})
+                  )
+                );
+                showToast(`${c.name} notifications: Only @mentions`, 'success');
+              },
+            },
+            {
+              label: 'Nothing',
+              onClick: async () => {
+                await Promise.all(
+                  catChildren.map((child) =>
+                    patchNotificationSettings({ scope: 'channel', id: child.id, level: 'none' }).catch(() => {})
+                  )
+                );
+                showToast(`${c.name} notifications: Nothing`, 'success');
+              },
+            },
+          ],
+        },
+        {
+          label: 'Move to…',
+          children: [
+            {
+              label: 'Top',
+              onClick: async () => {
+                try {
+                  const list = channels.map((x) => ({ id: x.id, position: 0, parentId: x.parentId || null }));
+                  const cats = channels.filter((x) => x.type === 4).sort((a, b) => (a.position || 0) - (b.position || 0));
+                  const others = cats.filter((x) => String(x.id) !== String(c.id));
+                  const ordered = [c, ...others];
+                  const payload = [];
+                  for (const cat of ordered) {
+                    payload.push({ id: cat.id, parentId: null, position: payload.length });
+                    for (const child of channels.filter((x) => x.type !== 4 && String(x.parentId) === String(cat.id)).sort((a, b) => (a.position || 0) - (b.position || 0))) {
+                      payload.push({ id: child.id, parentId: cat.id, position: payload.length });
+                    }
+                  }
+                  for (const child of channels.filter((x) => x.type !== 4 && !cats.some((cat) => String(cat.id) === String(x.parentId))).sort((a, b) => (a.position || 0) - (b.position || 0))) {
+                    payload.push({ id: child.id, parentId: null, position: payload.length });
+                  }
+                  await handleReorderChannels(payload);
+                  showToast(`Moved ${c.name} to top`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not move that category');
+                }
+              },
+            },
+            {
+              label: 'Bottom',
+              onClick: async () => {
+                try {
+                  const cats = channels.filter((x) => x.type === 4).sort((a, b) => (a.position || 0) - (b.position || 0));
+                  const others = cats.filter((x) => String(x.id) !== String(c.id));
+                  const ordered = [...others, c];
+                  const payload = [];
+                  for (const cat of ordered) {
+                    payload.push({ id: cat.id, parentId: null, position: payload.length });
+                    for (const child of channels.filter((x) => x.type !== 4 && String(x.parentId) === String(cat.id)).sort((a, b) => (a.position || 0) - (b.position || 0))) {
+                      payload.push({ id: child.id, parentId: cat.id, position: payload.length });
+                    }
+                  }
+                  for (const child of channels.filter((x) => x.type !== 4 && !cats.some((cat) => String(cat.id) === String(x.parentId))).sort((a, b) => (a.position || 0) - (b.position || 0))) {
+                    payload.push({ id: child.id, parentId: null, position: payload.length });
+                  }
+                  await handleReorderChannels(payload);
+                  showToast(`Moved ${c.name} to bottom`, 'success');
+                } catch (err) {
+                  showToast(err.message || 'Could not move that category');
+                }
+              },
+            },
+          ],
+        },
+        { divider: true },
+      ];
       if (canManageChannels) {
         items.push(
           {
-            label: 'Rename Category',
+            label: 'Edit Category',
             icon: <EditIcon size={16} />,
             onClick: async () => {
               const next = window.prompt('Category name', c.name);
@@ -7828,29 +8021,17 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 showToast(err.message || 'Could not delete that category');
               }
             },
-          },
-          { divider: true }
-        );
-      }
-      items.push({
-        label: pinnedChannels.includes(String(c.id)) ? 'Unpin Category' : 'Pin Category',
-        icon: <PinIcon size={16} />,
-        onClick: () => togglePinnedChannel(c.id),
-      });
-      if (canManageChannels) {
-        items.push(
-          { divider: true },
-          {
-            label: 'Create Channel',
-            icon: <HashIcon size={16} />,
-            onClick: () => {
-              setChannelType(0);
-              setChannelParent(c.id);
-              setModal('channel');
-            },
           }
         );
       }
+      items.push(
+        { divider: true },
+        {
+          label: 'Copy Category ID',
+          icon: <CopyIcon size={16} />,
+          onClick: () => copyToClipboard(c.id),
+        }
+      );
       setContextMenu({ x: e.clientX, y: e.clientY, items });
       return;
     }
@@ -7992,6 +8173,28 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       { label: 'Copy Channel ID', icon: <CopyIcon size={16} />, onClick: () => copyToClipboard(c.id) }
     );
     setContextMenu({ x: e.clientX, y: e.clientY, items });
+  }
+
+  function openRailContextMenu(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: 'Add a Server', icon: <PlusIcon size={16} />, onClick: () => setModal('add') },
+        {
+          label: 'Create a Server',
+          icon: <PlusIcon size={16} />,
+          onClick: () => gotoModal('create'),
+        },
+        {
+          label: 'Join a Server',
+          icon: <MembersIcon size={16} />,
+          onClick: () => gotoModal('join'),
+        },
+      ],
+    });
   }
 
   function openGuildContextMenu(g, e) {
@@ -9975,6 +10178,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onSelect={selectGuild}
               onAdd={() => setModal('add')}
               onGuildContextMenu={openGuildContextMenu}
+              onRailContextMenu={openRailContextMenu}
               unreadByGuild={guildBadges}
               prefs={railPrefs}
               onChangePrefs={applyRailPrefs}

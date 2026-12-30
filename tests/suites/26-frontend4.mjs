@@ -2,6 +2,7 @@ import { assert, eq, includes } from '../lib/harness.mjs';
 import { api, fillRegister, fillRegisterAndVerify, newPage, waitForNoGuild } from '../lib/helpers.mjs';
 import {
   addMember,
+  createChannel,
   createGuild,
   registerUser,
   sleep,
@@ -887,6 +888,52 @@ export default async function frontend4Suite({ world, browser, t }) {
       const afterExpiry = await api(world, '/api/users/@me', { token: owner.token });
       eq(afterExpiry.data.customStatus, null, 'expired status still public');
       return `settings status expiry saved +30m; short-expiry status hidden after 2.4s`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F4] AM: rail empty-space menu, category + opens create modal, category right-click menu', async () => {
+    const owner = await registerUser(world, 'ui4am', 'UI4 AM');
+    const guild = await createGuild(world, owner, 'UI4 AM');
+    const catRes = await createChannel(world, owner.token, guild.id, { name: 'AM Cat', type: 4 });
+    eq(catRes.status, 201, 'category created');
+    const chRes = await createChannel(world, owner.token, guild.id, { name: 'am-chat', type: 0 });
+    eq(chRes.status, 201, 'channel created');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      // 1) Right-click empty rail space (bottom padding area) → server-list menu.
+      const rail = p.page.locator('.server-rail');
+      const box = await rail.boundingBox();
+      await p.page.mouse.click(box.x + box.width / 2, box.y + box.height - 12, { button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      const railItems = await p.page.locator('.context-menu-item').allInnerTexts();
+      assert(railItems.some((t) => t.includes('Add a Server')), `rail menu missing Add a Server (${railItems.join(', ')})`);
+      assert(railItems.some((t) => t.includes('Create a Server')), 'rail menu missing Create a Server');
+      assert(!railItems.some((t) => t.includes('Hide Muted Channels')), 'rail menu must not show guild channel menu');
+      await p.page.keyboard.press('Escape');
+
+      // 2) Category "+" opens Create Channel modal directly, scoped to the category.
+      const addBtn = p.page.locator(`button[aria-label="Create channel in AM Cat"]`);
+      await addBtn.click();
+      await p.page.waitForSelector('#channel-name', { timeout: 8000 });
+      eq(await p.page.locator('.add-channel-menu').count(), 0, 'no intermediate Add Channel popup');
+      const subtitle = (await p.page.locator('.discord-modal-subtitle').innerText()).trim();
+      assert(subtitle === 'in AM Cat', `channel modal not scoped to category: "${subtitle}"`);
+      await p.page.click('.modal-actions button:has-text("Cancel")');
+      await p.page.waitForSelector('#channel-name', { state: 'detached', timeout: 5000 });
+
+      // 3) Category right-click → Discord-shaped menu.
+      await p.page.locator('.category-group .category-name', { hasText: 'AM Cat' }).click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      const catItems = await p.page.locator('.context-menu .context-menu-item').allInnerTexts();
+      const joined = catItems.join(' | ');
+      for (const want of ['Collapse Category', 'Collapse All', 'Mute Category', 'Notification Settings', 'Move to…', 'Edit Category', 'Delete Category', 'Copy Category ID']) {
+        assert(joined.includes(want), `category menu missing ${want}: ${joined}`);
+      }
+      assert(!joined.includes('Mark As Read') && !joined.includes('Mark Unread'), 'category menu should not contain mark-read');
+      await p.page.keyboard.press('Escape');
+      return 'rail empty-space menu shows server-list items; category + opens create modal; category menu has Discord entries';
     } finally {
       await p.ctx.close();
     }

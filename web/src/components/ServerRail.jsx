@@ -92,6 +92,7 @@ export default function ServerRail({
   onSelect,
   onAdd,
   onGuildContextMenu,
+  onRailContextMenu,
   unreadByGuild,
   prefs,
   onChangePrefs,
@@ -178,7 +179,15 @@ export default function ServerRail({
   }
 
   return (
-    <nav className="server-rail" aria-label="Servers">
+    <nav
+      className="server-rail"
+      aria-label="Servers"
+      onContextMenu={(e) => {
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        if (!onRailContextMenu) return;
+        onRailContextMenu(e);
+      }}
+    >
       <button
         className={`rail-home ${activeGuildId ? '' : 'active'}`}
         aria-label="Direct Messages"

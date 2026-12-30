@@ -4,14 +4,8 @@ import { channelPermissions, PERMS, canGuild } from './perms.js';
 import { broadcastGuild, sendToUser } from './hub.js';
 import { memberPublicById } from './serialize.js';
 
-const TRIGGER_TYPES = new Set(['KEYWORD', 'KEYWORD_PRESET', 'MENTION_SPAM', 'SPAM', 'LINK', 'REGEX']);
+const TRIGGER_TYPES = new Set(['MENTION_SPAM', 'SPAM']);
 const ACTION_TYPES = new Set(['BLOCK_MESSAGE', 'ALERT', 'TIMEOUT']);
-const PRESET_WORDS = {
-  1: ['damn', 'hell', 'crap', 'bastard'],
-  2: ['porn', 'nsfw', 'xxx'],
-  3: ['slur'],
-};
-const URL_RE = /https?:\/\/([^\s/<>"']+)/gi;
 const mentionRe = /<@!?\d+>|<@&\d+>/g;
 
 const spamTracker = new Map(); // `${userId}:${channelId}` -> timestamps[]
@@ -63,25 +57,7 @@ function validateMetadata(triggerType, metadata) {
     throw httpError(400, 'triggerMetadata must be an object');
   }
   const out = {};
-  if (triggerType === 'KEYWORD') {
-    if (!Array.isArray(metadata.keywords) || !metadata.keywords.length) {
-      throw httpError(400, 'KEYWORD requires non-empty triggerMetadata.keywords');
-    }
-    out.keywords = [...new Set(metadata.keywords.map((k) => String(k).trim().toLowerCase()).filter(Boolean))].slice(0, 100);
-    if (!out.keywords.length) throw httpError(400, 'KEYWORD requires at least one keyword');
-    if (out.keywords.some((k) => k.length > 60)) throw httpError(400, 'Keyword too long (max 60)');
-    if (metadata.allowList !== undefined) {
-      if (!Array.isArray(metadata.allowList)) throw httpError(400, 'allowList must be an array');
-      out.allowList = metadata.allowList.map((k) => String(k).trim().toLowerCase()).filter(Boolean).slice(0, 100);
-    }
-  } else if (triggerType === 'KEYWORD_PRESET') {
-    if (!Array.isArray(metadata.presets) || !metadata.presets.length) {
-      throw httpError(400, 'KEYWORD_PRESET requires triggerMetadata.presets [1|2|3]');
-    }
-    const presets = [...new Set(metadata.presets.map(Number))];
-    if (presets.some((p) => ![1, 2, 3].includes(p))) throw httpError(400, 'presets must be 1, 2 or 3');
-    out.presets = presets;
-  } else if (triggerType === 'MENTION_SPAM') {
+  if (triggerType === 'MENTION_SPAM') {
     const limit = metadata.mentionTotalLimit === undefined ? 5 : Number(metadata.mentionTotalLimit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw httpError(400, 'mentionTotalLimit must be 1-50');
     out.mentionTotalLimit = limit;
@@ -95,26 +71,8 @@ function validateMetadata(triggerType, metadata) {
     }
     out.frequency = frequency;
     out.cooldownSeconds = cooldownSeconds;
-  } else if (triggerType === 'LINK') {
-    if (metadata.allowList !== undefined) {
-      if (!Array.isArray(metadata.allowList)) throw httpError(400, 'allowList must be an array');
-      out.allowList = metadata.allowList.map((d) => String(d).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean).slice(0, 100);
-    } else out.allowList = [];
-  } else if (triggerType === 'REGEX') {
-    if (!Array.isArray(metadata.patterns) || !metadata.patterns.length) {
-      throw httpError(400, 'REGEX requires triggerMetadata.patterns');
-    }
-    if (metadata.patterns.length > 10) throw httpError(400, 'At most 10 regex patterns');
-    out.patterns = metadata.patterns.map((p) => {
-      const s = String(p);
-      if (s.length > 200) throw httpError(400, 'Regex pattern too long (max 200)');
-      try {
-        new RegExp(s, 'i');
-      } catch {
-        throw httpError(400, `Invalid regex pattern: ${s}`);
-      }
-      return s;
-    });
+  } else {
+    throw httpError(400, 'Unsupported trigger type');
   }
   return out;
 }
@@ -151,7 +109,7 @@ export function validateRuleInput(guildId, body, existing = null) {
   } else if (!existing) out.eventType = 'MESSAGE_SEND';
   if (Object.prototype.hasOwnProperty.call(body, 'triggerType') || !existing) {
     const tt = String(body.triggerType || '').toUpperCase();
-    if (!TRIGGER_TYPES.has(tt)) throw httpError(400, 'Invalid triggerType');
+    if (!TRIGGER_TYPES.has(tt)) throw httpError(400, 'Unsupported trigger type');
     out.triggerType = tt;
   }
   if (Object.prototype.hasOwnProperty.call(body, 'triggerMetadata') || !existing) {
@@ -192,26 +150,6 @@ export function validateRuleInput(guildId, body, existing = null) {
 
 function matchRule(rule, content, channel, user) {
   const meta = rule.triggerMetadata || {};
-  const lower = content.toLowerCase();
-  if (rule.triggerType === 'KEYWORD') {
-    const keywords = meta.keywords || [];
-    for (const kw of keywords) {
-      if (!kw) continue;
-      const re = new RegExp(`(^|[^a-z0-9])${kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`, 'i');
-      if (re.test(content)) {
-        if ((meta.allowList || []).some((a) => a && lower.includes(a))) return null;
-        return kw;
-      }
-    }
-    return null;
-  }
-  if (rule.triggerType === 'KEYWORD_PRESET') {
-    const words = (meta.presets || []).flatMap((p) => PRESET_WORDS[p] || []);
-    for (const w of words) {
-      if (new RegExp(`(^|[^a-z0-9])${w}($|[^a-z0-9])`, 'i').test(content)) return w;
-    }
-    return null;
-  }
   if (rule.triggerType === 'MENTION_SPAM') {
     const mentions = content.match(mentionRe) || [];
     const total = mentions.length + (/@everyone|@here/i.test(content) ? 1 : 0);
@@ -230,28 +168,6 @@ function matchRule(rule, content, channel, user) {
     }
     const frequency = meta.frequency || 5;
     return arr.length >= frequency ? `${arr.length} messages in ${meta.cooldownSeconds || 10}s` : null;
-  }
-  if (rule.triggerType === 'LINK') {
-    const urls = [...content.matchAll(URL_RE)];
-    if (!urls.length) return null;
-    const allow = meta.allowList || [];
-    for (const m of urls) {
-      const host = String(m[1] || '').toLowerCase();
-      if (!allow.some((a) => host === a || host.endsWith(`.${a}`))) return m[0];
-    }
-    return null;
-  }
-  if (rule.triggerType === 'REGEX') {
-    for (const p of meta.patterns || []) {
-      try {
-        const re = new RegExp(p, 'i');
-        const m = re.exec(content);
-        if (m) return m[0].slice(0, 120);
-      } catch {
-        /* ignore invalid stored pattern */
-      }
-    }
-    return null;
   }
   return null;
 }

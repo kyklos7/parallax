@@ -1043,13 +1043,32 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       token: owner.token,
       body: {
         name: ruleName,
-        triggerType: 'KEYWORD',
-        triggerMetadata: { keywords: ['qaspamblock'] },
+        triggerType: 'SPAM',
+        triggerMetadata: { frequency: 5, cooldownSeconds: 10 },
         actions: [{ type: 'BLOCK_MESSAGE' }],
         enabled: true,
       },
     });
     eq(rule.status, 201, 'automod rule create');
+    for (const [triggerType, md] of [
+      ['KEYWORD', { keywords: ['qaspamblock'] }],
+      ['KEYWORD_PRESET', { presets: [1] }],
+      ['LINK', { allowList: [] }],
+      ['REGEX', { patterns: ['bad'] }],
+    ]) {
+      const rejected = await api(world, `/api/guilds/${guild.id}/automod/rules`, {
+        method: 'POST',
+        token: owner.token,
+        body: {
+          name: `qa-am-reject-${triggerType}-${world.tag}`,
+          triggerType,
+          triggerMetadata: md,
+          actions: [{ type: 'BLOCK_MESSAGE' }],
+          enabled: true,
+        },
+      });
+      eq(rejected.status, 400, `automod ${triggerType} rejected`);
+    }
     const targetMsg = await postMessage(world, owner.token, guild.generalId, {
       content: `qa-report-target-${world.tag}`,
     });
@@ -1079,7 +1098,13 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await ownerPage.page.click('.settings-nav-item:has-text("AutoMod")');
       await ownerPage.page.waitForSelector('.automod-tab', { timeout: 10000 });
       await ownerPage.page.locator('.am-rule', { hasText: ruleName }).waitFor({ timeout: 10000 });
-      includes(await ownerPage.page.locator('.automod-tab').innerText(), ruleName, 'automod rule name');
+      const amText = await ownerPage.page.locator('.automod-tab').innerText();
+      includes(amText, ruleName, 'automod rule name');
+      includes(amText, 'Block Mention Spam', 'automod mention spam preset');
+      includes(amText, 'Block Suspected Spam Content', 'automod spam preset');
+      if (/Block Commonly Flagged Words|Block Custom Words|Keyword preset|Learn More/i.test(amText)) {
+        throw new Error('AutoMod still shows removed keyword/regex/link presets');
+      }
     } finally {
       await ownerPage.ctx.close();
     }

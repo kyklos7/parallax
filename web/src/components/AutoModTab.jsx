@@ -9,13 +9,11 @@ import {
 } from '../api.js';
 import { Spinner, TrashIcon, EditIcon, CheckIcon } from '../icons.jsx';
 
+// Only two trigger types remain: mention spam (overuse pings) and spam
+// detection (rapid-fire messages).
 const TRIGGERS = [
-  ['KEYWORD', 'Keyword', 'Flag messages containing specific words.'],
-  ['KEYWORD_PRESET', 'Keyword preset', 'Flag common profanity, sexual or slur presets.'],
   ['MENTION_SPAM', 'Mention spam', 'Flag messages with too many mentions.'],
   ['SPAM', 'Spam', 'Flag rapid-fire messages.'],
-  ['LINK', 'Link', 'Flag links, with an optional allowlist.'],
-  ['REGEX', 'Regex', 'Flag messages matching a pattern.'],
 ];
 
 const ACTIONS = [
@@ -23,8 +21,6 @@ const ACTIONS = [
   ['ALERT', 'Send alert', 'Notify moderators in the alert channel.'],
   ['TIMEOUT', 'Timeout user', 'Temporarily stop the user from posting.'],
 ];
-
-const PRESET_LABELS = { 1: 'Profanity', 2: 'Sexual content', 3: 'Slurs' };
 
 function splitList(value) {
   return String(value || '')
@@ -36,16 +32,12 @@ function splitList(value) {
 function emptyDraft() {
   return {
     name: '',
-    triggerType: 'KEYWORD',
+    triggerType: 'MENTION_SPAM',
     enabled: true,
-    keywords: '',
-    allowList: '',
-    presets: [1],
     mentionTotalLimit: 5,
     raid: false,
     frequency: 5,
     cooldownSeconds: 10,
-    patterns: '',
     actions: ['BLOCK_MESSAGE'],
     timeoutSeconds: 300,
     exemptRoles: [],
@@ -57,16 +49,12 @@ function draftFromRule(rule) {
   const md = rule.triggerMetadata || {};
   return {
     name: rule.name || '',
-    triggerType: rule.triggerType || 'KEYWORD',
+    triggerType: rule.triggerType === 'SPAM' ? 'SPAM' : 'MENTION_SPAM',
     enabled: !!rule.enabled,
-    keywords: (md.keywords || []).join(', '),
-    allowList: (md.allowList || []).join(', '),
-    presets: md.presets || [1],
     mentionTotalLimit: md.mentionTotalLimit || 5,
     raid: !!md.mentionRaidProtectionEnabled,
     frequency: md.frequency || 5,
     cooldownSeconds: md.cooldownSeconds || 10,
-    patterns: (md.patterns || []).join(', '),
     actions: (rule.actions || []).map((a) => a.type),
     timeoutSeconds: ((rule.actions || []).find((a) => a.type === 'TIMEOUT') || {}).durationSeconds || 300,
     exemptRoles: rule.exemptRoles || [],
@@ -76,22 +64,12 @@ function draftFromRule(rule) {
 
 function draftPayload(d) {
   const meta = {};
-  if (d.triggerType === 'KEYWORD') {
-    meta.keywords = splitList(d.keywords);
-    const allow = splitList(d.allowList);
-    if (allow.length) meta.allowList = allow;
-  } else if (d.triggerType === 'KEYWORD_PRESET') {
-    meta.presets = d.presets.map(Number);
-  } else if (d.triggerType === 'MENTION_SPAM') {
+  if (d.triggerType === 'MENTION_SPAM') {
     meta.mentionTotalLimit = Number(d.mentionTotalLimit) || 5;
     meta.mentionRaidProtectionEnabled = !!d.raid;
   } else if (d.triggerType === 'SPAM') {
     meta.frequency = Number(d.frequency) || 5;
     meta.cooldownSeconds = Number(d.cooldownSeconds) || 10;
-  } else if (d.triggerType === 'LINK') {
-    meta.allowList = splitList(d.allowList);
-  } else if (d.triggerType === 'REGEX') {
-    meta.patterns = splitList(d.patterns);
   }
   const actions = d.actions.map((type) =>
     type === 'TIMEOUT' ? { type, durationSeconds: Math.max(1, Number(d.timeoutSeconds) || 300) } : { type }
@@ -128,39 +106,10 @@ const PRESET_CARDS = [
     id: 'spam',
     icon: '☺',
     title: 'Block Suspected Spam Content',
-    body: 'Monitor messages, Forum posts, and threads for potentially spammy content or activity. (Support for English only)',
+    body: 'Monitor messages for potentially spammy content or activity.',
     chips: ['block message', 'send alert'],
     button: 'Set Up',
     draft: () => ({ ...emptyDraft(), name: 'Block Suspected Spam Content', triggerType: 'SPAM', actions: ['BLOCK_MESSAGE', 'ALERT'] }),
-  },
-  {
-    id: 'flagged',
-    icon: '≡',
-    title: 'Block Commonly Flagged Words',
-    body: 'Flag messages that contain profanity and more. (Support for English only)',
-    chips: ['block message', 'send alert'],
-    button: 'Set Up',
-    draft: () => ({
-      ...emptyDraft(),
-      name: 'Block Commonly Flagged Words',
-      triggerType: 'KEYWORD_PRESET',
-      presets: [1, 2, 3],
-      actions: ['BLOCK_MESSAGE', 'ALERT'],
-    }),
-  },
-  {
-    id: 'custom',
-    icon: '≡+',
-    title: 'Block Custom Words',
-    body: 'Create your own filter to block specific language from your server.',
-    chips: ['block message', 'send alert', 'timeout member'],
-    button: 'Create',
-    draft: () => ({
-      ...emptyDraft(),
-      name: 'Block Custom Words',
-      triggerType: 'KEYWORD',
-      actions: ['BLOCK_MESSAGE', 'ALERT', 'TIMEOUT'],
-    }),
   },
 ];
 
@@ -310,51 +259,6 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
 
   const metaFields = (
     <>
-      {draft.triggerType === 'KEYWORD' ? (
-        <>
-          <div className="field">
-            <label htmlFor="am-keywords">KEYWORDS (COMMA OR NEWLINE SEPARATED)</label>
-            <textarea
-              id="am-keywords"
-              rows={2}
-              value={draft.keywords}
-              placeholder="badword, another phrase"
-              onChange={(e) => setDraft({ ...draft, keywords: e.target.value })}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="am-allow">ALLOW LIST (OPTIONAL)</label>
-            <input
-              id="am-allow"
-              value={draft.allowList}
-              placeholder="words that bypass the rule"
-              onChange={(e) => setDraft({ ...draft, allowList: e.target.value })}
-            />
-          </div>
-        </>
-      ) : null}
-      {draft.triggerType === 'KEYWORD_PRESET' ? (
-        <div className="field">
-          <label>PRESETS</label>
-          <div className="am-check-row">
-            {[1, 2, 3].map((p) => (
-              <label key={p} className="am-check">
-                <input
-                  type="checkbox"
-                  checked={draft.presets.includes(p)}
-                  onChange={() =>
-                    setDraft({
-                      ...draft,
-                      presets: draft.presets.includes(p) ? draft.presets.filter((x) => x !== p) : [...draft.presets, p],
-                    })
-                  }
-                />
-                {PRESET_LABELS[p]}
-              </label>
-            ))}
-          </div>
-        </div>
-      ) : null}
       {draft.triggerType === 'MENTION_SPAM' ? (
         <>
           <div className="field">
@@ -400,39 +304,12 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
           </div>
         </div>
       ) : null}
-      {draft.triggerType === 'LINK' ? (
-        <div className="field">
-          <label htmlFor="am-link-allow">ALLOWED DOMAINS (COMMA SEPARATED)</label>
-          <input
-            id="am-link-allow"
-            value={draft.allowList}
-            placeholder="example.com, youtube.com"
-            onChange={(e) => setDraft({ ...draft, allowList: e.target.value })}
-          />
-        </div>
-      ) : null}
-      {draft.triggerType === 'REGEX' ? (
-        <div className="field">
-          <label htmlFor="am-patterns">PATTERNS (COMMA OR NEWLINE SEPARATED)</label>
-          <textarea
-            id="am-patterns"
-            rows={2}
-            value={draft.patterns}
-            placeholder="\\b(?:bad|worse)\\b"
-            onChange={(e) => setDraft({ ...draft, patterns: e.target.value })}
-          />
-        </div>
-      ) : null}
     </>
   );
 
   return (
     <div className="gs-pane automod-tab">
       <h3 className="sa-h3">AutoMod</h3>
-      <p className="sa-sub">
-        Give your mods a break while keeping your server safe! Set up filters to moderate content and automate a custom
-        response when they&rsquo;re found, and AutoMod will make it happen. <span className="sa-link">Learn More</span>
-      </p>
       {!editing ? (
         <>
           <div className="sa-section-title">Content</div>
@@ -498,19 +375,11 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="am-trigger">TRIGGER</label>
-            <select
-              id="am-trigger"
-              value={draft.triggerType}
-              onChange={(e) => setDraft({ ...draft, triggerType: e.target.value })}
-            >
-              {TRIGGERS.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <span className="settings-row-hint">{TRIGGERS.find((t) => t[0] === draft.triggerType)?.[2]}</span>
+            <label>TRIGGER</label>
+            <div className="settings-muted am-trigger-fixed">
+              {draft.triggerType === 'SPAM' ? 'Spam detection' : 'Mention spam'} —{' '}
+              {TRIGGERS.find((t) => t[0] === draft.triggerType)?.[2]}
+            </div>
           </div>
           {metaFields}
           <div className="field">
@@ -591,7 +460,7 @@ export default function AutoModTab({ guild, toast, reloadGuild }) {
       ) : null}
 
       {rules.length === 0 ? (
-        <div className="gs-empty">No AutoMod rules yet. Create one to filter spam, links or keywords.</div>
+        <div className="gs-empty">No AutoMod rules yet. Set up mention spam or spam detection above.</div>
       ) : (
         <div className="am-rules">
           {rules.map((r) => (

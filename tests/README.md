@@ -223,8 +223,8 @@ Node lookup table (`tests/lib/net.mjs`).
     across two voice contexts; soundboard upload + playback event reaches
     another participant (fake media, `HTMLMediaElement.play` spy); attachment
     20MB UI cap (>20MB picker rejected before upload); role color on member
-    list name; admin smoke: AutoMod rule listed in Server Settings and My
-    Reports row for a submitted report. Tags: F5.
+    list name; admin smoke: AutoMod rule listed in Server Settings (SPAM rule; keyword/regex/link
+    trigger types rejected) and My Reports row for a submitted report. Tags: F5.
 29. **29-phase8** — phase-8 API: discovery join
     (`POST /api/discovery/guilds/:id/join` discoverable join, idempotent,
     memberCount, private 404, banned 403), guild banner/splash upload PATCH

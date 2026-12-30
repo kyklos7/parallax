@@ -956,6 +956,15 @@ if (db.pragma('user_version', { simple: true }) < 34) {
   migrate();
 }
 
+// v37: AutoMod only supports spam detection and mention spam; drop the other rule types.
+if (db.pragma('user_version', { simple: true }) < 37) {
+  const migrate = db.transaction(() => {
+    db.exec("DELETE FROM automod_rules WHERE trigger_type NOT IN ('SPAM', 'MENTION_SPAM')");
+    db.pragma('user_version = 37');
+  });
+  migrate();
+}
+
 // v36: verification_level only supports 0-3 (phone verification removed).
 if (db.pragma('user_version', { simple: true }) < 36) {
   const migrate = db.transaction(() => {

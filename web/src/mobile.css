@@ -909,7 +909,7 @@
     outline: none;
   }
   .dm-mobile-addfriends {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
     height: 40px;
     display: inline-flex;
@@ -975,19 +975,16 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'left actions'
-      'tabs tabs';
+      'tabs actions'
+      'tabs actions';
     align-items: center;
     height: auto;
     flex: 0 0 auto;
-    gap: 6px 8px;
+    gap: 4px 8px;
     padding: 8px 12px 4px;
   }
   .friends-topbar-left {
-    grid-area: left;
-    border-right: 0;
-    padding-right: 0;
-    min-width: 0;
+    display: none;
   }
   .friends-topbar-title {
     font-size: 20px;
@@ -1028,72 +1025,6 @@
   .friends-tab {
     height: 40px;
     padding: 0 12px;
-  }
-
-  /* Settings on mobile: header (close + title), search pill, scrollable tabs */
-  .settings-mobile-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex: 0 0 auto;
-    height: calc(56px + env(safe-area-inset-top, 0px));
-    padding: env(safe-area-inset-top, 0px) 8px 0;
-    background: var(--lower);
-    border-bottom: 1px solid var(--border);
-  }
-  .settings-mobile-close {
-    width: 44px;
-    height: 44px;
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 8px;
-    color: var(--text-normal);
-  }
-  .settings-mobile-title {
-    flex: 1 1 auto;
-    min-width: 0;
-    font-size: 20px;
-    font-weight: 700;
-    color: var(--text-strong);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .settings-nav {
-    flex-direction: column;
-    padding-top: 0;
-  }
-  .settings-nav-search {
-    flex: 0 0 auto;
-    margin: 8px 12px 4px;
-    height: 40px;
-    border-radius: 10px;
-    padding: 0 12px;
-    gap: 8px;
-  }
-  .settings-nav-search input {
-    font-size: 15px;
-  }
-  .settings-nav-scroll {
-    padding: 6px 12px 8px;
-    gap: 6px;
-    flex: 0 1 auto;
-  }
-  .settings-nav-item {
-    min-height: 36px;
-    padding: 6px 12px;
-    border-radius: 18px;
-    background: var(--tile);
-    font-size: 13px;
-  }
-  .settings-nav-item.active {
-    background: var(--blurple);
-    color: #fff;
-  }
-  .settings-close {
-    display: none;
   }
 
   /* full-screen chat / DM */
@@ -1349,7 +1280,7 @@
     overflow-y: auto;
   }
 
-  /* full-screen settings */
+  /* full-screen settings: header (close + title), search pill, scrollable tabs */
   .settings-overlay {
     padding: 0;
     align-items: stretch;
@@ -1361,23 +1292,65 @@
     border-radius: 0;
     flex-direction: column;
   }
+  .settings-mobile-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    height: calc(56px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 8px 0;
+    background: var(--lower);
+    border-bottom: 1px solid var(--border);
+  }
+  .settings-mobile-close {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    color: var(--text-normal);
+  }
+  .settings-mobile-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-strong);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .settings-nav {
     width: 100%;
     flex: 0 0 auto;
-    flex-direction: row;
+    flex-direction: column;
     border-right: 0;
     border-bottom: 1px solid var(--border);
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: 0;
+  }
+  .settings-nav-search {
+    flex: 0 0 auto;
+    margin: 8px 12px 4px;
+    height: 40px;
+    border-radius: 10px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+  .settings-nav-search input {
+    font-size: 15px;
   }
   .settings-nav-scroll {
     display: flex;
     flex-direction: row;
     align-items: center;
-    gap: 4px;
-    padding: 6px 48px 6px 6px;
+    gap: 6px;
+    padding: 6px 12px 8px;
     overflow-x: auto;
     overflow-y: hidden;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
+    min-height: 0;
   }
   .settings-nav-group {
     display: none;
@@ -1389,9 +1362,16 @@
     width: auto;
     flex: 0 0 auto;
     white-space: nowrap;
-    min-height: 44px;
+    min-height: 36px;
     margin-bottom: 0;
-    padding: 8px 12px;
+    padding: 6px 12px;
+    border-radius: 18px;
+    background: var(--tile);
+    font-size: 13px;
+  }
+  .settings-nav-item.active {
+    background: var(--blurple);
+    color: #fff;
   }
   .settings-nav-foot {
     display: none;
@@ -1404,10 +1384,7 @@
     font-size: 18px;
   }
   .settings-close {
-    top: calc(6px + env(safe-area-inset-top, 0px));
-    right: 4px;
-    width: 44px;
-    height: 44px;
+    display: none;
   }
   .settings-grid-2 {
     grid-template-columns: 1fr;

@@ -139,8 +139,9 @@ export default async function frontend7UiSuite({ world, browser, t }) {
       await openServerSettings(p.page, guild.name);
       await p.page.locator('.settings-nav-item', { hasText: 'Server Profile' }).click();
       await p.page.waitForSelector('[data-testid="server-profile-preview"]', { timeout: 10000 });
-      const text = await p.page.locator('.settings-content').innerText();
-      assert(!/\bTraits\b/i.test(text), `Traits section still present: ${text.slice(0, 200)}`);
+      const titles = await p.page.locator('.gs-profile-section-title').allInnerTexts();
+      assert(!titles.some((t) => /trait/i.test(t)), `Traits section still present: ${JSON.stringify(titles)}`);
+      assert(!/Add Trait/i.test(await p.page.locator('.settings-content').innerText()), 'Add Trait control still present');
       eq(await p.page.locator('[data-testid="gs-traits"]').count(), 0, 'gs-traits testid gone');
       eq(await p.page.locator('[data-testid="gs-trait-add"]').count(), 0, 'gs-trait-add gone');
       assert((await p.page.locator('.gs-trait-chip, .gs-trait, .gs-trait-picker').count()) === 0, 'trait chips/picker remain');

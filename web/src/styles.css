@@ -15867,3 +15867,42 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .thread-new-member-row:hover {
   background: var(--hover, rgba(255, 255, 255, 0.06));
 }
+
+/* AZ: composer spoiler mode */
+.composer-spoiler-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(100% + 6px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--modal, var(--lower));
+  border: 1px solid var(--border);
+  color: var(--text-normal);
+  font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.composer-spoiler-bar span {
+  flex: 1;
+  min-width: 0;
+}
+.composer-spoiler-bar button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.composer-menu-item-active {
+  color: var(--text-strong);
+}
+.composer-menu-check {
+  margin-left: auto;
+  color: var(--accent, #5865f2);
+  font-weight: 700;
+}

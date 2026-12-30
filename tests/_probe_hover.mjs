@@ -1,0 +1,20 @@
+import { loadChromium } from './lib/playwright.mjs';
+import { api, newPage } from './lib/helpers.mjs';
+import { registerUser, createGuild, addMember, postMessage } from './lib/p2.mjs';
+const world = { web: 'https://parallax.kyklos.dev', api: 'https://parallax-api.kyklos.dev', tag: 'probehov' + Math.random().toString(36).slice(2, 7) };
+const browser = await loadChromium().launch({ args: ['--no-sandbox'] });
+const owner = await registerUser(world, 'phov', 'PHover');
+const guild = await createGuild(world, owner, 'PHover');
+const m = await postMessage(world, owner.token, guild.generalId, `hover-${world.tag}`);
+console.log('POST', m.status, m.data && m.data.id);
+const p = await newPage(browser, { token: owner.token });
+p.page.on('pageerror', (e) => console.log('PAGEERROR', String(e).slice(0, 300)));
+await p.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+await p.page.waitForTimeout(2500);
+const texts = await p.page.locator('.msg').allInnerTexts();
+console.log('MSGS', texts.length, texts.map((t) => t.slice(0, 60)));
+// fetch via api
+const hist = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+console.log('HIST has', (hist.data || []).some((x) => String(x.content).includes(`hover-${world.tag}`)));
+await p.ctx.close(); await browser.close();

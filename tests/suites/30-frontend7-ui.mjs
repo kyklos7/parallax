@@ -497,6 +497,81 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[AX] private thread members: Add Members picker, list with Remove, creation invite, right-click Add Members', async () => {
+    const owner = await registerUser(world, 'f7axo', 'F7 AX Owner');
+    const invitee = await registerUser(world, 'f7axm', 'F7 AX Member');
+    const guild = await createGuild(world, owner, 'F7 AX Threads');
+    await addMember(world, guild, owner, invitee);
+    const threadName = `ax-priv-${world.tag}`;
+    const threadRes = await api(world, `/api/channels/${guild.generalId}/threads`, {
+      method: 'POST',
+      token: owner.token,
+      body: { name: threadName, type: 12 },
+    });
+    eq(threadRes.status, 201, 'private thread create');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.click('button[aria-label="Threads"]');
+      const threadRow = p.page.locator('.thread-list-row', { hasText: threadName });
+      await threadRow.waitFor({ timeout: 10000 });
+      // right-click thread row → Add Members opens the members modal with the picker
+      await threadRow.click({ button: 'right' });
+      const addMenuItem = p.page.locator('.context-menu-item', { hasText: /^Add Members$/ });
+      await addMenuItem.waitFor({ timeout: 8000 });
+      await addMenuItem.click();
+      await p.page.waitForSelector('[data-testid="thread-members-modal"]', { timeout: 10000 });
+      await p.page.waitForSelector('[data-testid="thread-members-picker"]', { timeout: 8000 });
+      // member count is a button in the thread header
+      await p.page.waitForSelector('[data-testid="thread-member-count"]', { timeout: 8000 });
+      // pick the invitee from the searchable picker
+      const pickerInput = p.page.locator('[data-testid="thread-members-picker"] input');
+      await pickerInput.fill(invitee.user.username.slice(0, 12));
+      const pickRow = p.page.locator(`[data-testid="thread-picker-user-${invitee.id}"]`);
+      await pickRow.waitFor({ timeout: 8000 });
+      await pickRow.click();
+      const memberRow = p.page.locator(`[data-testid="thread-member-row-${invitee.id}"]`);
+      await memberRow.waitFor({ timeout: 8000 });
+      // remove the member again
+      await p.page.locator(`[data-testid="thread-member-remove-${invitee.id}"]`).click();
+      await memberRow.waitFor({ state: 'detached', timeout: 8000 });
+      // close modal; verify API membership matches
+      await p.page.locator('[data-testid="thread-members-modal"] button[aria-label="Close members"]').click();
+      let list = (await api(world, `/api/channels/${guild.generalId}/threads/${thread.id}/members`, { token: owner.token })).data?.members || [];
+      assert(!list.some((m) => m.userId === invitee.id), 'removed member still in thread');
+      // Add Members action button opens the modal with picker and adds
+      await threadRow.click();
+      await p.page.waitForSelector('.thread-chat', { timeout: 10000 });
+      await p.page.locator('[data-testid="thread-add-members-action"]').click();
+      await p.page.waitForSelector('[data-testid="thread-members-picker"]', { timeout: 8000 });
+      await pickerInput.fill(invitee.user.username.slice(0, 12));
+      await p.page.locator(`[data-testid="thread-picker-user-${invitee.id}"]`).click();
+      await memberRow.waitFor({ timeout: 8000 });
+      list = (await api(world, `/api/channels/${guild.generalId}/threads/${thread.id}/members`, { token: owner.token })).data?.members || [];
+      assert(list.some((m) => m.userId === invitee.id), 'added member missing from API');
+      await p.page.locator('[data-testid="thread-members-modal"] button[aria-label="Close members"]').click();
+      // creation flow: private thread picker invites the selected member
+      const createdName = `ax-create-${world.tag}`;
+      await p.page.locator('[data-testid="thread-create-open"]').click();
+      await p.page.waitForSelector('.thread-new-panel', { timeout: 8000 });
+      await p.page.locator('.thread-new-name').fill(createdName);
+      await p.page.locator('.thread-new-private input[type="checkbox"]').check();
+      await p.page.waitForSelector('[data-testid="thread-new-members"]', { timeout: 8000 });
+      const inviteInput = p.page.locator('[data-testid="thread-new-members"] input');
+      await inviteInput.fill(invitee.user.username.slice(0, 12));
+      await p.page.locator(`[data-testid="thread-pick-user-${invitee.id}"]`).click();
+      await p.page.locator('[data-testid="thread-new-create"]').click();
+      await p.page.waitForSelector('.thread-chat', { timeout: 10000 });
+      const threads = (await api(world, `/api/guilds/${guild.id}/threads`, { token: owner.token })).data;
+      const made = (Array.isArray(threads) ? threads : threads.threads || []).find((t) => t.name === createdName);
+      assert(made, 'created private thread missing from guild threads');
+      list = (await api(world, `/api/channels/${guild.generalId}/threads/${made.id}/members`, { token: owner.token })).data?.members || [];
+      assert(list.some((m) => m.userId === invitee.id), 'creation-flow invitee not added');
+      return `priv thread ${threadName}: right-click Add Members, list, Remove, Add Members action; creation invited ${invitee.username}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F7] pinged channel shows scrollbar mention ping markers', async () => {
     const owner = await registerUser(world, 'f7po', 'F7 Ping Owner');
     const member = await registerUser(world, 'f7pm', 'F7 Ping Member');

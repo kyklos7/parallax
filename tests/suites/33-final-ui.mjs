@@ -707,7 +707,7 @@ export default async function finalUiSuite({ world, browser, t }) {
     const member = await registerUser(world, 'f10hb', 'F10 Hover B');
     const guild = await createGuild(world, owner, 'F10 Hover');
     await addMember(world, guild, owner, member);
-    const m = await postMessage(world, owner.token, guild.generalId, `hover-${world.tag}`);
+    const m = await postMessage(world, owner.token, guild.generalId, { content: `hover-${world.tag}` });
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       const row = p.page.locator('.msg', { hasText: `hover-${world.tag}` }).first();
@@ -786,9 +786,8 @@ export default async function finalUiSuite({ world, browser, t }) {
       eq(await p.page.locator('[data-testid="emoji-unlock-bar"], .emoji-unlock-bar').count(), 0, 'unlock bar removed');
       assert(!(await p.page.locator('.emoji-picker').innerText()).includes('Unlock every emoji'), 'unlock copy removed');
       // Switch to the GIF tab (button label or tab text).
-      const gifTab = p.page.locator('.emoji-picker button').filter({ hasText: /^GIF$/ }).first();
-      if (await gifTab.count()) await gifTab.click();
-      else await p.page.locator('.emoji-picker [aria-label*="GIF"]').first().click();
+      const gifTab = p.page.locator('.emoji-picker [data-testid="emoji-kind-tab-gif"], .emoji-picker button').filter({ hasText: /^GIFs?$/ }).first();
+      await gifTab.click();
       await p.page.waitForSelector('[data-testid="gif-tab"]', { timeout: 10000 });
       eq(await p.page.locator('[data-testid="gif-packs"], .gif-pack-strip').count(), 0, 'GIF pack strip removed');
       const overflow = await p.page.evaluate(() => {
@@ -853,7 +852,10 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.waitForSelector('.forward-modal', { timeout: 8000 });
       await p.page.waitForSelector('[data-testid="forward-users"]', { timeout: 8000 });
       const groups = await p.page.locator('.forward-group-title').allInnerTexts();
-      assert(groups.includes('Friends / Users'), `Friends / Users group missing: ${groups.join(' | ')}`);
+      assert(
+        groups.some((g) => /friends\s*\/\s*users/i.test(g)),
+        `Friends / Users group missing: ${groups.join(' | ')}`
+      );
       await p.page.locator(`[data-testid="forward-user-${friend.id}"]`).click();
       await p.page.waitForSelector('.forward-modal', { state: 'detached', timeout: 8000 });
       let dm = null;

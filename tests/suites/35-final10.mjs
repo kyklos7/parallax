@@ -349,6 +349,134 @@ export default async function final10Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F10b] AZ composer spoiler mode wraps next message in ||..|| once and resets', async () => {
+    const owner = await registerUser(world, 'f10az', 'F10b AZ');
+    const guild = await createGuild(world, owner, 'F10b AZ');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      // Open the composer menu and toggle Spoiler on.
+      await p.page.click('button[aria-label="More options"]');
+      const spoil = p.page.locator('[data-testid="composer-menu-spoiler"]');
+      await spoil.waitFor({ timeout: 5000 });
+      await spoil.click();
+      await p.page.waitForSelector('[data-testid="composer-spoiler-bar"]', { timeout: 5000 });
+      // Menu shows the active state when reopened.
+      await p.page.click('button[aria-label="More options"]');
+      eq(await spoil.getAttribute('aria-pressed'), 'true', 'spoiler item pressed state');
+      await p.page.click('button[aria-label="More options"]');
+      // Typing text must NOT inject the placeholder.
+      const ta = p.page.locator('textarea[aria-label^="Message #"]').first();
+      const bodyText = `az-spoil-${world.tag}`;
+      await ta.fill(bodyText);
+      eq(await ta.inputValue(), bodyText, 'spoiler mode must not paste ||spoiler|| placeholder');
+      await ta.press('Enter');
+      const row = p.page.locator('.msg', { hasText: bodyText }).first();
+      await row.waitFor({ timeout: 12000 });
+      const hist = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+      const sent = (hist.data || []).find((m) => String(m.content).includes(bodyText));
+      assert(sent, 'spoiler message missing from history');
+      eq(sent.content, `||${bodyText}||`, 'sent content wrapped once');
+      // Mode is one-shot: indicator gone and the follow-up is plain.
+      await p.page.waitForFunction(() => !document.querySelector('[data-testid="composer-spoiler-bar"]'), null, { timeout: 5000 });
+      const plain = `az-plain-${world.tag}`;
+      await sendComposer(p.page, plain);
+      await p.page.locator('.msg', { hasText: plain }).first().waitFor({ timeout: 12000 });
+      const hist2 = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+      const sent2 = (hist2.data || []).find((m) => String(m.content).includes(plain));
+      eq(sent2.content, plain, 'message after spoiler mode sent without spoiler wrap');
+      // /spoiler slash command still works.
+      await sendComposer(p.page, `/spoiler azslash-${world.tag}`);
+      await p.page.waitForTimeout(800);
+      const hist3 = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+      assert(
+        (hist3.data || []).some((m) => m.content === `||azslash-${world.tag}||`),
+        '/spoiler slash command broken'
+      );
+      return `composer spoiler mode wrapped "${sent.content}" once and reset; placeholder not pasted; /spoiler still works`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] AZ multi-line spoiler send: each line wrapped so the block renders hidden', async () => {
+    const owner = await registerUser(world, 'f10az2', 'F10b AZ2');
+    const guild = await createGuild(world, owner, 'F10b AZ2');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const a = `azline1-${world.tag}`;
+      const b = `azline2-${world.tag}`;
+      await p.page.click('button[aria-label="More options"]');
+      await p.page.locator('[data-testid="composer-menu-spoiler"]').click();
+      const ta = p.page.locator('textarea[aria-label^="Message #"]').first();
+      await ta.fill(`${a}\n${b}`);
+      await ta.press('Enter');
+      await p.page.waitForSelector('.msg-spoiler, .spoiler-text', { timeout: 12000 }).catch(() => {});
+      const hist = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+      const sent = (hist.data || []).find((m) => String(m.content).includes(a));
+      assert(sent, 'multi-line spoiler message missing');
+      eq(sent.content, `||${a}||\n||${b}||`, 'each spoiler line wrapped separately');
+      return `multi-line spoiler content: ${JSON.stringify(sent.content)}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] AZ spoiler mode attachment gets spoilers opts and resets after send', async () => {
+    const owner = await registerUser(world, 'f10az3', 'F10b AZ3');
+    const guild = await createGuild(world, owner, 'F10b AZ3');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.setInputFiles('input[aria-label="Upload files"]', [
+        { name: `az-spoil-${world.tag}.png`, mimeType: 'image/png', buffer: tinyPng() },
+      ]);
+      await p.page.waitForSelector(`.attach-item[data-status="done"]`, { timeout: 15000 });
+      await p.page.click('button[aria-label="More options"]');
+      await p.page.locator('[data-testid="composer-menu-spoiler"]').click();
+      await p.page.waitForSelector('[data-testid="composer-spoiler-bar"]', { timeout: 5000 });
+      await p.page.waitForSelector('.attach-item.is-spoiler', { timeout: 5000 });
+      await sendComposer(p.page, `azatt-${world.tag}`);
+      const row = p.page.locator('.msg', { hasText: `azatt-${world.tag}` }).first();
+      await row.waitFor({ timeout: 12000 });
+      await row.locator('[data-testid="attachment-image"][data-spoiler="1"]').waitFor({ timeout: 8000 });
+      await p.page.waitForFunction(() => !document.querySelector('[data-testid="composer-spoiler-bar"]'), null, { timeout: 5000 });
+      return 'spoiler mode marked the attachment as a spoiler and reset after sending';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] BA lightbox from already-revealed spoiler image opens unblurred', async () => {
+    const owner = await registerUser(world, 'f10ba', 'F10b BA');
+    const guild = await createGuild(world, owner, 'F10b BA');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.setInputFiles('input[aria-label="Upload files"]', [
+        { name: `ba-${world.tag}.png`, mimeType: 'image/png', buffer: tinyPng() },
+      ]);
+      await p.page.waitForSelector('.attach-item[data-status="done"]', { timeout: 15000 });
+      await p.page.locator('[data-testid="attach-spoiler-toggle"]').click();
+      await p.page.waitForSelector('.attach-item.is-spoiler', { timeout: 5000 });
+      await sendComposer(p.page, `ba-${world.tag}`);
+      const row = p.page.locator('.msg', { hasText: `ba-${world.tag}` }).first();
+      await row.waitFor({ timeout: 12000 });
+      const btn = row.locator('[data-testid="attachment-image"]').first();
+      await btn.waitFor({ timeout: 10000 });
+      eq(await btn.getAttribute('data-spoiler'), '1', 'spoiler flag on attachment');
+      // first click reveals inline
+      await btn.click();
+      await p.page.waitForSelector('.attachment-spoiler-cover', { state: 'detached', timeout: 5000 }).catch(() => {});
+      eq(await row.locator('[data-testid="attachment-image"][data-spoiler="0"]').count(), 1, 'inline reveal cleared spoiler');
+      // second click opens lightbox without a spoiler cover
+      await row.locator('[data-testid="attachment-image"][data-spoiler="0"]').click();
+      await p.page.waitForSelector('.lightbox', { timeout: 8000 });
+      eq(await p.page.locator('[data-testid="lightbox-spoiler"]').count(), 0, 'lightbox re-blurred a revealed image');
+      await p.page.keyboard.press('Escape');
+      return 'revealed inline spoiler image opens lightbox unblurred';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F10b] POST /api/auth/refresh returns fresh token with same sid; old token stays valid; bot 403', async () => {
     const user = await registerUser(world, 'f10b_r', 'F10b Refresh');
     const oldClaims = jwtPayload(user.token);

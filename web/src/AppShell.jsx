@@ -1857,7 +1857,7 @@ function MessageAttachments({
                       setRevealed((prev) => ({ ...prev, [i]: true }));
                       return;
                     }
-                    onOpenImage(url, a.altText || name, !!a.spoiler);
+                    onOpenImage(url, a.altText || name, spoiler);
                   }}
                 >
                   <img src={url} alt={a.altText || (spoiler ? 'Spoiler image' : name)} loading="lazy" draggable="false" />
@@ -2943,6 +2943,7 @@ function Chat({
   const [slowUntil, setSlowUntil] = useState(0);
   const [slowLeft, setSlowLeft] = useState(0);
   const [spoilerRevealed, setSpoilerRevealed] = useState(() => storageGet(`spoiler:${channel.id}`) === '1');
+  const [composerSpoiler, setComposerSpoiler] = useState(false);
   const [revealed, setRevealed] = useState(() => new Set());
   const [attachments, setAttachments] = useState([]);
   const [dragOver, setDragOver] = useState(false);
@@ -3157,6 +3158,7 @@ function Chat({
     setShowJump(false);
     setSlowUntil(0);
     setSlowLeft(0);
+    setComposerSpoiler(false);
     setSpoilerRevealed(storageGet(`spoiler:${channel.id}`) === '1');
     setTimeSuggest(false);
     setVoiceOpen(false);
@@ -3250,7 +3252,7 @@ function Chat({
       id: null,
       error: null,
       controller: null,
-      spoiler: /^SPOILER_/i.test(file.name || ''),
+      spoiler: composerSpoiler || /^SPOILER_/i.test(file.name || ''),
     }));
     attachmentsRef.current = [...attachmentsRef.current, ...newItems];
     setAttachments((prev) => [...prev, ...newItems]);
@@ -3498,6 +3500,16 @@ function Chat({
     setComposerMenu(false);
   }
 
+  function isFullySpoilered(text) {
+    const t = String(text || '').trim();
+    return t.length >= 4 && t.startsWith('||') && t.endsWith('||') && t.indexOf('||', 2) === t.length - 2;
+  }
+  function spoileredText(text) {
+    // Wrap each line separately so multi-line spoilers render as one block.
+    const lines = String(text || '').split('\n');
+    return lines.map((line) => `||${line}||`).join('\n');
+  }
+
   async function submit() {
     let text = draft.trim();
     const readyAttachments = attachmentsRef.current.filter((a) => a.status === 'done' && a.id);
@@ -3558,6 +3570,11 @@ function Chat({
         }
       }
     }
+    let usedSpoilerMode = false;
+    if (composerSpoiler && text && !text.startsWith('/')) {
+      if (!isFullySpoilered(text)) text = spoileredText(text);
+      usedSpoilerMode = true;
+    }
     setDraft('');
     setEmojiQuery(null);
     setEmojiResults([]);
@@ -3583,6 +3600,7 @@ function Chat({
     try {
       await onSend(text, replyTo, opts);
       clearAttachments();
+      if (usedSpoilerMode || composerSpoiler) setComposerSpoiler(false);
       if (!isDm && Number(channel.slowmode) > 0 && !canBypassSlowmode) {
         setSlowUntil(Date.now() + Number(channel.slowmode) * 1000);
       }
@@ -3628,26 +3646,15 @@ function Chat({
   }
 
   function applySpoilerFromMenu() {
-    const el = taRef.current;
-    const start = el && typeof el.selectionStart === 'number' ? el.selectionStart : draft.length;
-    const end = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : start;
-    if (end > start) {
-      wrapSelection('||');
-    } else if (draft.length) {
-      const next = draft.slice(0, start) + '||spoiler||' + draft.slice(end);
-      setDraft(next);
-      requestAnimationFrame(() => {
-        if (!taRef.current) return;
-        taRef.current.focus();
-        taRef.current.setSelectionRange(start + 2, start + 9);
-        autoResize();
-      });
-    } else {
-      insertAtCursor('||spoiler||');
-    }
+    // One-shot composer mode: toggles on, wraps the next sent message in
+    // ||spoilers|| and marks any attachments as spoilers.
+    setComposerSpoiler((v) => !v);
     if (attachments.length) {
       setAttachments((prev) => prev.map((it) => ({ ...it, spoiler: true })));
     }
+    requestAnimationFrame(() => {
+      if (taRef.current) taRef.current.focus();
+    });
   }
 
   function onKeyDown(e) {
@@ -4600,6 +4607,15 @@ function Chat({
           />
         ) : null}
         <div className="composer">
+          {composerSpoiler ? (
+            <div className="composer-spoiler-bar" data-testid="composer-spoiler-bar">
+              <EyeOffIcon size={14} />
+              <span>Spoiler mode — the next message is wrapped in ||spoilers||</span>
+              <button type="button" onClick={() => setComposerSpoiler(false)} aria-label="Turn off spoiler mode">
+                ×
+              </button>
+            </div>
+          ) : null}
           {dragOver ? (
             <div className="attach-drop" aria-hidden="true">
               <ClipIcon size={28} />
@@ -4657,6 +4673,9 @@ function Chat({
               <button
                 type="button"
                 role="menuitem"
+                className={composerSpoiler ? 'composer-menu-item-active' : ''}
+                aria-pressed={composerSpoiler}
+                data-testid="composer-menu-spoiler"
                 onClick={() => {
                   setComposerMenu(false);
                   applySpoilerFromMenu();
@@ -4664,6 +4683,7 @@ function Chat({
               >
                 <EyeOffIcon size={18} />
                 <span>Spoiler</span>
+                {composerSpoiler ? <span className="composer-menu-check" aria-hidden="true">✓</span> : null}
               </button>
               {!isDm ? (
                 <button

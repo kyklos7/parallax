@@ -10733,6 +10733,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onOpenInbox={() => setThreadsInboxOpen(true)}
                 openMembers={!!threadPanel.openMembers}
                 onMembersOpened={() => setThreadPanel((prev) => (prev ? { ...prev, openMembers: false } : prev))}
+                onThreadContextMenu={openThreadContextMenu}
                 onThreadsChanged={(t) => {
                   setThreadPanel((prev) => (prev && prev.thread && prev.thread.id === t.id ? { ...prev, thread: t } : prev));
                 }}

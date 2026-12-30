@@ -196,7 +196,7 @@ function ThreadCreateForm({ channel, onCreated, onCancel, toast, guildMembers })
   );
 }
 
-function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, onCreated, onCreateStart, toast, loading }) {
+function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, onCreated, onCreateStart, toast, loading, onContextMenu }) {
   const [query, setQuery] = useState('');
   const visible = threads
     .filter((t) => !!(t.threadMetadata && t.threadMetadata.archived) === archived)
@@ -259,7 +259,13 @@ function ThreadList({ channel, threads, archived, onToggleArchived, onSelect, on
           {visible.map((t) => {
             const meta = t.threadMetadata || {};
             return (
-              <button type="button" key={t.id} className="thread-list-row" onClick={() => onSelect(t)}>
+              <button
+                type="button"
+                key={t.id}
+                className="thread-list-row"
+                onClick={() => onSelect(t)}
+                onContextMenu={(e) => onContextMenu?.(t, e)}
+              >
                 <span className="thread-list-icon">
                   {t.type === 12 ? <span title="Private thread">🔒</span> : <HashIcon size={16} />}
                 </span>
@@ -858,6 +864,7 @@ export default function ThreadsPanel({
   editingThread,
   openMembers,
   onMembersOpened,
+  onThreadContextMenu,
 }) {
   const [threads, setThreads] = useState([]);
   const [archived, setArchived] = useState(false);
@@ -968,6 +975,7 @@ export default function ThreadsPanel({
             archived={archived}
             loading={loading}
             toast={toast}
+            onContextMenu={onThreadContextMenu}
             onToggleArchived={setArchived}
             onCreateStart={() => setCreating(true)}
             onSelect={(t) => onSelectThread(t)}

@@ -642,8 +642,12 @@ export default async function finalUiSuite({ world, browser, t }) {
     const plain = await registerUser(world, 'f10vrm', 'F10 VSR Member');
     const guild = await createGuild(world, owner, 'F10 VSR Guild');
     await addMember(world, guild, owner, plain);
-    const pub = await createChannel(world, owner.token, guild.id, { name: 'vsr-public', type: 0 });
-    const secret = await createChannel(world, owner.token, guild.id, { name: 'vsr-secret', type: 0 });
+    const pubRes = await createChannel(world, owner.token, guild.id, { name: 'vsr-public', type: 0 });
+    eq(pubRes.status, 201, 'create public channel');
+    const pub = pubRes.data;
+    const secretRes = await createChannel(world, owner.token, guild.id, { name: 'vsr-secret', type: 0 });
+    eq(secretRes.status, 201, 'create secret channel');
+    const secret = secretRes.data;
     // Deny VIEW_CHANNEL (bit 10) for @everyone on the secret channel.
     const ow = await api(world, `/api/channels/${secret.id}/overwrites/${guild.id}`, {
       method: 'PUT',

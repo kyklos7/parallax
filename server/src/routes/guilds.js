@@ -218,7 +218,7 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
   }
   if (Object.prototype.hasOwnProperty.call(body, 'verificationLevel')) {
     const v = Number(body.verificationLevel);
-    if (!Number.isInteger(v) || v < 0 || v > 4) throw httpError(400, 'verificationLevel must be 0-4');
+    if (!Number.isInteger(v) || v < 0 || v > 3) throw httpError(400, 'verificationLevel must be 0-3');
     sets.push('verification_level = ?');
     args.push(v);
     changes.verificationLevel = { before: guild.verification_level || 0, after: v };

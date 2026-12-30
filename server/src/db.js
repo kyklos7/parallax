@@ -956,6 +956,15 @@ if (db.pragma('user_version', { simple: true }) < 34) {
   migrate();
 }
 
+// v36: verification_level only supports 0-3 (phone verification removed).
+if (db.pragma('user_version', { simple: true }) < 36) {
+  const migrate = db.transaction(() => {
+    db.exec('UPDATE guilds SET verification_level = 3 WHERE verification_level >= 4');
+    db.pragma('user_version = 36');
+  });
+  migrate();
+}
+
 // v35: Temporary members are gone (temporary on invites/guild_members dropped).
 if (db.pragma('user_version', { simple: true }) < 35) {
   db.pragma('foreign_keys = OFF');

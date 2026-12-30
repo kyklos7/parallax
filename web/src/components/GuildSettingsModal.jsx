@@ -641,13 +641,11 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             <span className="gs-select-value">
               {verificationLevel === 0
                 ? 'None'
-                : verificationLevel === 1
+                : verificationLevel <= 1
                   ? 'Low'
                   : verificationLevel === 2
                     ? 'Medium'
-                    : verificationLevel === 3
-                      ? 'High'
-                      : 'Highest'}
+                    : 'High'}
             </span>
           </div>
           <div className="settings-row-hint">
@@ -2473,13 +2471,21 @@ function InvitesTab({ guild, toast }) {
     const url = `${window.location.origin}/invite/${code}`;
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(code);
-      toast('Invite link copied', 'success');
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(null), 2000);
     } catch {
-      toast('Clipboard unavailable');
+      try {
+        const el = document.getElementById('invite-created-input');
+        if (el) {
+          el.select();
+          document.execCommand('copy');
+        }
+      } catch {
+        /* clipboard unavailable */
+      }
     }
+    setCopied(code);
+    toast('Invite link copied', 'success');
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    copyTimer.current = setTimeout(() => setCopied(null), 2000);
   }
 
   async function create() {
@@ -2559,6 +2565,7 @@ function InvitesTab({ guild, toast }) {
           <div className="gs-invite-created-head">Your invite link is ready!</div>
           <div className="gs-invite-created-row">
             <input
+              id="invite-created-input"
               readOnly
               aria-label="New invite link"
               value={createdUrl}

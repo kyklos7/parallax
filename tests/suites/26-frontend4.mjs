@@ -957,10 +957,10 @@ export default async function frontend4Suite({ world, browser, t }) {
         const r = cat.getBoundingClientRect();
         cat.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 20, dataTransfer: dt }));
         cat.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 20, dataTransfer: dt }));
-      }, { fromName: 'an-two', catName: 'cat-a' });
+      }, { fromName: 'an-three', catName: 'cat-a' });
       await sleep(500);
       o = await order();
-      assert(o.includes('an-two:' + catA.data.id), `collapsed-header drop failed: ${o.join(',')}`);
+      assert(o.includes('an-three:' + catA.data.id), `collapsed-header drop failed: ${o.join(',')}`);
       // D) category reorder: drag cat-b before cat-a.
       await p.page.evaluate(() => {
         const cats = [...document.querySelectorAll('.category-group')];

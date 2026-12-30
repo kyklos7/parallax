@@ -64,6 +64,37 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
         return;
       }
       if (!ref.current) return;
+      const active = document.activeElement;
+      const subWrap = active && active.closest ? active.closest('.context-menu-sub-wrap') : null;
+      if (e.key === 'ArrowRight' && subWrap && subWrap.parentElement === ref.current) {
+        const idx = Number(subWrap.dataset.subIndex);
+        if (Number.isInteger(idx) && !Number.isNaN(idx)) {
+          e.preventDefault();
+          setOpenSub(idx);
+          requestAnimationFrame(() => {
+            const el = subRef.current;
+            const first = el && el.querySelector('.context-menu-item:not(:disabled)');
+            if (first) {
+              try {
+                first.focus({ preventScroll: true });
+              } catch {
+                first.focus();
+              }
+            }
+          });
+        }
+        return;
+      }
+      if (e.key === 'ArrowLeft' && subWrap && subWrap.parentElement !== ref.current) {
+        e.preventDefault();
+        const parentWrap = subWrap.parentElement.closest('.context-menu-sub-wrap');
+        setOpenSub(null);
+        if (parentWrap) {
+          const btn = parentWrap.querySelector(':scope > .context-menu-item');
+          if (btn) btn.focus();
+        }
+        return;
+      }
       const nodes = Array.from(ref.current.querySelectorAll('.context-menu-item:not(:disabled)'));
       if (!nodes.length) return;
       const idx = nodes.indexOf(document.activeElement);
@@ -217,6 +248,7 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
           return (
             <div
               className="context-menu-sub-wrap"
+              data-sub-index={i}
               key={item.label || i}
               onMouseEnter={() => setOpenSub(i)}
               onMouseLeave={() => setOpenSub((v) => (v === i ? null : v))}
@@ -242,11 +274,15 @@ export default function ContextMenu({ x, y, items, onClose, header = null }) {
               </button>
               {open && item.children.length ? (
                 <div
-                  ref={subRef}
-                  className={`context-menu context-submenu${subFlip.left ? ' flip-left' : ''}${subFlip.up ? ' flip-up' : ''}`}
-                  role="menu"
+                  className={`context-menu-submenu-panel${subFlip.left ? ' flip-left' : ''}${subFlip.up ? ' flip-up' : ''}`}
                 >
-                  {item.children.map((child, j) => renderSubItem(child, `${item.label}-${j}`))}
+                  <div
+                    ref={subRef}
+                    className={`context-menu context-submenu${subFlip.left ? ' flip-left' : ''}${subFlip.up ? ' flip-up' : ''}`}
+                    role="menu"
+                  >
+                    {item.children.map((child, j) => renderSubItem(child, `${item.label}-${j}`))}
+                  </div>
                 </div>
               ) : null}
             </div>

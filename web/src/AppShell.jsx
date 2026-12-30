@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Avatar, { colorFor, textColorFor } from './Avatar.jsx';
 import RoleIcon from './RoleIcon.jsx';
 import {
@@ -378,8 +378,43 @@ function ChannelUnreadBadge({ channelId, readStates, unreadLocal }) {
  *   children?: [items]
  * } | { divider: true }]
  */
-function GuildMenuList({ items, onClose, depth = 0 }) {
+function GuildMenuList({ items, onClose, depth = 0, parentClose = null }) {
   const [openSub, setOpenSub] = useState(null);
+  const [flip, setFlip] = useState({ left: false, up: false });
+  const subWrapRefs = useRef({});
+  const subRefs = useRef({});
+
+  useLayoutEffect(() => {
+    if (openSub == null) {
+      setFlip({ left: false, up: false });
+      return;
+    }
+    const el = subRefs.current[openSub];
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pad = 8;
+    const left = r.right > window.innerWidth - pad;
+    const up = r.bottom > window.innerHeight - pad;
+    setFlip({ left, up });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openSub]);
+
+  function openAndFocus(idx) {
+    setOpenSub(idx);
+    requestAnimationFrame(() => {
+      const el = subRefs.current[idx];
+      if (!el) return;
+      const first = el.querySelector('.guild-menu-item:not(:disabled)');
+      if (first) {
+        try {
+          first.focus({ preventScroll: true });
+        } catch {
+          first.focus();
+        }
+      }
+    });
+  }
+
   return (
     <div className={depth ? 'guild-menu-submenu' : 'guild-menu-list'} role={depth ? 'menu' : undefined}>
       {items.filter(Boolean).map((item, i) => {
@@ -390,8 +425,18 @@ function GuildMenuList({ items, onClose, depth = 0 }) {
             <div
               className="guild-menu-sub-wrap"
               key={item.label || i}
+              ref={(el) => {
+                subWrapRefs.current[i] = el;
+              }}
               onMouseEnter={() => setOpenSub(i)}
               onMouseLeave={() => setOpenSub((v) => (v === i ? null : v))}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && open) {
+                  e.stopPropagation();
+                  setOpenSub(null);
+                  e.currentTarget.querySelector(':scope > .guild-menu-item')?.focus();
+                }
+              }}
             >
               <button
                 type="button"
@@ -402,7 +447,19 @@ function GuildMenuList({ items, onClose, depth = 0 }) {
                 disabled={item.disabled}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setOpenSub(open ? null : i);
+                  if (open) setOpenSub(null);
+                  else openAndFocus(i);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowRight' || e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openAndFocus(i);
+                  } else if (e.key === 'ArrowLeft' && depth > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    parentClose?.();
+                  }
                 }}
               >
                 {item.icon ? <span className="guild-menu-icon">{item.icon}</span> : null}
@@ -416,7 +473,19 @@ function GuildMenuList({ items, onClose, depth = 0 }) {
                 </span>
               </button>
               {open && item.children.length ? (
-                <GuildMenuList items={item.children} onClose={onClose} depth={depth + 1} />
+                <div
+                  className={`guild-menu-submenu-panel${flip.left ? ' flip-left' : ''}${flip.up ? ' flip-up' : ''}`}
+                  ref={(el) => {
+                    subRefs.current[i] = el;
+                  }}
+                >
+                  <GuildMenuList
+                    items={item.children}
+                    onClose={onClose}
+                    depth={depth + 1}
+                    parentClose={() => setOpenSub(null)}
+                  />
+                </div>
               ) : null}
             </div>
           );

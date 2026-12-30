@@ -234,6 +234,29 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] badges: no Badge Directory, read-only earned list, locked badge shows criteria', async () => {
+    const u = await registerUser(world, 'ui4bdg', 'UI4 Badged');
+    const p = await newPage(browser, { token: u.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
+      await p.page.waitForSelector('[data-testid="badges-earned-grid"]', { timeout: 10000 });
+      const text = await p.page.locator('.settings-content').innerText();
+      if (/Badge Directory/i.test(text)) throw new Error('Badge Directory still present');
+      if (/Pick the badges to show on your profile/i.test(text)) throw new Error('self-assign badge copy still present');
+      const lockedText = await p.page.locator('.badges-earned-item.locked').first().innerText();
+      assert(lockedText.length > 0, 'locked badge has no criteria text');
+      // Self-assignment API must be rejected.
+      const res = await api(world, '/api/users/@me/badges/founder', { method: 'PUT', token: u.token, body: {} });
+      eq(res.status, 403, 'self-assign PUT rejected');
+      return 'no Badge Directory; earned grid read-only; locked badge shows criteria; PUT self-assign 403';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] passkey registration with CDP virtual authenticator + passkey sign-in', async () => {
     const pkUser = await registerUser(world, 'ui4pk', 'UI4 Passkey');
     const p = await newPage(browser, { token: pkUser.token });
@@ -694,11 +717,16 @@ export default async function frontend4Suite({ world, browser, t }) {
       body: { activity: { type: 0, name: 'QA Game', details: 'QA Level 1' } },
     });
     eq(act.status, 200, 'set target activity');
-    const badge = await api(world, '/api/users/@me/badges/early_supporter', {
-      method: 'PUT',
+    // Badges are earned, not self-assigned: have the target post a message so
+    // first_words is granted server-side, then confirm the popout renders it.
+    const earnMsg = await api(world, `/api/channels/${guild.generalId}/messages`, {
+      method: 'POST',
       token: target.token,
+      body: { content: `qa-popout-badge-${world.tag}` },
     });
-    eq(badge.status, 200, 'set target badge');
+    eq(earnMsg.status, 201, 'target sends badge-earning message');
+    const badgeList = await api(world, '/api/users/@me/badges', { token: target.token });
+    assert(badgeList.data.some((b) => b.id === 'first_words'), 'first_words badge not granted');
     const connUrl = `https://example.com/qa-popout-${world.tag}`;
     const conn = await api(world, '/api/users/@me/connections', {
       method: 'POST',
@@ -718,7 +746,7 @@ export default async function frontend4Suite({ world, browser, t }) {
       // Activity/game widgets were removed from Parallax (they were never real); the
       // popout must not render the dead profile-activity surface.
       eq(await pop.locator('.profile-activity').count(), 0, 'profile-activity removed');
-      includes(await pop.locator('.profile-badges').innerText(), 'Early Supporter', 'popout badge');
+      includes(await pop.locator('.profile-badges').innerText(), 'First Words', 'popout earned badge');
       const connLink = pop.locator('.profile-connection').first();
       await connLink.waitFor({ timeout: 8000 });
       includes(await connLink.innerText(), 'Website', 'popout connection label');
@@ -745,7 +773,7 @@ export default async function frontend4Suite({ world, browser, t }) {
       // header via "Start Voice Call". Assert it is NOT present, and keep Copy User ID.
       assert((await pop.locator('.profile-more-item', { hasText: 'Call' }).count()) === 0, 'Call action should be gone from popout');
       assert((await pop.locator('.profile-actions button', { hasText: 'Copy User ID' }).count()) >= 1, 'Copy User ID action missing');
-      return 'popout shows Early Supporter badge, Website connection, mutual summary→expanded shared guild, Message box + More menu, Copy User ID; no dead activity widget; Call trimmed';
+      return 'popout shows earned First Words badge, Website connection, mutual summary→expanded shared guild, Message box + More menu, Copy User ID; no dead activity widget; Call trimmed';
     } finally {
       await p.ctx.close();
     }

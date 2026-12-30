@@ -22,7 +22,7 @@ import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
-import { AccountPage, AccountStatusBlock, FamilyCenterBlock } from './UserSettingsPages.jsx';
+import { AccountPage } from './UserSettingsPages.jsx';
 import { SystemPage } from './SystemSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
 import ChangelogPanel from './Changelog.jsx';
@@ -553,14 +553,7 @@ export default function SettingsModal({
         user={user}
         toast={onLogoutLegacyToast}
         onRefreshUser={onRefreshUser}
-        statusBlock={<AccountStatusBlock />}
-        familyBlock={
-          <FamilyCenterBlock
-            user={user}
-            toast={onLogoutLegacyToast}
-            onLogout={onLogout}
-          />
-        }
+        onLogout={onLogout}
       >
         <SecuritySection
           user={user}

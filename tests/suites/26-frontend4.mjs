@@ -1158,4 +1158,37 @@ export default async function frontend4Suite({ world, browser, t }) {
       await cp.ctx.close();
     }
   });
+
+  await t.check('[F4] BG Account sub-nav only Account Info + Password & Security; Delete Account row lives in Account Info', async () => {
+    const u = await registerUser(world, 'ui4bg', 'UI4 BG');
+    const p = await newPage(browser, { token: u.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("My Account")');
+      await p.page.waitForSelector('.us-account-info', { timeout: 10000 });
+      const tabs = await p.page.locator('.settings-subnav-item, .subnav-item, .us-subnav-item, .settings-content .us-subnav, .settings-image-options').count();
+      const tabTexts = await p.page.evaluate(() => {
+        const nav = [...document.querySelectorAll('.settings-content button')].map((b) => (b.innerText || '').trim());
+        return nav.filter((t) => ['Account Info', 'Password & Security', 'Account Status', 'Family Center'].includes(t));
+      });
+      assert(tabTexts.includes('Account Info'), `Account Info tab missing (${tabTexts.join(', ')})`);
+      assert(tabTexts.includes('Password & Security'), `Password & Security tab missing (${tabTexts.join(', ')})`);
+      assert(!tabTexts.includes('Account Status'), `Account Status tab still present (${tabTexts.join(', ')})`);
+      assert(!tabTexts.includes('Family Center'), `Family Center tab still present (${tabTexts.join(', ')})`);
+      const content = await p.page.locator('.settings-content').innerText();
+      assert(!/Account Standing|Family Center|Set up Family Center/i.test(content), 'removed status/family copy still rendered');
+      assert(/Delete Account|Close your account/i.test(content), 'Delete Account row missing from Account Info');
+      assert(/Log Out/i.test(content), 'Log Out row missing');
+      // Password & Security tab still works
+      await p.page.getByRole('button', { name: 'Password & Security', exact: true }).first().click();
+      await p.page.waitForTimeout(400);
+      const sec = await p.page.locator('.settings-content').innerText();
+      assert(/Password & Security/i.test(sec), 'Password & Security pane missing');
+      return `Account tabs: ${tabTexts.join(' / ')}; Account Status + Family Center removed; Delete Account row in Account Info`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
 }

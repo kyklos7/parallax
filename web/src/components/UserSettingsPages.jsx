@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { confirmEmailVerification, requestEmailVerification } from '../api.js';
-import { updateProfile, disableAccount, deleteAccount } from '../api.js';
+import { updateProfile, deleteAccount } from '../api.js';
 
 function Toggle({ label, hint, hintExtra, checked, onChange, testId }) {
   return (
@@ -162,94 +162,38 @@ export function AccountInfoRows({ user, onChangeField, toast, onRefreshUser }) {
   );
 }
 
-export function AccountStatusBlock() {
-  return (
-    <div className="us-status-block">
-      <div className="us-status-head">
-        <span className="us-status-icon us-ok" aria-hidden="true">
-          ✓
-        </span>
-        <span className="us-status-copy">
-          <span className="us-status-title">Account Standing</span>
-          <span className="us-status-sub">
-            Thank you for upholding Parallax's Terms of Service and Community Guidelines. If you have a violation, it will appear here.
-          </span>
-        </span>
-        <span className="us-status-pill">All good</span>
-      </div>
-    </div>
-  );
-}
-
-export function FamilyCenterBlock({ user, toast, onDisableAccount, onDeleteAccount, onLogout }) {
-  async function disable() {
-    if (onDisableAccount) return onDisableAccount();
-    const pw = window.prompt('Enter your password to temporarily disable your account');
-    if (!pw) return;
-    try {
-      await disableAccount(pw);
-      toast?.('Account disabled', 'success');
-      onLogout?.();
-    } catch (err) {
-      toast?.(err.message || 'Could not disable your account', 'error');
-    }
-  }
+export function DeleteAccountRows({ toast, onLogout }) {
   async function remove() {
-    if (onDeleteAccount) return onDeleteAccount();
     if (!window.confirm('Permanently close your account? This cannot be undone.')) return;
     const pw = window.prompt('Enter your password to permanently close your account');
     if (!pw) return;
     try {
       await deleteAccount(pw);
-      toast?.('Account closed', 'success');
+      if (toast) toast('Account closed', 'success');
       onLogout?.();
     } catch (err) {
-      toast?.(err.message || 'Could not close your account', 'error');
+      if (toast) toast(err.message || 'Could not close your account', 'error');
+      else window.alert(err.message || 'Could not close your account');
     }
   }
   return (
-    <div className="us-family">
-      <h3 className="app-h1">Family Center</h3>
-      <div className="us-info-row">
-        <span className="us-status-copy">
-          <span className="us-status-title">Set up Family Center</span>
-          <span className="us-status-sub">
-            Connect with a parent or guardian so they can stay in the loop. Your messages stay private and you'll always see exactly what they see.
-          </span>
-        </span>
-        <button type="button" className="btn btn-secondary btn-small">
-          Set Up
-        </button>
-      </div>
-      <div className="us-danger-row">
-        <span className="us-status-copy">
-          <span className="us-status-title">Disable your account</span>
-          <span className="us-status-sub">Temporarily disable your account.</span>
-        </span>
-        <button type="button" className="btn btn-secondary us-danger-btn" onClick={disable}>
-          Disable Account
-        </button>
-      </div>
-      <div className="us-danger-row">
-        <span className="us-status-copy">
-          <span className="us-status-title">Close your account</span>
-          <span className="us-status-sub">Permanently close your account.</span>
-        </span>
-        <button type="button" className="btn btn-danger" onClick={remove}>
-          Delete Account
-        </button>
-      </div>
+    <div className="us-danger-row">
+      <span className="us-status-copy">
+        <span className="us-status-title">Close your account</span>
+        <span className="us-status-sub">Permanently close your account.</span>
+      </span>
+      <button type="button" className="btn btn-danger" onClick={remove}>
+        Delete Account
+      </button>
     </div>
   );
 }
 
-export function AccountPage({ user, toast, children, statusBlock, familyBlock, onRefreshUser }) {
+export function AccountPage({ user, toast, children, onLogout, onRefreshUser }) {
   const [tab, setTab] = useState('account-info');
   const TABS = [
     { id: 'account-info', label: 'Account Info' },
     { id: 'security', label: 'Password & Security' },
-    { id: 'status', label: 'Account Status' },
-    { id: 'family', label: 'Family Center' },
   ];
   return (
     <div className="appearance-settings">
@@ -259,6 +203,8 @@ export function AccountPage({ user, toast, children, statusBlock, familyBlock, o
           <AccountInfoRows user={user} toast={toast} onRefreshUser={onRefreshUser} />
           <div className="settings-subhead">Password &amp; Security</div>
           {children}
+          <div className="settings-subhead">Delete Account</div>
+          <DeleteAccountRows toast={toast} onLogout={onLogout} />
         </div>
       ) : null}
       {tab === 'security' ? (
@@ -267,13 +213,6 @@ export function AccountPage({ user, toast, children, statusBlock, familyBlock, o
           {children}
         </div>
       ) : null}
-      {tab === 'status' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">Account Status</h3>
-          {statusBlock}
-        </div>
-      ) : null}
-      {tab === 'family' ? <div className="settings-section">{familyBlock}</div> : null}
     </div>
   );
 }

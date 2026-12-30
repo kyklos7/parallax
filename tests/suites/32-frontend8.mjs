@@ -612,4 +612,119 @@ export default async function frontend8Suite({ world, browser, t }) {
       await p.ctx.close();
     }
   });
+
+  await t.check('[F8] rules gate forces reading: accept disabled until scrolled; short rules enable immediately', async () => {
+    const owner = await registerUser(world, 'f8sco', 'F8 SC Owner');
+    const member = await registerUser(world, 'f8scm', 'F8 SC Member');
+    const guild = await createGuild(world, owner, 'F8 Scroll Rules');
+    await addMember(world, guild, owner, member);
+    const longRules = Array.from({ length: 14 }, (_, i) => `Rule ${i + 1}: keep conversations civil and on-topic (${world.tag})`);
+    const longPatch = await api(world, `/api/guilds/${guild.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { rules: { enabled: true, items: longRules } },
+    });
+    eq(longPatch.status, 200, 'enable long rules');
+    const p = await openGuildChannel(browser, world, member.token, guild);
+    try {
+      // Rules enabled before the member's first visit → the gate is up on load.
+      await p.page.waitForSelector('[data-testid="rules-gate"]', { timeout: 12000 });
+      const box = p.page.locator('[data-testid="rules-scroll"]');
+      await box.waitFor({ timeout: 8000 });
+      const metrics = await box.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+      assert(metrics.sh > metrics.ch, `rules box should overflow for long rules: ${JSON.stringify(metrics)}`);
+      const accept = p.page.locator('[data-testid="rules-accept"]');
+      eq(await accept.isDisabled(), true, 'accept disabled before scrolling');
+      includes(await p.page.locator('[data-testid="rules-gate"]').innerText(), 'Scroll to read all the rules', 'scroll hint');
+      await box.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        el.dispatchEvent(new Event('scroll'));
+      });
+      await p.page.waitForFunction(
+        () => {
+          const b = document.querySelector('[data-testid="rules-scroll"]');
+          return b && b.scrollTop + b.clientHeight >= b.scrollHeight - 8;
+        },
+        null,
+        { timeout: 5000 }
+      );
+      await p.page.waitForFunction(
+        () => {
+          const a = document.querySelector('[data-testid="rules-accept"]');
+          return a && !a.disabled;
+        },
+        null,
+        { timeout: 5000 }
+      );
+      await accept.click();
+      await p.page.waitForSelector('[data-testid="rules-gate"]', { state: 'detached', timeout: 8000 });
+      const accepted = await api(world, `/api/guilds/${guild.id}/rules`, { token: member.token });
+      eq(accepted.data.accepted, true, 'accepted after scroll');
+
+      // Short rules fit without scrolling → button enabled right away.
+      const member2 = await registerUser(world, 'f8scn', 'F8 SC Short');
+      await addMember(world, guild, owner, member2);
+      const shortPatch = await api(world, `/api/guilds/${guild.id}`, {
+        method: 'PATCH',
+        token: owner.token,
+        body: { rules: { enabled: true, items: ['Be kind'] } },
+      });
+      eq(shortPatch.status, 200, 'enable short rules');
+      const p2 = await openGuildChannel(browser, world, member2.token, guild);
+      try {
+        await p2.page.waitForSelector('[data-testid="rules-gate"]', { timeout: 12000 });
+        const box2 = p2.page.locator('[data-testid="rules-scroll"]');
+        await box2.waitFor({ timeout: 8000 });
+        const m2 = await box2.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+        assert(m2.sh <= m2.ch + 4, `short rules should not overflow: ${JSON.stringify(m2)}`);
+        await sleep(150);
+        eq(await p2.page.locator('[data-testid="rules-accept"]').isDisabled(), false, 'short rules accept enabled immediately');
+      } finally {
+        await p2.ctx.close();
+      }
+      return `long rules (${metrics.sh}px in ${metrics.ch}px) locked accept until scrolled; short rules enabled accept immediately`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F8] joining a server with rules shows the rules gate at join time (invite landing)', async () => {
+    const owner = await registerUser(world, 'f8jro', 'F8 JR Owner');
+    const joiner = await registerUser(world, 'f8jrm', 'F8 JR Joiner');
+    const guild = await createGuild(world, owner, 'F8 Join Rules');
+    const patch = await api(world, `/api/guilds/${guild.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { rules: { enabled: true, items: ['Be kind', 'No spam'] } },
+    });
+    eq(patch.status, 200, 'enable rules before join');
+    const inv = await createInvite(world, guild, owner);
+    const p = await newPage(browser, { token: joiner.token });
+    try {
+      await p.page.goto(`${world.web}/join/${encodeURIComponent(inv.code)}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.invite-landing-guild', { timeout: 12000 });
+      await p.page.locator('.invite-landing-actions .btn-primary', { hasText: 'Join Server' }).click();
+      await p.page.waitForSelector('[data-testid="rules-gate"]', { timeout: 20000 });
+      const gate = await p.page.locator('[data-testid="rules-gate"]').innerText();
+      includes(gate, 'Be kind', 'rules shown at join');
+      includes(gate, 'No spam', 'second rule shown at join');
+      // Nothing posted yet: member has not accepted.
+      const before = await api(world, `/api/guilds/${guild.id}/rules`, { token: joiner.token });
+      eq(before.data.accepted, false, 'not accepted at join time');
+      // Accept (short list, no scroll needed) and land in the channel.
+      await p.page.locator('[data-testid="rules-accept"]').click();
+      await p.page.waitForSelector('[data-testid="rules-gate"]', { state: 'detached', timeout: 8000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      const after = await api(world, `/api/guilds/${guild.id}/rules`, { token: joiner.token });
+      eq(after.data.accepted, true, 'accepted after join gate');
+      // Reload: no gate again (server state says accepted).
+      await p.page.reload({ waitUntil: 'domcontentloaded' });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await sleep(500);
+      eq(await p.page.locator('[data-testid="rules-gate"]').count(), 0, 'gate not shown again after acceptance');
+      return 'invite join with rules enabled shows the rules gate before the channel; accept persists and does not return';
+    } finally {
+      await p.ctx.close();
+    }
+  });
 }

@@ -142,27 +142,24 @@ export default async function authSuite({ world, browser, t }) {
       assert(tok, 'pending register has token');
       eq(reg.data.user.emailVerified, false, 'starts unverified');
       // REST gated routes: every surface below must 403 EMAIL_NOT_VERIFIED.
+      // Every authenticated route below must reject the pending session.
+      // (Public metadata endpoints — push config, builtin commands, app
+      // directory, badge catalog — carry no session and stay open by design.)
       const gated = [
         ['GET', '/api/guilds'],
-        ['GET', '/api/channels'],
         ['GET', '/api/dms'],
         ['GET', '/api/friends'],
-        ['GET', '/api/notifications/settings'],
+        ['GET', '/api/users/@me/notification-settings'],
+        ['GET', '/api/apps/@me'],
+        ['GET', '/api/users/@me/badges'],
+        ['GET', '/api/push/subscriptions'],
         ['GET', '/api/gifs/config'],
-        ['GET', '/api/push/config'],
-        ['GET', '/api/commands'],
         ['GET', '/api/stickers/builtin'],
-        ['GET', '/api/apps'],
-        ['GET', '/api/badges'],
-        ['PUT', '/api/guilds', 'POST'],
+        ['POST', '/api/guilds', { name: `qa_bi_g_${world.tag}` }],
       ];
       const holes = [];
-      for (const [method, path] of gated) {
-        const res = await api(world, path, {
-          method: method === 'GET' ? 'GET' : method === 'PUT' ? 'POST' : method,
-          token: tok,
-          ...(path === '/api/guilds' && method !== 'GET' ? { body: { name: `qa_bi_g_${world.tag}` } } : {}),
-        });
+      for (const [method, path, body] of gated) {
+        const res = await api(world, path, { method, token: tok, ...(body ? { body } : {}) });
         if (!(res.status === 403 && res.data && res.data.code === 'EMAIL_NOT_VERIFIED')) {
           holes.push(`${method} ${path} -> ${res.status} ${JSON.stringify(res.data).slice(0, 80)}`);
         }

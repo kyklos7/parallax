@@ -921,6 +921,7 @@ export default async function frontend4Suite({ world, browser, t }) {
       const permText = await p.page.locator('.cs-perm-page').innerText();
       assert(!/Private Channel/i.test(permText), 'settings permissions page still mentions Private Channel');
       assert(await p.page.locator('.cs-advanced-toggle').count() === 1, 'advanced permissions toggle present');
+      await p.page.waitForSelector('[data-testid="perm-calculator"]', { timeout: 10000 });
       assert(await p.page.locator('[data-testid="perm-calculator"]').count() === 1, 'perm calculator present');
       await p.page.locator('.cs-close').click();
       // Backend: overwrite-style restriction still works (deny VIEW_CHANNEL for a member).
@@ -1182,7 +1183,7 @@ export default async function frontend4Suite({ world, browser, t }) {
       assert(/Delete Account|Close your account/i.test(content), 'Delete Account row missing from Account Info');
       assert(/Log Out/i.test(content), 'Log Out row missing');
       // Password & Security tab still works
-      await p.page.getByRole('button', { name: 'Password & Security', exact: true }).first().click();
+      await p.page.locator('[data-testid="subnav-security"]').click();
       await p.page.waitForTimeout(400);
       const sec = await p.page.locator('.settings-content').innerText();
       assert(/Password & Security/i.test(sec), 'Password & Security pane missing');

@@ -1,3 +1,4 @@
+import { deviceIdOf, recordDevice } from './devices.js';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { JWT_SECRET, JWT_TTL } from './config.js';
@@ -75,6 +76,14 @@ export function revokeAllSessions(userId, exceptSessionId = null) {
 export function issueAuth(user, req) {
   const sessionId = createSession(user.id, req);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  // BJ: remember which device this account just signed in from so moderation
+  // can follow the device to associated accounts.
+  try {
+    const deviceId = deviceIdOf(req);
+    if (deviceId) recordDevice(fresh.id, deviceId);
+  } catch {
+    /* device association must never block sign-in */
+  }
   return { token: signToken(fresh, sessionId), sessionId, user: fresh };
 }
 

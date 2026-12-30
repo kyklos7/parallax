@@ -1850,7 +1850,7 @@ function MessageAttachments({
                   key={i}
                   className={`msg-image-btn ${spoiler ? 'spoiler' : ''}`}
                   data-testid="attachment-image"
-                  data-spoiler={a.spoiler ? '1' : '0'}
+                  data-spoiler={spoiler ? '1' : '0'}
                   title={a.altText || (spoiler ? 'Spoiler image — click to reveal' : name)}
                   onClick={() => {
                     if (spoiler) {

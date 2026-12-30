@@ -64,3 +64,25 @@ export function storageJson(key, fallback) {
 export function storageSetJson(key, value) {
   storageSet(key, JSON.stringify(value));
 }
+
+/**
+ * Stable, random, client-asserted device id (BJ). Sent as X-Device-Id so
+ * moderation on the server can follow a device to associated accounts.
+ */
+export function getDeviceId() {
+  let id = storageGet('device_id');
+  if (!id) {
+    try {
+      if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        id = crypto.randomUUID();
+      }
+    } catch {
+      id = null;
+    }
+    if (!id) {
+      id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    }
+    storageSet('device_id', id);
+  }
+  return id;
+}

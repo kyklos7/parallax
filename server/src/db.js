@@ -941,6 +941,25 @@ if (db.pragma('user_version', { simple: true }) < 33) {
 }
 
 // v41: voice region is no longer a feature; drop the stored column.
+// v43: account association by device. The client asserts a stable device id
+// (localStorage uuid) on auth; moderation (ban/kick/timeout) reaches the
+// associated accounts that share the device.
+if (db.pragma('user_version', { simple: true }) < 43) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS user_devices (
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        first_seen INTEGER NOT NULL,
+        PRIMARY KEY (user_id, device_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_devices_device ON user_devices(device_id);
+    `);
+    db.pragma('user_version = 43');
+  });
+  migrate();
+}
+
 // v42: pending Google signups. A brand-new Google identity must finish the
 // signup form on the SPA (pick username + display name) instead of having a
 // user row auto-created; the short-lived ticket carries the verified Google

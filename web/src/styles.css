@@ -9551,7 +9551,8 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .edit-profile-modal { width: 100%; }
 .edit-profile-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+  /* BF: two columns — fields | live preview — with widgets spanning below. */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
   gap: 16px;
   align-items: start;
 }

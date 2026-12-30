@@ -14,6 +14,7 @@ import {
 } from '../db.js';
 import { authRequired } from '../auth.js';
 import { checkAndGrant } from '../badges.js';
+import { associatedUserIds } from '../devices.js';
 import { cleanText, clampInt, httpError, inviteCode, normalizeColor, snowflake } from '../util.js';
 import {
   auditPublic,
@@ -395,8 +396,20 @@ router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
       if (!Number.isFinite(n) || n <= Date.now()) throw httpError(400, 'timeoutUntil must be null or a future timestamp');
       until = Math.trunc(n);
     }
+    const assoc = associatedUserIds(targetId, { actorId: req.user.id });
     db.prepare('UPDATE guild_members SET timeout_until = ? WHERE guild_id = ? AND user_id = ?').run(until, guild.id, targetId);
-    writeAudit(guild.id, actor, 'MEMBER_TIMEOUT', targetId, 'member', { timeoutUntil: { after: until } });
+    for (const uid of assoc.ids) {
+      if (uid === targetId) continue;
+      if (!isMember(guild.id, uid)) continue;
+      // Never escalate: only members the actor may moderate are touched.
+      if (!canModerateTarget(actor, guild.id, uid)) continue;
+      db.prepare('UPDATE guild_members SET timeout_until = ? WHERE guild_id = ? AND user_id = ?').run(until, guild.id, uid);
+      writeAudit(guild.id, actor, 'MEMBER_TIMEOUT', uid, 'member', { timeoutUntil: { after: until }, associatedWith: targetId });
+    }
+    writeAudit(guild.id, actor, 'MEMBER_TIMEOUT', targetId, 'member', {
+      timeoutUntil: { after: until },
+      ...(assoc.count > 1 ? { associatedAccounts: assoc.count } : {}),
+    });
   }
 
   applyChannelViewDiffs(guild.id, viewSnapshot);
@@ -454,14 +467,35 @@ router.delete('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   requireGuildPerm(guild.id, req.user.id, PERMS.KICK_MEMBERS);
   if (!canModerateTarget(req.user.id, guild.id, targetId)) throw httpError(403, 'Missing Permissions');
   const reason = typeof req.query.reason === 'string' ? req.query.reason.slice(0, 512) : null;
+  // BJ: kick every associated account that shares a device, never escalating.
+  const assoc = associatedUserIds(targetId, { actorId: req.user.id });
+  const kicked = [targetId];
+  for (const uid of assoc.ids) {
+    if (uid === targetId || uid === req.user.id) continue;
+    if (!isMember(guild.id, uid)) continue;
+    if (uid === guild.owner_id) continue;
+    if (!canModerateTarget(req.user.id, guild.id, uid)) continue;
+    kicked.push(uid);
+  }
   const tx = db.transaction(() => {
-    db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
-    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+    for (const uid of kicked) {
+      db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, uid);
+      db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, uid);
+    }
   });
   tx();
-  writeAudit(guild.id, req.user.id, 'MEMBER_KICK', targetId, 'member', {}, reason);
-  broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: targetId } });
-  sendToUser(targetId, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  for (const uid of kicked) {
+    if (uid !== targetId) {
+      writeAudit(guild.id, req.user.id, 'MEMBER_KICK', uid, 'member', { associatedWith: targetId }, reason);
+    }
+  }
+  writeAudit(guild.id, req.user.id, 'MEMBER_KICK', targetId, 'member', {
+    ...(kicked.length > 1 ? { associatedAccounts: kicked.length } : {}),
+  }, reason);
+  for (const uid of kicked) {
+    broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: uid } });
+    sendToUser(uid, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  }
   const sc = resolveSystemChannel(guild.id);
   if (sc) {
     const sm = insertSystemMessage({
@@ -510,22 +544,45 @@ router.put('/api/guilds/:id/bans/:userId', authRequired, (req, res) => {
   const body = req.body || {};
   const reason = typeof body.reason === 'string' ? body.reason.slice(0, 512) : null;
   const now = Date.now();
-  const wasMember = isMember(guild.id, targetId);
+  // BJ: banning an account also bans the accounts associated with its device
+  // (even non-members), without escalating past the actor's own rank.
+  const assoc = associatedUserIds(targetId, { actorId: req.user.id });
+  const banned = [targetId];
+  for (const uid of assoc.ids) {
+    if (uid === targetId || uid === req.user.id) continue;
+    if (uid === guild.owner_id) continue;
+    // Non-members have no rank to compare; equal/higher rank members are skipped.
+    if (isMember(guild.id, uid) && !canModerateTarget(req.user.id, guild.id, uid)) continue;
+    banned.push(uid);
+  }
+  const wasMember = new Map(banned.map((uid) => [uid, isMember(guild.id, uid)]));
   const tx = db.transaction(() => {
-    db.prepare(
+    const upsertBan = db.prepare(
       `INSERT INTO guild_bans (guild_id, user_id, moderator_id, reason, created_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(guild_id, user_id) DO UPDATE SET moderator_id = excluded.moderator_id, reason = excluded.reason, created_at = excluded.created_at`
-    ).run(guild.id, targetId, req.user.id, reason, now);
-    db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
-    db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, targetId);
+    );
+    for (const uid of banned) {
+      upsertBan.run(guild.id, uid, req.user.id, reason, now);
+      db.prepare('DELETE FROM member_roles WHERE guild_id = ? AND user_id = ?').run(guild.id, uid);
+      db.prepare('DELETE FROM guild_members WHERE guild_id = ? AND user_id = ?').run(guild.id, uid);
+    }
   });
   tx();
-  writeAudit(guild.id, req.user.id, 'MEMBER_BAN_ADD', targetId, 'member', {}, reason);
-  if (wasMember) {
-    broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: targetId } });
-    sendToUser(targetId, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+  for (const uid of banned) {
+    if (uid !== targetId) {
+      writeAudit(guild.id, req.user.id, 'MEMBER_BAN_ADD', uid, 'member', { associatedWith: targetId }, reason);
+    }
   }
-  broadcastGuild(guild.id, { type: 'GUILD_BAN_ADD', data: { guildId: guild.id, userId: targetId } });
+  writeAudit(guild.id, req.user.id, 'MEMBER_BAN_ADD', targetId, 'member', {
+    ...(banned.length > 1 ? { associatedAccounts: banned.length } : {}),
+  }, reason);
+  for (const uid of banned) {
+    if (wasMember.get(uid)) {
+      broadcastGuild(guild.id, { type: 'GUILD_MEMBER_REMOVE', data: { guildId: guild.id, userId: uid } });
+      sendToUser(uid, { type: 'GUILD_DELETE', data: { guildId: guild.id } });
+    }
+    broadcastGuild(guild.id, { type: 'GUILD_BAN_ADD', data: { guildId: guild.id, userId: uid } });
+  }
   const scBan = resolveSystemChannel(guild.id);
   if (scBan) {
     const sm = insertSystemMessage({

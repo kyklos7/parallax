@@ -5,6 +5,7 @@ import {
   sessionGet,
   sessionSet,
   sessionRemove,
+  getDeviceId,
 } from './lib/storage.js';
 
 export const API_BASE = (import.meta.env.VITE_API_URL || 'https://parallax-api.kyklos.dev').replace(/\/+$/, '');
@@ -47,6 +48,12 @@ export async function api(path, { method = 'GET', body, token } = {}) {
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   const auth = token === undefined ? getToken() : token;
   if (auth) headers.Authorization = `Bearer ${auth}`;
+  try {
+    const deviceId = getDeviceId();
+    if (deviceId) headers['X-Device-Id'] = deviceId;
+  } catch {
+    /* device id is best-effort */
+  }
 
   let res;
   try {

@@ -20,7 +20,7 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~5-6 minutes for the full 37-suite run
-(308 checks; green baseline **307 passed, 1 skipped**). Browser checks can flake under load; re-run a
+(309 checks; green baseline **308 passed, 1 skipped**). Browser checks can flake under load; re-run a
 failing suite alone with `QA_ONLY=NN` before treating it as a regression.
 
 Standalone scripts:

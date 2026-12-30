@@ -806,6 +806,9 @@ export default async function finalUiSuite({ world, browser, t }) {
         { name: imgName, mimeType: 'image/png', buffer: tinyPng() },
       ]);
       await p.page.waitForSelector(`.attach-item[data-name="${imgName}"]`, { timeout: 10000 });
+      // The composer ignores submit while an upload is still in flight; wait
+      // for the attachment to reach status=done before sending.
+      await p.page.waitForSelector(`.attach-item[data-name="${imgName}"][data-status="done"]`, { timeout: 20000 });
       await p.page.locator('textarea[aria-label^="Message #"]').first().fill(`bd-img-${world.tag}`);
       await p.page.locator('textarea[aria-label^="Message #"]').first().press('Enter');
       const row = p.page.locator('.msg', { hasText: `bd-img-${world.tag}` }).first();

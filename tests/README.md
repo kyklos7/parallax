@@ -20,7 +20,7 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~5-6 minutes for the full 37-suite run
-(345 checks; green baseline **344 passed, 1 skipped**).
+(348 checks; green baseline **347 passed, 1 skipped**).
 
 Browser checks wait on conditions, not sleeps. The app root exposes its gateway
 state (`.app[data-ws-status="connected"][data-ws-ready="1"][data-booted="1"]`),
@@ -153,8 +153,16 @@ Node lookup table (`tests/lib/net.mjs`).
 17. **17-mobile** — 390×844 mobile shell: `.app.is-mobile`, mobile topbar,
     full-width chat (desktop header hidden, no horizontal overflow), bottom
     tabs (messages/friends/you; notifications tab removed) switching + active
-    state, slide-over drawer open → channel navigate → close, member slide-in
-    sheet.
+    state, full-width slide-over drawer (server rail + sidebar no bleed) open →
+    channel navigate → close, member slide-in sheet; pinch-zoom lock (viewport
+    meta `maximum-scale=1.0, user-scalable=no`, `touch-action: pan-x pan-y`,
+    `gesturestart` + multi-touch `touchmove` prevented, single-finger scroll
+    untouched); no horizontal overflow on chat/friends/you/settings; Friends
+    tabs not clipped and not overlapping actions; You profile stack
+    (banner/avatar/name/Edit Profile) non-overlapping; full-screen settings with
+    mobile header close + search + tab strip and no dead entries; Messages
+    header (title, search, Add Friends, +, rows under header, search filters,
+    Escape closes drawer).
     Tags: I18, K5, K2.
 18. **18-friends-dms-ui** — Friends home tabs, add friend by username, accept
     incoming request, open DM from friend row + realtime both-ways messages +
@@ -165,9 +173,9 @@ Node lookup table (`tests/lib/net.mjs`).
     Message Requests entry (no requests tab). Tags: B1, B2, B3, B5, B7, B8,
     H10, E22, A3, H2, K2.
 19. **19-mobile-deeper** — 360×800 shell/composer-in-viewport/no overflow,
-    drawer + backdrop close, member sheet, bottom tabs; 390×844 drawer channel
-    switch + send message from mobile composer; pointer long-press opens the
-    message context menu. Tags: I18, I11, E1, K2.
+    full-width drawer + Escape close, member sheet, bottom tabs; 390×844 drawer
+    channel switch + send message from mobile composer; pointer long-press
+    opens the message context menu. Tags: I18, I11, E1, K2.
 20. **20-audit-regressions** — audit-1 locks: generic duplicate-register 409,
     non-admin cannot grant ADMIN via role create/@everyone/assign, lower-role
     kick/ban/timeout 403 (positive lower targets allowed), HTML/SVG uploads

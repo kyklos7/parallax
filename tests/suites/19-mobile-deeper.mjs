@@ -58,7 +58,7 @@ export default async function mobileDeeperSuite({ world, browser, t }) {
       return `chat ${p.chat.w}x${p.chat.h}; composer bottom ${p.composer.bottom} ≤ nav top ${p.nav.y}; scrollW ${p.scrollW}`;
     });
 
-    await t.check('[I18] 360x800 drawer opens and backdrop closes it', async () => {
+    await t.check('[I18] 360x800 drawer opens full-width and closes on Escape', async () => {
       await small.page.click('[data-testid="mobile-topbar"] button[aria-label="Open navigation"]');
       await small.page.waitForSelector('.drawer.open', { timeout: 5000 });
       await small.page.waitForFunction(
@@ -69,13 +69,15 @@ export default async function mobileDeeperSuite({ world, browser, t }) {
         undefined,
         { timeout: 5000 }
       );
-      await small.page.mouse.click(345, 400);
+      const box = await small.page.locator('.drawer.open').boundingBox();
+      assert(Math.abs(box.width - 360) <= 2, `drawer should be full-width, got ${box.width}`);
+      await small.page.keyboard.press('Escape');
       await small.page.waitForFunction(
         () => !document.querySelector('.drawer.open'),
         undefined,
         { timeout: 5000 }
       );
-      return 'drawer opened, backdrop click closed';
+      return `drawer opened full-width (${Math.round(box.width)}px), Escape closed`;
     });
 
     await t.check('[I18] 360x800 member sheet + bottom tabs', async () => {

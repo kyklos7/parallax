@@ -47,6 +47,17 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   (single condensed page), built-in synthesized UI/notification sounds (Web Audio, default on,
   no sound settings UI), the What's New changelog panel, and the legal pages (terms, privacy,
   support).
+- **Mobile web:** CSS/media-query phone shell (`<768px`) with a top bar, bottom tabs
+  (Messages / Friends / You — only real destinations), full-screen slide-over drawer
+  (server rail + channel list) that closes on navigation or Escape, a Discord-style You
+  profile header (banner, overlapping avatar, name/tags, Edit Profile), a Messages list
+  with title + search + Add Friends + new-group row, a two-row Friends header, and a
+  full-screen settings page with its own header/close, search pill and scrollable section
+  tabs. Panels are padded so content clears the bottom nav and safe-area insets.
+  **Pinch-zoom is disabled on purpose** for the app shell (viewport meta
+  `maximum-scale=1.0, user-scalable=no` plus `gesturestart`/multi-touch `touchmove`
+  guards and `touch-action: pan-x pan-y`), like Discord; text scaling is left to the OS
+  via `-webkit-text-size-adjust: 100%`.
 - **Out of scope (intentional):** games — including the removed "games the server plays"
   server-profile field (no `guilds.games` column since migration v32) — music/activities,
   boosts (retired, stub returns 410 on write), wishlist, phone verification, date of birth /
@@ -178,7 +189,7 @@ The E2E suite drives Chromium against the **live** deployment (override with `QA
 `QA_API_URL`); no npm dependencies — it reuses the host Playwright install.
 
 ```bash
-node tests/run.mjs               # full suite, 37 suites / ~345 checks, ~5-6 min
+node tests/run.mjs               # full suite, 37 suites / ~348 checks, ~5-6 min
 QA_ONLY=15 node tests/run.mjs    # one suite (or prefix list: QA_ONLY=01,13)
 QA_ONLY=26,27,28 node tests/run.mjs
 node tests/load/load-test.mjs    # K8 load test (100 users / WS clients)
@@ -186,7 +197,7 @@ node tests/cross-browser.mjs     # K5 Firefox/WebKit smoke
 node tests/ui-tour.mjs           # screenshot tour
 ```
 
-Baseline: **344 passed, 1 skipped** (345 checks; the skip is a known conditional check, e.g. DM voice when unavailable).
+Baseline: **347 passed, 1 skipped** (348 checks; the skip is a known conditional check, e.g. DM voice when unavailable).
 Browser suites wait on DOM/API conditions (`waitGatewayReady`, `waitMemberRow`,
 `waitForCondition` in `tests/lib/helpers.mjs`) rather than fixed sleeps; suite 27 records
 toasts with a `MutationObserver` so auto-dismiss does not race the assertion. If a suite

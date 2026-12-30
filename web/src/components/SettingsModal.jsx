@@ -24,7 +24,6 @@ import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
-import AccessibilitySettings from './AccessibilitySettings.jsx';
 import { AccountPage, AccountStatusBlock, FamilyCenterBlock } from './UserSettingsPages.jsx';
 import { SystemPage, LanguageTimePage, DeveloperPage } from './SystemSettingsPages.jsx';
 import AdvancedSettings from './AdvancedSettings.jsx';
@@ -50,7 +49,6 @@ const SECTIONS = [
   { id: 'notifications', label: 'Notifications', group: 'My Account', icon: <BellIcon size={18} /> },
   // App Settings
   { id: 'appearance', label: 'Appearance', group: 'App Settings', icon: <SmileIcon size={18} /> },
-  { id: 'accessibility', label: 'Accessibility', group: 'App Settings', icon: <SmileIcon size={18} /> },
   { id: 'voice', label: 'Voice & Video', group: 'App Settings', icon: <MicIcon size={18} /> },
   { id: 'system', label: 'System', group: 'App Settings', icon: <KeyboardIcon size={18} /> },
   { id: 'language', label: 'Language & Time', group: 'App Settings', icon: <GearIcon size={18} /> },
@@ -500,7 +498,6 @@ export default function SettingsModal({
 }) {
   const onLogoutLegacyToast = onToast;
   const [section, setSection] = useState(initialSection);
-  const [a11ySection, setA11ySection] = useState('text-readability');
   const [voiceTab, setVoiceTab] = useState('voice');
   const [profileDraft, setProfileDraft] = useState(null);
   const [sectionSearch, setSectionSearch] = useState('');
@@ -603,7 +600,6 @@ export default function SettingsModal({
         messageDisplay={messageDisplay}
         onMessageDisplayChange={onMessageDisplayChange}
         toast={onLogoutLegacyToast}
-        onOpenAccessibility={() => setSection('accessibility')}
       />
     );
   } else if (section === 'advanced') {
@@ -644,25 +640,6 @@ export default function SettingsModal({
           ))}
         </div>
       </div>
-    );
-  } else if (section === 'accessibility') {
-    const applyNow = (patch) => {
-      const next = { ...appearanceDraft, ...patch };
-      updateAppearance(next);
-      saveAppearancePrefs(next);
-      savedAppearanceRef.current = next;
-    };
-    content = (
-      <AccessibilitySettings
-        prefs={appearanceDraft}
-        onChange={applyNow}
-        messageDisplay={messageDisplay}
-        onMessageDisplayChange={onMessageDisplayChange}
-        onOpenAppearance={() => setSection('appearance')}
-        toast={onLogoutLegacyToast}
-        initialSection={a11ySection}
-        onSectionChange={setA11ySection}
-      />
     );
   } else if (section === 'profiles') {
     content = (
@@ -754,29 +731,6 @@ export default function SettingsModal({
                       <span className="settings-nav-icon">{s.icon}</span>
                       <span>{s.label}</span>
                     </button>
-                    {s.id === 'accessibility' && section === 'accessibility' ? (
-                      <div className="settings-subnav settings-subnav-a11y" role="tablist" aria-label="Accessibility sections">
-                        {[
-                          ['text-readability', 'Text Readability'],
-                          ['visual-density', 'Visual Density'],
-                          ['color-contrast', 'Color & Contrast'],
-                          ['reduced-motion', 'Reduced Motion'],
-                          ['audio-reader', 'Audio & Screen Reader'],
-                        ].map(([id, label]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            role="tab"
-                            aria-selected={a11ySection === id}
-                            data-testid={`a11y-rail-${id}`}
-                            className={`settings-subnav-item ${a11ySection === id ? 'active' : ''}`}
-                            onClick={() => setA11ySection(id)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
                     {s.id === 'voice' && section === 'voice' ? (
                       <div className="settings-subnav" role="tablist" aria-label="Voice & Video sections">
                         {VOICE_TABS.map((t) => (

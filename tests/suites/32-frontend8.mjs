@@ -292,10 +292,9 @@ export default async function frontend8Suite({ world, browser, t }) {
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
       await openSettings(p.page);
-      await p.page.click('.settings-nav-item:has-text("Accessibility")');
-      // Accessibility sections are separate rail routes (Color & Contrast owns
-      // the High Contrast toggle), so open that route first.
-      await p.page.click('[data-testid="a11y-rail-color-contrast"]');
+      eq(await p.page.locator('.settings-nav-item:has-text("Accessibility")').count(), 0, 'Accessibility nav item removed');
+      await p.page.click('.settings-nav-item:has-text("Appearance")');
+      // Accessibility controls now live in Appearance.
       const toggle = p.page.locator('[data-testid="a11y-high-contrast"]');
       await toggle.waitFor({ timeout: 8000 });
       await toggle.locator('input[type="checkbox"]').evaluate((el) => el.click());
@@ -306,17 +305,20 @@ export default async function frontend8Suite({ world, browser, t }) {
       let prefs = await p.page.evaluate(() => JSON.parse(localStorage.getItem('parallax_appearance_prefs') || '{}'));
       eq(prefs.highContrast, true, 'stored highContrast');
 
-      await p.page.click('.settings-nav-item:has-text("Appearance")');
-      await p.page.click('[data-testid="appearance-tab-app-icon"]');
-      await p.page.waitForSelector('[data-testid="app-icon-forest"]', { timeout: 8000 });
-      await p.page.click('[data-testid="app-icon-forest"]');
+      const appText = await p.page.locator('.settings-content').innerText();
+      if (/App Icon|Colour Filters|Streamer Mode|Typing Indicator|Chat Box|Visual Density|Reduced Motion|Audio & Screen Reader/i.test(appText)) {
+        throw new Error('Appearance still shows removed sections/tabs');
+      }
+      eq(await p.page.locator('.appearance-settings .app-subnav').count(), 0, 'Appearance tab strip removed');
+      // Saving the theme still works from the single Theme page.
+      const fontFamily = await p.page.locator('#appearance-font');
+      await fontFamily.waitFor({ timeout: 8000 });
+      await p.page.selectOption('#appearance-font', 'inter');
       await p.page.waitForSelector('.settings-unsaved', { timeout: 5000 });
       await p.page.locator('.settings-unsaved-actions button', { hasText: 'Save Changes' }).click();
       await p.page.locator('.toast:has-text("Appearance saved")').waitFor({ timeout: 5000 });
       prefs = await p.page.evaluate(() => JSON.parse(localStorage.getItem('parallax_appearance_prefs') || '{}'));
-      eq(prefs.appIcon, 'forest', 'stored appIcon');
-      const fav = await p.page.locator('link#app-favicon').getAttribute('href');
-      includes(String(fav), 'data:image/svg+xml', 'favicon applied app icon');
+      eq(prefs.font, 'inter', 'stored font');
 
       // What's New was dropped from the settings nav in the Discord-shaped IA
       // overhaul (ChangelogPanel is still imported by SettingsModal but no longer
@@ -325,7 +327,7 @@ export default async function frontend8Suite({ world, browser, t }) {
         (await p.page.locator('.settings-nav-item', { hasText: "What's New" }).count()) === 0,
         "What's New nav item should be trimmed"
       );
-      return 'high contrast applied; app icon saved + favicon updated; What\'s New panel trimmed from settings';
+      return 'high contrast applied; Appearance has no tabs/app icon/colour filters/streamer; font saves; What\'s New trimmed';
     } finally {
       await p.ctx.close();
     }

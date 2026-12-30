@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import { CheckIcon } from '../icons.jsx';
 import { THEMES } from '../lib/theme.js';
 import {
-  APP_ICONS,
   COLOR_KEYS,
   FONT_STACKS,
   THEME_PRESETS,
@@ -18,16 +17,6 @@ const THEME_SWATCHES = {
   onyx: { frame: '#000000', low: '#000000', lower: '#000000', text: '#D4D5D8' },
 };
 
-// Discord's default theme swatch order (the 5 shipped themes, with Sync as the
-// mixed light/dark swatch and a "refresh" style sync-to-device tile).
-const DEFAULT_SWATCHES = [
-  { id: 'light', label: 'Light', bg: '#FBFBFB' },
-  { id: 'ash', label: 'Ash', bg: '#36373E' },
-  { id: 'dark', label: 'Dark', bg: '#202024' },
-  { id: 'onyx', label: 'Onyx', bg: '#000000' },
-  { id: 'sync', label: 'Sync with computer', bg: null },
-];
-
 const COLOR_THEMES = [
   ['#a9d9c8', '#f6d6a8'], ['#f7c8d0', '#c8d6f7'], ['#f3e4b3', '#d4b3f3'], ['#b3f3d4', '#f3b3b3'],
   ['#d9c8f7', '#8fd6c9'], ['#f2e7c9', '#f0c9e7'], ['#b9c6f7', '#7fc7f7'], ['#f8e1f8', '#f9e6b3'],
@@ -35,9 +24,6 @@ const COLOR_THEMES = [
   ['#b76e9c', '#4d7ea8'], ['#c98b4a', '#5b8a72'], ['#7a6bb5', '#c25b5b'], ['#5b8ab5', '#c9a24a'],
   ['#8f5bb5', '#4ac2a2'], ['#2f6fed', '#1b2a6b'],
 ];
-
-const TYPING_TEXT_OPTIONS = ['is typing...', 'is thinking...', 'is vibing...', 'is cooking...'];
-const TYPING_ANIMATIONS = ['None', 'Glow', 'Wiggle', 'Pulse'];
 
 function Toggle({ label, hint, checked, onChange, testId }) {
   return (
@@ -54,59 +40,6 @@ function Toggle({ label, hint, checked, onChange, testId }) {
   );
 }
 
-function Radio({ name, label, checked, onChange }) {
-  return (
-    <label className="app-radio">
-      <input type="radio" name={name} checked={!!checked} onChange={() => onChange(true)} />
-      <span className="app-radio-dot" aria-hidden="true" />
-      <span>{label}</span>
-    </label>
-  );
-}
-
-function Subnav({ tabs, active, onSelect }) {
-  return (
-    <div className="app-subnav" role="tablist" aria-label="Appearance sections">
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          aria-selected={active === t.id}
-          className={`app-subnav-item ${active === t.id ? 'active' : ''}`}
-          data-testid={`appearance-tab-${t.id}`}
-          onClick={() => onSelect(t.id)}
-        >
-          {t.label}
-          {t.beta ? <span className="app-beta">BETA</span> : null}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function RelatedAccessibility({ onOpenAccessibility }) {
-  return (
-    <div className="app-related">
-      <div className="app-related-title">Related Settings</div>
-      <button type="button" className="app-related-card" onClick={() => onOpenAccessibility?.()}>
-        <span className="app-related-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-1 5h2l.6 3.2 3.4 1.1-.6 1.9-2.6-.8L13 19h-2l-.8-6.6-2.6.8-.6-1.9 3.4-1.1L11 7Z" />
-          </svg>
-        </span>
-        <span className="app-related-copy">
-          <span className="app-related-title2">Accessibility</span>
-          <span className="app-related-sub">Change saturation of colors, enable high-contrast mode, and more</span>
-        </span>
-        <span className="app-related-chevron" aria-hidden="true">
-          ›
-        </span>
-      </button>
-    </div>
-  );
-}
-
 export default function AppearanceSection({
   draft,
   onChange,
@@ -115,21 +48,9 @@ export default function AppearanceSection({
   messageDisplay,
   onMessageDisplayChange,
   toast,
-  onOpenAccessibility,
 }) {
   const fileRef = useRef(null);
-  const [tab, setTab] = useState('theme');
   const set = (patch) => onChange({ ...draft, ...patch });
-
-  const TABS = [
-    { id: 'theme', label: 'Theme' },
-    { id: 'app-icon', label: 'App Icon' },
-    { id: 'messages', label: 'Messages' },
-    { id: 'chat-box', label: 'Chat Box' },
-    { id: 'typing', label: 'Typing Indicator', beta: true },
-    { id: 'search', label: 'Search' },
-    { id: 'streamer', label: 'Streamer Mode' },
-  ];
 
   function setColor(key, value) {
     onChange({ ...draft, colors: { ...(draft.colors || {}), [key]: value } });
@@ -175,11 +96,8 @@ export default function AppearanceSection({
   }
 
   return (
-    <div className="appearance-settings app-with-subnav">
-      <Subnav tabs={TABS} active={tab} onSelect={setTab} />
-
-      {tab === 'theme' ? (
-        <div className="settings-section">
+    <div className="appearance-settings">
+      <div className="settings-section">
           <h3 className="app-h1">Theme</h3>
 
           <Toggle
@@ -223,17 +141,6 @@ export default function AppearanceSection({
               <span className="app-theme-sync-icon" aria-hidden="true">
                 ⟳
               </span>
-            </button>
-          </div>
-
-          <div className="app-promo-card">
-            <span className="app-promo-art" aria-hidden="true" />
-            <span className="app-promo-copy">
-              <span className="app-promo-title">Make Parallax look juuust right</span>
-              <span className="app-promo-sub">Create your own custom theme to make Parallax uniquely yours.</span>
-            </span>
-            <button type="button" className="btn btn-primary btn-small" onClick={() => setTab('theme')}>
-              Try it out
             </button>
           </div>
 
@@ -281,43 +188,7 @@ export default function AppearanceSection({
             testId="app-apply-other-profiles"
           />
 
-          <RelatedAccessibility onOpenAccessibility={onOpenAccessibility} />
-
-          <div className="settings-subhead">Message Display</div>
-          <div className="display-grid">
-            <button
-              className={`display-card ${messageDisplay === 'cozy' ? 'active' : ''}`}
-              onClick={() => onMessageDisplayChange?.('cozy')}
-              aria-pressed={messageDisplay === 'cozy'}
-            >
-              <div className="display-preview cozy">
-                <span className="dp-avatar" />
-                <span className="dp-lines">
-                  <span className="dp-line strong" />
-                  <span className="dp-line" />
-                </span>
-              </div>
-              <div className="display-card-title">Cozy</div>
-              <div className="display-card-sub">Comfortable spacing with avatars and timestamps.</div>
-            </button>
-            <button
-              className={`display-card ${messageDisplay === 'compact' ? 'active' : ''}`}
-              onClick={() => onMessageDisplayChange?.('compact')}
-              aria-pressed={messageDisplay === 'compact'}
-            >
-              <div className="display-preview compact">
-                <span className="dp-time" />
-                <span className="dp-lines">
-                  <span className="dp-line strong" />
-                  <span className="dp-line short" />
-                </span>
-              </div>
-              <div className="display-card-title">Compact</div>
-              <div className="display-card-sub">Fit more messages on screen, single-line groups.</div>
-            </button>
-          </div>
-
-          <div className="settings-subhead">Text &amp; Zoom</div>
+                    <div className="settings-subhead">Text &amp; Zoom</div>
           <div className="field">
             <label htmlFor="font-scale">
               FONT SCALE — {draft.fontScale}%{' '}
@@ -348,46 +219,6 @@ export default function AppearanceSection({
               ))}
             </select>
             <div className="settings-row-hint">Used for chat, menus and settings.</div>
-          </div>
-
-          <div className="settings-subhead">Colour Filters</div>
-          <div className="field">
-            <label htmlFor="appearance-saturation">
-              SATURATION — {draft.saturation}%{' '}
-              {draft.saturation !== 100 ? (
-                <button type="button" className="link-btn" onClick={() => set({ saturation: 100 })}>
-                  Reset
-                </button>
-              ) : null}
-            </label>
-            <input
-              id="appearance-saturation"
-              type="range"
-              min="0"
-              max="200"
-              step="5"
-              value={draft.saturation}
-              onChange={(e) => set({ saturation: Number(e.target.value) })}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor="appearance-contrast">
-              CONTRAST — {draft.contrast}%{' '}
-              {draft.contrast !== 100 ? (
-                <button type="button" className="link-btn" onClick={() => set({ contrast: 100 })}>
-                  Reset
-                </button>
-              ) : null}
-            </label>
-            <input
-              id="appearance-contrast"
-              type="range"
-              min="50"
-              max="175"
-              step="5"
-              value={draft.contrast}
-              onChange={(e) => set({ contrast: Number(e.target.value) })}
-            />
           </div>
 
           <div className="settings-subhead">Custom Colours</div>
@@ -456,291 +287,85 @@ export default function AppearanceSection({
           <p className="settings-muted">
             Custom surfaces apply to dark-style themes. Light theme keeps its own palette so text stays readable.
           </p>
-        </div>
-      ) : null}
 
-      {tab === 'app-icon' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">App Icon</h3>
-          <p className="app-sub">Change the Parallax in-app icon.</p>
-          <div className="app-icon-head">
-            <span className="app-icon-preview">
-              <span className="app-icon-preview-glyph" />
-            </span>
-            <button type="button" className="btn btn-ghost btn-small" onClick={() => toast?.('Icon preview refreshed', 'success')}>
-              Preview Icon
-            </button>
-          </div>
-          <div className="app-icon-grid" role="radiogroup" aria-label="App icon">
-            {APP_ICONS.map((icon) => (
-              <button
-                key={icon.id}
-                type="button"
-                role="radio"
-                aria-checked={(draft.appIcon || 'default') === icon.id}
-                aria-label={icon.label}
-                title={icon.label}
-                data-testid={`app-icon-${icon.id}`}
-                className={`app-icon-option ${(draft.appIcon || 'default') === icon.id ? 'active' : ''}`}
-                style={{ background: `linear-gradient(135deg, ${icon.from}, ${icon.to})` }}
-                onClick={() => {
-                  set({ appIcon: icon.id });
-                  toast?.(`App icon: ${icon.label} — save to keep it`, 'success');
-                }}
-              >
-                <span className="app-icon-glyph">
-                  <i />
-                  <i />
-                </span>
-                <span className="app-icon-label">{icon.label}</span>
-              </button>
-            ))}
-          </div>
-          <p className="settings-muted">Every icon is available — no unlocks needed.</p>
-          <div className="settings-subhead">Messages</div>
-          <Toggle
-            label="Show images, videos, and lolcats..."
-            hint="When posted as links to chat"
-            checked={draft.showImagesLinks !== false}
-            onChange={(v) => set({ showImagesLinks: v })}
-            testId="app-show-links-media"
-          />
-          <Toggle
-            label="When uploaded directly to Parallax"
-            checked={draft.showImagesUploads !== false}
-            onChange={(v) => set({ showImagesUploads: v })}
-            testId="app-show-upload-media"
-          />
-          <Toggle
-            label="Show embeds and link previews"
-            checked={draft.showEmbeds !== false}
-            onChange={(v) => set({ showEmbeds: v })}
-            testId="app-show-embeds"
-          />
-        </div>
-      ) : null}
-
-      {tab === 'messages' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">Messages</h3>
-          <div className="settings-subhead">Show images, videos, and lolcats...</div>
-          <Toggle
-            label="When posted as links to chat"
-            checked={draft.showImagesLinks !== false}
-            onChange={(v) => set({ showImagesLinks: v })}
-          />
-          <Toggle
-            label="When uploaded directly to Parallax"
-            checked={draft.showImagesUploads !== false}
-            onChange={(v) => set({ showImagesUploads: v })}
-          />
-          <Toggle
-            label="Show embeds and link previews"
-            checked={draft.showEmbeds !== false}
-            onChange={(v) => set({ showEmbeds: v })}
-          />
-          <Toggle
-            label="Show emoji reactions"
-            checked={draft.showEmojiReactions !== false}
-            onChange={(v) => set({ showEmojiReactions: v })}
-          />
-          <div className="app-select-row">
-            <span className="settings-row-label">Show spoiler content</span>
-            <select value={draft.spoilerContent || 'click'} onChange={(e) => set({ spoilerContent: e.target.value })}>
-              <option value="click">On click</option>
-              <option value="always">Always</option>
-              <option value="never">Never</option>
-            </select>
+          <div className="settings-subhead">Accessibility</div>
+          <div className="field">
+            <label htmlFor="a11y-chat-size">
+              TEXT SIZE IN CHAT — {Number(draft.chatFontSize) || 16}px
+            </label>
+            <input
+              id="a11y-chat-size"
+              type="range"
+              min="12"
+              max="24"
+              step="1"
+              value={Number(draft.chatFontSize) || 16}
+              onChange={(e) => set({ chatFontSize: Number(e.target.value) })}
+              data-testid="a11y-chat-size"
+            />
+            <div className="settings-row-hint">Adjust the size of the chat font.</div>
           </div>
           <Toggle
-            label="Open threads in split view"
-            checked={draft.openThreadsSplit !== false}
-            onChange={(v) => set({ openThreadsSplit: v })}
+            label="Always underline links"
+            hint="Make links stand out more."
+            checked={!!draft.underlineLinks}
+            onChange={(v) => set({ underlineLinks: v })}
+            testId="a11y-underline-links"
           />
           <Toggle
-            label="Show user avatars"
-            hint="To hide avatars, go to Accessibility and select Compact under Chat Message Display."
-            checked={draft.showUserAvatars !== false}
-            onChange={(v) => set({ showUserAvatars: v })}
+            label="Display Name Styles"
+            hint="Enable display name styles — including font, effect, and color — across Parallax."
+            checked={draft.displayNameStyles !== false}
+            onChange={(v) => set({ displayNameStyles: v })}
+            testId="a11y-display-name-styles"
           />
-          <Toggle
-            label="Show Favorites server"
-            hint="Your Favorites stay saved, even if you toggle this off. Learn more."
-            checked={!!draft.showFavoritesServer}
-            onChange={(v) => set({ showFavoritesServer: v })}
-          />
-          <RelatedAccessibility onOpenAccessibility={onOpenAccessibility} />
-        </div>
-      ) : null}
-
-      {tab === 'chat-box' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">Chat Box</h3>
-          <Toggle
-            label="Preview emoji, mentions, and markdown syntax as you type"
-            checked={draft.previewMarkdown !== false}
-            onChange={(v) => set({ previewMarkdown: v })}
-          />
-          <Toggle
-            label="Automatically convert emoticons in your messages to emoji"
-            hint="For example, when you type :) Parallax will convert it to 🙂"
-            checked={draft.convertEmoticons !== false}
-            onChange={(v) => set({ convertEmoticons: v })}
-          />
-          <Toggle
-            label="Show stickers in autocomplete results"
-            checked={!!draft.stickerAutocomplete}
-            onChange={(v) => set({ stickerAutocomplete: v })}
-          />
-          <Toggle
-            label="Show send message button"
-            checked={!!draft.showSendButton}
-            onChange={(v) => set({ showSendButton: v })}
-          />
-        </div>
-      ) : null}
-
-      {tab === 'typing' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">
-            Typing Indicator <span className="app-beta">BETA</span>
-          </h3>
-          <p className="app-sub">When you're typing, others will see this instead of the default typing indicator.</p>
-          <div className="settings-subhead">Preview</div>
-          <div className="typing-preview-card">
-            <div className="typing-preview-head">
-              <span className="typing-dots" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span className="typing-preview-name">Kyklos</span>{' '}
-              <span className="typing-preview-text">{draft.typingText || 'is typing...'}</span>
-            </div>
-            <div className="typing-preview-composer">
-              <span className="typing-preview-plus" aria-hidden="true">
-                +
-              </span>
-              <span className="typing-preview-placeholder">Message @Kyklos</span>
-            </div>
-            <div className="typing-preview-promo">Add emojis and swap "is typing..." for something that fits your vibe.</div>
-          </div>
-          <div className="app-select-row">
-            <span className="settings-row-label">
-              Emojis{' '}
-              <span className="app-hint-icon" aria-hidden="true">
-                ?
-              </span>
-            </span>
-            <div className="typing-emoji-slots">
-              {(draft.typingEmojis || ['', '', '']).slice(0, 3).map((em, i) => (
-                <span key={i} className="typing-emoji-slot">
-                  {em || '🙂'}
-                </span>
-              ))}
+          <div className="field">
+            <label htmlFor="a11y-saturation">
+              SATURATION — {draft.saturation == null ? 100 : Number(draft.saturation)}%
+            </label>
+            <input
+              id="a11y-saturation"
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              value={draft.saturation == null ? 100 : Number(draft.saturation)}
+              onChange={(e) => set({ saturation: Number(e.target.value) })}
+              data-testid="a11y-saturation"
+            />
+            <div className="settings-row-hint">
+              Reduce the saturation of colors within the app, for those with color sensitivities. Does not affect images, videos or role colors.
             </div>
           </div>
-          <div className="app-select-row">
-            <span className="settings-row-label">Animation</span>
+          <Toggle
+            label="Apply saturation setting to custom colors"
+            hint="Apply the above setting to custom color choices, like role colors."
+            checked={!!draft.applySaturationCustom}
+            onChange={(v) => set({ applySaturationCustom: v })}
+            testId="a11y-saturation-custom"
+          />
+          <Toggle
+            label="Enable High Contrast Mode"
+            hint="Enhance visibility with bold colors and sharp contrast."
+            checked={!!draft.highContrast}
+            onChange={(v) => {
+              set({ highContrast: v });
+              toast?.(v ? 'High contrast enabled' : 'High contrast disabled', 'success');
+            }}
+            testId="a11y-high-contrast"
+          />
+          <div className="field">
+            <label htmlFor="a11y-message-display-label">{'CHAT MESSAGE DISPLAY'}</label>
             <select
-              value={draft.typingAnimation || 'none'}
-              onChange={(e) => set({ typingAnimation: e.target.value })}
+              id="a11y-message-display-label"
+              value={messageDisplay === 'compact' ? 'compact' : 'cozy'}
+              onChange={(e) => onMessageDisplayChange?.(e.target.value)}
             >
-              {TYPING_ANIMATIONS.map((a) => (
-                <option key={a} value={a.toLowerCase()}>
-                  {a}
-                </option>
-              ))}
+              <option value="cozy">Cozy</option>
+              <option value="compact">Compact</option>
             </select>
           </div>
-          <div className="app-select-row">
-            <span className="settings-row-label">Typing text</span>
-            <select value={draft.typingText || 'is typing...'} onChange={(e) => set({ typingText: e.target.value })}>
-              {TYPING_TEXT_OPTIONS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      ) : null}
-
-      {tab === 'search' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">Search</h3>
-          <div className="settings-subhead">By default, searching in DMs...</div>
-          <Radio
-            name="search-dms"
-            label="Searches only in the selected DM"
-            checked={(draft.searchDmsDefault || 'selected') === 'selected'}
-            onChange={() => set({ searchDmsDefault: 'selected' })}
-          />
-          <Radio
-            name="search-dms"
-            label="Searches across all my DMs"
-            checked={draft.searchDmsDefault === 'all'}
-            onChange={() => set({ searchDmsDefault: 'all' })}
-          />
-        </div>
-      ) : null}
-
-      {tab === 'streamer' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">Streamer Mode</h3>
-          <Toggle
-            label="Enable Streamer Mode"
-            hint="Streamer Mode hides your personal info so others watching your stream can't see it."
-            checked={!!draft.streamerMode}
-            onChange={(v) => set({ streamerMode: v })}
-            testId="streamer-enable"
-          />
-          <Toggle
-            label="Automatically enable Streamer Mode if OBS or XSplit are running"
-            checked={!!draft.streamerAuto}
-            onChange={(v) => set({ streamerAuto: v })}
-          />
-          <div className="settings-subhead">If Streamer Mode is enabled...</div>
-          <Toggle
-            label="Hide my personal information, such as email, connected accounts, and notes"
-            checked={draft.streamerHidePersonal !== false}
-            onChange={(v) => set({ streamerHidePersonal: v })}
-          />
-          <Toggle
-            label="Hide invite links to my Parallax servers"
-            checked={draft.streamerHideInvites !== false}
-            onChange={(v) => set({ streamerHideInvites: v })}
-          />
-          <Toggle
-            label="Disable all sound effects"
-            checked={draft.streamerDisableSounds !== false}
-            onChange={(v) => set({ streamerDisableSounds: v })}
-          />
-          <Toggle
-            label="Disable notifications"
-            checked={draft.streamerDisableNotifications !== false}
-            onChange={(v) => set({ streamerDisableNotifications: v })}
-          />
-          <Toggle
-            label="Hide Parallax Window from Screen Capture"
-            hint="Hides most Parallax windows from most screen capture software."
-            checked={!!draft.streamerHideWindow}
-            onChange={(v) => set({ streamerHideWindow: v })}
-          />
-          <div className="app-select-row">
-            <span className="settings-row-label">Hide overlay widgets</span>
-            <select
-              value={draft.streamerHideWidgets || 'all'}
-              onChange={(e) => set({ streamerHideWidgets: e.target.value })}
-            >
-              <option value="all">Select...</option>
-              <option value="all">Hide all</option>
-              <option value="voice">Hide voice widgets</option>
-              <option value="none">Don't hide</option>
-            </select>
-          </div>
-        </div>
-      ) : null}
+      </div>
     </div>
   );
 }

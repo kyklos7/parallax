@@ -596,12 +596,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
             </span>
             Permissions
           </button>
-          <button type="button" className="cs-rail-item" onClick={() => toast('Channel integrations use the server Integrations page.')}>
-            <span className="cs-rail-dot" aria-hidden="true">
-              ⌸
-            </span>
-            Integrations
-          </button>
           <div className="cs-rail-sep" />
           <button
             type="button"

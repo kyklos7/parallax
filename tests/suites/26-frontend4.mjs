@@ -893,6 +893,31 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] AO: channel settings rail has no dead Invites/Integrations items', async () => {
+    const owner = await registerUser(world, 'ui4ao', 'UI4 AO');
+    const guild = await createGuild(world, owner, 'UI4 AO');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const row = p.page.locator('.channel-row', { hasText: 'general' }).first();
+      await row.waitFor({ timeout: 15000 });
+      await row.hover();
+      await p.page.locator('.channel-hover-actions button[aria-label^="Edit"]').first().click();
+      await p.page.waitForSelector('.cs-rail', { timeout: 8000 });
+      const rail = (await p.page.locator('.cs-rail .cs-rail-item').allInnerTexts()).map((t) => t.trim());
+      const joined = rail.join(' | ');
+      assert(joined.includes('Overview'), `rail missing Overview: ${joined}`);
+      assert(joined.includes('Permissions'), `rail missing Permissions: ${joined}`);
+      assert(joined.includes('Delete Channel'), `rail missing Delete Channel: ${joined}`);
+      assert(!joined.includes('Invites') && !joined.includes('Integrations'), `dead rail items remain: ${joined}`);
+      await p.page.locator('.cs-rail-item', { hasText: 'Permissions' }).click();
+      await p.page.waitForSelector('.cs-perm-page', { timeout: 8000 });
+      eq(await p.page.locator('.cs-rail-item', { hasText: 'Integrations' }).count(), 0, 'Integrations gone');
+      return `rail = ${joined}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] AN: channel/category drag-and-drop reorder, cross-category, collapsed drop, gating', async () => {
     const owner = await registerUser(world, 'ui4an', 'UI4 AN');
     const member = await registerUser(world, 'ui4anm', 'UI4 ANM');

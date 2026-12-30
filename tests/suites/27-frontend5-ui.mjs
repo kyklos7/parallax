@@ -402,6 +402,8 @@ export default async function frontend5UiSuite({ world, browser, t }) {
         null,
         { timeout: 10000 }
       );
+      // Connections load in a separate request after the profile itself.
+      await pop.locator('.profile-connection').first().waitFor({ timeout: 10000 }).catch(() => {});
       const bioText = await pop.locator('.profile-bio').innerText();
       const connCount = await pop.locator('.profile-connection').count();
       const problems = [];

@@ -16,6 +16,8 @@ import {
   getToken,
   googleStatus,
   exchangeGoogleTicket,
+  fetchGoogleSignupTicket,
+  completeGoogleSignup,
   joinInvite,
   loginUser,
   mediaUrl,
@@ -61,6 +63,7 @@ function parseRoute(path) {
   if (parts[0] === 'forgot-password') return { name: 'forgot' };
   if (parts[0] === 'reset-password') return { name: 'reset', token: search.get('token') || '' };
   if (parts[0] === 'verify-email') return { name: 'verify-email', token: search.get('token') || '' };
+  if (parts[0] === 'finish-signup') return { name: 'finish-signup', ticket: search.get('ticket') || '' };
   if (parts[0] === 'qr' && parts[1]) return { name: 'qr', id: decodeURIComponent(parts[1]), code: search.get('code') || '' };
   if (parts[0] === 'invite' && parts[1]) return { name: 'invite', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'join' && parts[1]) return { name: 'join', code: decodeURIComponent(parts[1]) };
@@ -749,6 +752,157 @@ function ResetPasswordPage({ initialToken = '', navigate, setNotice }) {
           Back to Log In
         </a>
       </p>
+    </AuthScaffold>
+  );
+}
+
+function FinishSignupPage({ ticket, onAuth, navigate, setNotice }) {
+  const [info, setInfo] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [avatar, setAvatar] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    if (!ticket) {
+      setLoadError('Missing sign-up ticket. Please continue with Google again.');
+      setLoading(false);
+      return undefined;
+    }
+    fetchGoogleSignupTicket(ticket)
+      .then((res) => {
+        if (!alive) return;
+        setInfo(res);
+        setUsername(res.suggestedUsername || '');
+        setDisplayName(res.name || '');
+        setAvatar(res.picture || '');
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setLoadError((err && err.message) || 'This sign-up link expired. Please continue with Google again.');
+        setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [ticket]);
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const e = sp.get('google_error_message') || sp.get('google_error');
+    if (e) setError(String(e).replace(/_/g, ' '));
+  }, []);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    const cleanUsername = username.trim();
+    if (!/^[a-zA-Z0-9._-]{2,32}$/.test(cleanUsername)) {
+      setError('Username must be 2-32 characters: letters, numbers, dots, dashes, underscores');
+      return;
+    }
+    if (displayName.trim().length > 32) {
+      setError('Display name must be at most 32 characters');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await completeGoogleSignup({
+        signupTicket: ticket,
+        username: cleanUsername,
+        displayName: displayName.trim() || cleanUsername,
+      });
+      if (res && res.token && typeof onAuth === 'function') {
+        const remember = true;
+        onAuth(res.token, res.user, { remember, account: res });
+        setNotice && setNotice('Welcome to Parallax!');
+        const dest = res.returnTo && res.returnTo !== '/' ? res.returnTo : '/';
+        navigate(dest, { replace: true });
+      }
+    } catch (err) {
+      setError((err && err.message) || 'Could not finish signing up. Please try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthScaffold>
+      <div className="auth-head">
+        <h1>Finish signing up</h1>
+        <p className="auth-sub">Pick a username and display name for your new Parallax account.</p>
+      </div>
+      {loading ? (
+        <div className="auth-notice"><Spinner size={22} /> Loading…</div>
+      ) : loadError ? (
+        <>
+          <div className="auth-error" role="alert">{loadError}</div>
+          <p className="auth-switch">
+            <a href="/login" onClick={(e) => { e.preventDefault(); navigate('/login'); }}>
+              Back to login
+            </a>
+          </p>
+        </>
+      ) : (
+        <form className="auth-form" onSubmit={submit} data-testid="finish-signup-form">
+          <div className="finish-signup-preview">
+            {avatar ? (
+              <img className="finish-signup-avatar" src={avatar} alt="" referrerPolicy="no-referrer" />
+            ) : (
+              <span className="finish-signup-avatar finish-signup-avatar-fallback">
+                {(displayName || username || info?.email || '?').slice(0, 1).toUpperCase()}
+              </span>
+            )}
+            <div className="finish-signup-meta">
+              <div className="finish-signup-name">{displayName.trim() || username.trim() || 'Your name'}</div>
+              <div className="finish-signup-email">{info?.email}</div>
+            </div>
+          </div>
+          {error ? (
+            <div className="auth-error" role="alert" data-testid="finish-signup-error">
+              {error}
+            </div>
+          ) : null}
+          <label className="auth-field">
+            <span>Username</span>
+            <input
+              name="username"
+              autoFocus
+              aria-label="Username"
+              autoComplete="username"
+              maxLength={32}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <label className="auth-field">
+            <span>Display Name</span>
+            <input
+              name="displayName"
+              aria-label="Display name"
+              maxLength={32}
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <button type="submit" className="btn btn-primary auth-submit" disabled={busy} data-testid="finish-signup-submit">
+            {busy ? 'Creating your account…' : 'Finish signing up'}
+          </button>
+          <p className="auth-switch">
+            Already have an account?{' '}
+            <a href="/login" onClick={(e) => { e.preventDefault(); navigate('/login'); }}>
+              Log In
+            </a>
+          </p>
+        </form>
+      )}
     </AuthScaffold>
   );
 }
@@ -1452,6 +1606,15 @@ export default function App() {
   }
   if (route.name === 'reset')
     return <ResetPasswordPage initialToken={route.token} navigate={navigate} setNotice={setNotice} />;
+  if (route.name === 'finish-signup')
+    return (
+      <FinishSignupPage
+        ticket={route.ticket}
+        onAuth={onAuth}
+        navigate={navigate}
+        setNotice={setNotice}
+      />
+    );
   if (route.name === 'verify-email')
     return (
       <VerifyEmailPage

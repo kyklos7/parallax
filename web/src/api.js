@@ -466,6 +466,10 @@ export const googleLinkStart = (returnTo = '/') =>
 export const googleUnlink = () => api('/api/auth/google/unlink', { method: 'POST', body: {} });
 export const exchangeGoogleTicket = (ticket) =>
   api('/api/auth/google/exchange', { method: 'POST', body: { ticket }, token: '' });
+export const fetchGoogleSignupTicket = (ticket) =>
+  api(`/api/auth/google/signup-ticket?ticket=${encodeURIComponent(ticket)}`, { token: '' });
+export const completeGoogleSignup = (payload) =>
+  api('/api/auth/google/complete', { method: 'POST', body: payload, token: '' });
 export const passkeyLoginOptions = (username) =>
   api('/api/auth/passkeys/options', { method: 'POST', body: username ? { username } : {}, token: '' });
 export const passkeyLogin = (challenge, response) =>

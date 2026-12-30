@@ -941,6 +941,31 @@ if (db.pragma('user_version', { simple: true }) < 33) {
 }
 
 // v41: voice region is no longer a feature; drop the stored column.
+// v42: pending Google signups. A brand-new Google identity must finish the
+// signup form on the SPA (pick username + display name) instead of having a
+// user row auto-created; the short-lived ticket carries the verified Google
+// profile between the OAuth callback and POST /api/auth/google/complete.
+if (db.pragma('user_version', { simple: true }) < 42) {
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS google_signup_tickets (
+        ticket TEXT PRIMARY KEY,
+        google_id TEXT NOT NULL,
+        email TEXT NOT NULL,
+        name TEXT,
+        picture TEXT,
+        return_to TEXT NOT NULL DEFAULT '/',
+        suggested_username TEXT,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    db.pragma('user_version = 42');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 41) {
   const migrate = db.transaction(() => {
     if (hasColumn('guilds', 'voice_region')) db.exec('ALTER TABLE guilds DROP COLUMN voice_region');

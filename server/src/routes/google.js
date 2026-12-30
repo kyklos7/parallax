@@ -34,6 +34,9 @@ const router = express.Router();
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const TICKET_TTL_MS = 2 * 60 * 1000;
+const SIGNUP_TTL_MS = 15 * 60 * 1000;
+const USERNAME_RE = /^[a-zA-Z0-9._-]{2,32}$/;
+const RESERVED_USERNAMES = new Set(['me', 'everyone', 'here', 'system', 'parallax', 'admin']);
 
 function notConfigured(res) {
   res.status(503).json({ error: 'Google sign-in is not configured on this server', code: 'GOOGLE_NOT_CONFIGURED' });
@@ -65,6 +68,36 @@ function createTicket(userId, returnTo) {
     'INSERT INTO oauth_tickets (ticket, user_id, return_to, created_at, expires_at, used) VALUES (?, ?, ?, ?, ?, 0)'
   ).run(ticket, userId, returnTo, now, now + TICKET_TTL_MS);
   return ticket;
+}
+
+function createSignupTicket({ googleId, email, name, picture, returnTo, suggestedUsername }) {
+  const ticket = crypto.randomBytes(32).toString('hex');
+  const now = Date.now();
+  db.prepare('DELETE FROM google_signup_tickets WHERE expires_at < ?').run(now);
+  db.prepare(
+    `INSERT INTO google_signup_tickets (ticket, google_id, email, name, picture, return_to, suggested_username, created_at, expires_at, used)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`
+  ).run(ticket, googleId, email, name || null, picture || null, returnTo, suggestedUsername || null, now, now + SIGNUP_TTL_MS);
+  return ticket;
+}
+
+function uniqueUsername(existingSet, candidate) {
+  const clean = String(candidate || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '.')
+    .replace(/^[._-]+|[._-]+$/g, '')
+    .slice(0, 32);
+  let base = clean;
+  if (base.length < 2 || RESERVED_USERNAMES.has(base)) base = `user_${crypto.randomBytes(3).toString('hex')}`;
+  const taken = (u) => RESERVED_USERNAMES.has(u.toLowerCase()) || (existingSet && existingSet.has(u.toLowerCase()));
+  let out = base;
+  let n = 0;
+  while (taken(out)) {
+    n += 1;
+    const suffix = `_${crypto.randomInt(1000, 9999)}${n > 1 ? `_${n}` : ''}`;
+    out = `${base.slice(0, 32 - suffix.length)}${suffix}`;
+  }
+  return out;
 }
 
 function webRedirect(res, pathname, params = {}) {
@@ -166,26 +199,23 @@ router.get('/api/auth/google/callback', async (req, res, next) => {
         ).run(googleId, Date.now(), rawEmail, user.id);
         user = getUserRow(user.id);
       } else {
-        // Create-if-missing (only reached with a Google-verified email).
+        // Brand-new Google identity: never auto-create a user. Issue a
+        // short-lived ticket and let the SPA collect username + display name.
         const existing = new Set(
           db.prepare('SELECT lower(username) AS u FROM users').all().map((r) => r.u)
         );
-        const username = deriveUsername({ email: rawEmail, name: info.name, existing });
-        const displayName = deriveDisplayName({ name: info.name, username });
-        const id = snowflake();
-        const now = Date.now();
-        try {
-          db.prepare(
-            `INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at, email_verified, google_id, google_linked_at, google_email)
-             VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?, ?, ?)`
-          ).run(id, username, rawEmail, '', displayName, now, googleId, now, rawEmail);
-        } catch (err) {
-          if (String(err && err.code).startsWith('SQLITE_CONSTRAINT')) {
-            return fail(res, '/login', 'google_conflict', 'Could not create an account for that Google email');
-          }
-          throw err;
-        }
-        user = getUserRow(id);
+        const suggested = uniqueUsername(existing, deriveUsername({ email: rawEmail, name: info.name, existing }));
+        const suggestedDisplay = deriveDisplayName({ name: info.name, username: suggested });
+        const sticket = createSignupTicket({
+          googleId,
+          email: rawEmail,
+          name: info.name || '',
+          picture: info.picture || '',
+          returnTo,
+          suggestedUsername: suggested,
+        });
+        webRedirect(res, '/finish-signup', { ticket: sticket });
+        return;
       }
     }
 
@@ -214,6 +244,74 @@ router.post('/api/auth/google/exchange', (req, res) => {
   if (user.disabled) throw httpError(403, 'Account disabled');
   const auth = issueAuth(user, req);
   res.json({ ...authPayload(auth, selfUser), returnTo: safeReturnTo(row.return_to) });
+});
+
+// ---- 3b. Finish a pending Google signup (pick username + display name) ------
+router.post('/api/auth/google/complete', (req, res) => {
+  if (!googleEnabled()) return notConfigured(res);
+  const body = req.body || {};
+  const ticket = String(body.signupTicket || body.ticket || '');
+  if (!ticket) throw httpError(400, 'signupTicket is required');
+  const row = db.prepare('SELECT * FROM google_signup_tickets WHERE ticket = ?').get(ticket);
+  if (!row || row.used || row.expires_at < Date.now()) {
+    throw httpError(400, 'This sign-up link expired. Please continue with Google again', { code: 'GOOGLE_SIGNUP_EXPIRED' });
+  }
+  const usernameRaw = String(body.username || '').trim();
+  if (!USERNAME_RE.test(usernameRaw)) {
+    throw httpError(400, 'Username must be 2-32 characters: letters, numbers, dots, dashes, underscores');
+  }
+  const username = usernameRaw.toLowerCase();
+  if (RESERVED_USERNAMES.has(username)) throw httpError(400, 'That username is reserved');
+  const displayName = String(body.displayName || '').trim() || username;
+  if (displayName.length > 32) throw httpError(400, 'Display name must be at most 32 characters');
+  // The Google identity may have been claimed by a different sign-in in the
+  // meantime — never silently merge or overwrite.
+  const existingByGoogle = db.prepare('SELECT id FROM users WHERE google_id = ?').get(row.google_id);
+  if (existingByGoogle) {
+    db.prepare('UPDATE google_signup_tickets SET used = 1 WHERE ticket = ?').run(ticket);
+    throw httpError(409, 'That Google account is already linked to a Parallax account');
+  }
+  const existingByEmail = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(row.email);
+  if (existingByEmail) {
+    db.prepare('UPDATE google_signup_tickets SET used = 1 WHERE ticket = ?').run(ticket);
+    throw httpError(409, 'An account with that email already exists. Sign in instead');
+  }
+  const taken = db.prepare('SELECT id FROM users WHERE lower(username) = ?').get(username);
+  if (taken) throw httpError(409, 'That username is already taken', { code: 'USERNAME_TAKEN' });
+  const id = snowflake();
+  const now = Date.now();
+  try {
+    db.prepare(
+      `INSERT INTO users (id, username, email, password_hash, display_name, avatar, created_at, email_verified, google_id, google_linked_at, google_email, terms_accepted_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, 1, ?, ?, ?, ?)`
+    ).run(id, username, row.email, '', displayName, now, row.google_id, now, row.email, now);
+  } catch (err) {
+    if (String(err && err.code).startsWith('SQLITE_CONSTRAINT')) {
+      throw httpError(409, 'That username or email is already in use');
+    }
+    throw err;
+  }
+  db.prepare('UPDATE google_signup_tickets SET used = 1 WHERE ticket = ?').run(ticket);
+  const user = getUserRow(id);
+  const auth = issueAuth(user, req);
+  res.status(201).json({ ...authPayload(auth, selfUser), returnTo: safeReturnTo(row.return_to) });
+});
+
+// GET pending ticket info so the finish-signup screen can prefill the form.
+router.get('/api/auth/google/signup-ticket', (req, res) => {
+  const ticket = String(req.query.ticket || '');
+  if (!ticket) throw httpError(400, 'ticket is required');
+  const row = db.prepare('SELECT * FROM google_signup_tickets WHERE ticket = ?').get(ticket);
+  if (!row || row.used || row.expires_at < Date.now()) {
+    throw httpError(400, 'This sign-up link expired. Please continue with Google again', { code: 'GOOGLE_SIGNUP_EXPIRED' });
+  }
+  res.json({
+    email: row.email,
+    name: row.name || '',
+    picture: row.picture || null,
+    suggestedUsername: row.suggested_username || '',
+    expiresAt: row.expires_at,
+  });
 });
 
 // ---- 4. Status + unlink (signed in) ----------------------------------------

@@ -573,7 +573,7 @@ export default async function frontend8Suite({ world, browser, t }) {
     await addMember(world, guild, owner, member);
     const p = await openGuildChannel(browser, world, member.token, guild);
     try {
-      const ruleBody = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+      const ruleBody = await api(world, `/api/guilds/${guild.id}`, {
         method: 'PATCH',
         token: owner.token,
         body: { rules: { enabled: true, items: ['Be kind', 'No spam'] } },

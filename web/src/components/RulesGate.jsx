@@ -2,15 +2,10 @@ import React, { useState } from 'react';
 import { acceptRules, mediaUrl } from '../api.js';
 import { Spinner } from '../icons.jsx';
 
-export default function RulesGate({ guild, welcome, rules, onAccepted, toast }) {
+export default function RulesGate({ guild, rules, onAccepted, toast }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const items = Array.isArray(rules?.items) ? rules.items : [];
-  const welcomeChannels = Array.isArray(welcome?.channels) ? welcome.channels : [];
-  const channelName = (id) => {
-    const c = (guild.channels || []).find((x) => x.id === id || (x.channelId && x.channelId === id));
-    return c ? c.name : null;
-  };
 
   async function accept() {
     if (busy) return;
@@ -38,21 +33,6 @@ export default function RulesGate({ guild, welcome, rules, onAccepted, toast }) 
             <h2 className="modal-title">{guild.name}</h2>
           </div>
         </div>
-        {welcome?.description ? <p className="rules-gate-welcome">{welcome.description}</p> : null}
-        {welcomeChannels.length ? (
-          <div className="rules-gate-channels">
-            <div className="settings-subhead">Start here</div>
-            {welcomeChannels.map((wc) => {
-              const id = typeof wc === 'string' ? wc : wc.channelId || wc.id;
-              const name = channelName(id);
-              return (
-                <span key={id} className="rules-gate-channel">
-                  # {name || 'channel'}
-                </span>
-              );
-            })}
-          </div>
-        ) : null}
         {items.length ? (
           <>
             <div className="settings-subhead">Server Rules</div>

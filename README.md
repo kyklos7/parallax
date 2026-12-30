@@ -36,8 +36,8 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   the multi-account switcher (Switch Accounts / Manage Accounts in the user panel, switch
   without re-login).
 - **Server administration:** roles with bitfield permissions + hierarchy, channel overwrites,
-  kick/ban/timeout, audit log, AutoMod rules + actions, onboarding/welcome/rules/community
-  defaults, reports, insights, server web page (Discover eligibility requirements), app directory
+  kick/ban/timeout, audit log, AutoMod rules + actions, server rules (accept-before-posting gate),
+  reports, insights, server web page (Discover eligibility requirements), app directory
   + installed apps, webhooks, integrations and the Discover directory (Servers + Apps tabs).
 - **Account & settings:** email+password auth, 2FA (TOTP) + backup codes, passkeys/WebAuthn,
   QR-code login, sessions/devices, data export, account disable/delete, themes and appearance,

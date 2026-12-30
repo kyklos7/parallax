@@ -146,24 +146,23 @@ router.patch('/api/guilds/:id', authRequired, (req, res) => {
     args.push(icon);
     changes.icon = { before: guild.icon || null, after: icon };
   }
-  if (Object.prototype.hasOwnProperty.call(body, 'joinMode')) {
-    const mode = String(body.joinMode || 'invite');
-    if (!['invite', 'apply', 'discoverable'].includes(mode)) throw httpError(400, 'joinMode must be invite, apply or discoverable');
-    sets.push('join_mode = ?');
-    args.push(mode);
-    changes.joinMode = { before: guild.join_mode || 'invite', after: mode };
-    sets.push('discovery = ?');
-    args.push(mode === 'discoverable' ? 1 : 0);
-  }
-  if (Object.prototype.hasOwnProperty.call(body, 'applyFromProfile')) {
-    sets.push('apply_from_profile = ?');
-    args.push(body.applyFromProfile ? 1 : 0);
-    changes.applyFromProfile = { before: !!guild.apply_from_profile, after: !!body.applyFromProfile };
-  }
-  if (Object.prototype.hasOwnProperty.call(body, 'community')) {
-    sets.push('community = ?');
-    args.push(body.community ? 1 : 0);
-    changes.community = { before: !!guild.community, after: !!body.community };
+  if (Object.prototype.hasOwnProperty.call(body, 'rules')) {
+    if (!body.rules || typeof body.rules !== 'object' || Array.isArray(body.rules)) throw httpError(400, 'rules must be an object');
+    let enabled = guild.rules_enabled ? 1 : 0;
+    let items = [];
+    try {
+      items = JSON.parse(guild.rules || '[]');
+    } catch {
+      items = [];
+    }
+    if (Object.prototype.hasOwnProperty.call(body.rules, 'enabled')) enabled = body.rules.enabled ? 1 : 0;
+    if (Object.prototype.hasOwnProperty.call(body.rules, 'items')) {
+      if (!Array.isArray(body.rules.items)) throw httpError(400, 'rules.items must be an array');
+      items = body.rules.items.slice(0, 30).map((r) => String(r).trim().slice(0, 500)).filter(Boolean);
+    }
+    sets.push('rules_enabled = ?', 'rules = ?');
+    args.push(enabled, JSON.stringify(items));
+    changes.rules = { before: { enabled: !!guild.rules_enabled, items: JSON.parse(guild.rules || '[]') }, after: { enabled: !!enabled, items } };
   }
   if (Object.prototype.hasOwnProperty.call(body, 'discoverable')) {
     const val = body.discoverable ? 1 : 0;

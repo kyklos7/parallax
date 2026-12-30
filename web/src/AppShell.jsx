@@ -46,7 +46,6 @@ import MessageComponents from './components/MessageComponents.jsx';
 import Lightbox from './components/Lightbox.jsx';
 import { VoiceRecorder, VoiceMessageBubble } from './components/VoiceMessage.jsx';
 import LinkPreviewCard from './components/LinkPreviewCard.jsx';
-import GettingStarted from './components/GettingStarted.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
 import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
@@ -176,7 +175,6 @@ import {
   fetchMutual,
   fetchGuildThreads,
   fetchRules,
-  fetchOnboarding,
   patchAttachmentMeta,
   putOverwrite,
   patchGuild,
@@ -487,7 +485,6 @@ function ChannelSidebar({
   onChannelContextMenu,
   onInvite,
   onOpenSettings,
-  onOpenGuide,
   onOpenAppDirectory,
   onEditChannel,
   onUserMenu,
@@ -3918,7 +3915,6 @@ function Chat({
                   No messages yet — say something.
                   {channel.topic ? ` ${channel.topic}` : ''}
                 </p>
-                <GettingStarted hasServer />
               </div>
             )
           ) : (
@@ -4938,7 +4934,7 @@ function CreateServerModal({ onClose, onSubmit, goto }) {
               <span className="create-server-for-emoji" aria-hidden="true">🌍</span>
               <span className="create-server-for-copy">
                 <strong>For a club or community</strong>
-                <span>Onboarding, roles and discovery tools for larger groups.</span>
+                <span>Roles and discovery tools for larger groups.</span>
               </span>
             </button>
             <button
@@ -6011,8 +6007,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   guildRef.current = guildId;
   channelRef.current = conversationId;
 
-  // Welcome / rules screening: show on a member's first visit when the server
-  // has configured rules or a welcome screen.
+  // Rules screening: show on a member's first visit when the server has rules
+  // configured and the member has not accepted them yet.
   useEffect(() => {
     if (!guildId) {
       setRulesGate(null);
@@ -6025,21 +6021,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     let alive = true;
     (async () => {
       try {
-        const [rules, onb] = await Promise.all([
-          fetchRules(guildId).catch(() => null),
-          fetchOnboarding(guildId).catch(() => null),
-        ]);
+        const rules = await fetchRules(guildId).catch(() => null);
         if (!alive) return;
         const rulesOn = !!(rules && rules.enabled && !rules.accepted);
-        let seenWelcome = false;
-        try {
-          seenWelcome = !!localStorage.getItem(`parallax_welcome_seen:${guildId}:${user.id}`);
-        } catch {
-          seenWelcome = false;
-        }
-        const welcomeOn = !!(onb && onb.welcome && onb.welcome.enabled && !seenWelcome);
-        if (rulesOn || welcomeOn) {
-          setRulesGate({ guildId, rules: rules || { enabled: false, items: [] }, welcome: onb?.welcome || null });
+        if (rulesOn) {
+          setRulesGate({ guildId, rules: rules || { enabled: false, items: [] } });
         } else {
           setRulesGate(null);
         }
@@ -6055,20 +6041,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const openRulesGate = useCallback(async (gid) => {
     if (!gid) return;
     let rules = { enabled: true, items: [] };
-    let welcome = null;
     try {
       const fetched = await fetchRules(gid);
       if (fetched) rules = { ...fetched, enabled: true };
     } catch {
       /* keep default enabled gate */
     }
-    try {
-      const onb = await fetchOnboarding(gid);
-      welcome = (onb && onb.welcome) || null;
-    } catch {
-      /* ignore */
-    }
-    setRulesGate({ guildId: gid, rules, welcome });
+    setRulesGate({ guildId: gid, rules });
   }, []);
 
   useEffect(() => {
@@ -10030,7 +10009,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onChannelContextMenu={openChannelContextMenu}
                 onInvite={openInvite}
                 onOpenSettings={() => setGuildSettingsOpen(true)}
-                onOpenGuide={() => navigate(`/guide/${activeGuild.id}`)}
                 onOpenAppDirectory={() => {
                   setGuildSettingsOpen(true);
                   setGuildSettingsInitialSection('appdirectory');
@@ -10188,7 +10166,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onToast={showToast}
               onRunCommand={runSlashCommand}
               postingDisabled={postingBlocked}
-              onAcceptRules={() => guildId && setRulesGate((prev) => prev || { guildId, rules: { enabled: true, items: [] }, welcome: null })}
+              onAcceptRules={() => guildId && setRulesGate((prev) => prev || { guildId, rules: { enabled: true, items: [] } })}
               onReportMessage={(m) =>
                 setReportTarget({
                   targetType: 'message',
@@ -10459,7 +10437,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onToast={showToast}
                   onRunCommand={runSlashCommand}
                   postingDisabled={postingBlocked}
-                  onAcceptRules={() => guildId && setRulesGate((prev) => prev || { guildId, rules: { enabled: true, items: [] }, welcome: null })}
+                  onAcceptRules={() => guildId && setRulesGate((prev) => prev || { guildId, rules: { enabled: true, items: [] } })}
                   onReportMessage={(m) =>
                     setReportTarget({
                       targetType: 'message',
@@ -10777,16 +10755,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {rulesGate && guildId && (guildDetail || activeGuild) && rulesGate.guildId === guildId ? (
         <RulesGate
           guild={guildDetail || activeGuild}
-          welcome={rulesGate.welcome}
           rules={rulesGate.rules}
           toast={showToast}
           onAccepted={() => {
             rulesAcceptedRef.current[guildId] = true;
-            try {
-              localStorage.setItem(`parallax_welcome_seen:${guildId}:${user.id}`, '1');
-            } catch {
-              /* ignore */
-            }
             setRulesGate(null);
             showToast('Welcome in!', 'success');
           }}

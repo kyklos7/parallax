@@ -80,7 +80,7 @@ export function normalizeChannelName(raw, type) {
  */
 export function assertRulesAccepted(channel, user) {
   if (!channel || !channel.guild_id) return;
-  const row = db.prepare('SELECT rules_enabled, rules FROM guild_onboarding WHERE guild_id = ?').get(channel.guild_id);
+  const row = db.prepare('SELECT rules_enabled, rules FROM guilds WHERE id = ?').get(channel.guild_id);
   if (!row || !row.rules_enabled) return;
   let items = [];
   try {

@@ -130,8 +130,8 @@ Node lookup table (`tests/lib/net.mjs`).
     list/test/unsubscribe, app install/uninstall + slash-command gating.
     Tags: E4, E14, E20, E25, E30, E31, H7, J4, J8.
 15. **15-server-extras** — boosts (one per member, duplicate 409, level/perks,
-    removal), insights shape + permission, onboarding/welcome/rules configure
-    + accept, reports create/list + validation, server theme, per-server
+    removal), insights shape + permission, onboarding/welcome/community-defaults gone
+    (404, legacy fields ignored), server rules configure + accept, reports create/list + validation, server theme, per-server
     profile, badges. Tags: C10, C15, C16, C21, C22, A20, A21, J18.
 16. **16-events-recurrence** — recurring event create + up to 10 materialized
     occurrences (count semantics, idempotent reads), RSVP copy/propagation/
@@ -269,8 +269,8 @@ Node lookup table (`tests/lib/net.mjs`).
     and title flash; Active Now cards; opt-in server tag (default off, adopt →
     member-list chip + DM `serverTag`, unadopt → gone, non-member 403, click
     opens server info modal); create-server
-    icon upload on a blank server (no template picker; /templates + /api/templates gone); onboarding role picker +
-    Server Guide; markdown bio preview; badge slot progress; Video Background
+    icon upload on a blank server (no template picker; /templates + /api/templates gone); Enable Community/Onboarding tabs,
+    Server Profile row and /guide page gone (Access = Server Rules only); markdown bio preview; badge slot progress; Video Background
     settings; Remember-me session/local storage; Terms/Privacy/Support pages;
     apps context submenu. Tags: F10.
 34. **34-audit3** — audit-3 API locks: link-preview safe URL fields +

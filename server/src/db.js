@@ -661,19 +661,6 @@ if (db.pragma('user_version', { simple: true }) < 8) {
         created_at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_guild_boosts_guild ON guild_boosts(guild_id);
-      CREATE TABLE IF NOT EXISTS guild_onboarding (
-        guild_id TEXT PRIMARY KEY REFERENCES guilds(id) ON DELETE CASCADE,
-        enabled INTEGER NOT NULL DEFAULT 0,
-        mode TEXT NOT NULL DEFAULT 'onboarding',
-        default_channels TEXT NOT NULL DEFAULT '[]',
-        prompts TEXT NOT NULL DEFAULT '[]',
-        welcome_enabled INTEGER NOT NULL DEFAULT 0,
-        welcome_description TEXT,
-        welcome_channels TEXT NOT NULL DEFAULT '[]',
-        rules_enabled INTEGER NOT NULL DEFAULT 0,
-        rules TEXT NOT NULL DEFAULT '[]',
-        updated_at INTEGER
-      );
       CREATE TABLE IF NOT EXISTS reports (
         id TEXT PRIMARY KEY,
         reporter_id TEXT NOT NULL,
@@ -861,16 +848,6 @@ if (db.pragma('user_version', { simple: true }) < 26) {
   migrate();
 }
 
-// v27: Community onboarding — Rules / Community Updates channel selects + default settings step.
-if (db.pragma('user_version', { simple: true }) < 27) {
-  const migrate = db.transaction(() => {
-    addColumn('guild_onboarding', 'rules_channel_id', 'rules_channel_id TEXT');
-    addColumn('guild_onboarding', 'updates_channel_id', 'updates_channel_id TEXT');
-    db.pragma('user_version = 27');
-  });
-  migrate();
-}
-
 // v28: App directory categories — bots.category drives the Discover -> Apps tabs.
 if (db.pragma('user_version', { simple: true }) < 28) {
   const migrate = db.transaction(() => {
@@ -939,6 +916,32 @@ if (db.pragma('user_version', { simple: true }) < 32) {
   const migrate = db.transaction(() => {
     if (hasColumn('guilds', 'games')) db.exec('ALTER TABLE guilds DROP COLUMN games');
     db.pragma('user_version = 32');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
+
+// v33: Remove the community/onboarding bundle (onboarding, welcome screen,
+// community flag, join modes, apply-from-profile). Server Rules stay: they move
+// from guild_onboarding onto guilds so the rules gate keeps working.
+if (db.pragma('user_version', { simple: true }) < 33) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    addColumn('guilds', 'rules_enabled', 'rules_enabled INTEGER NOT NULL DEFAULT 0');
+    addColumn('guilds', 'rules', "rules TEXT NOT NULL DEFAULT '[]'");
+    if (db.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='guild_onboarding'").get()) {
+      db.exec(`
+        UPDATE guilds SET
+          rules_enabled = COALESCE((SELECT rules_enabled FROM guild_onboarding o WHERE o.guild_id = guilds.id), 0),
+          rules = COALESCE((SELECT rules FROM guild_onboarding o WHERE o.guild_id = guilds.id), '[]')
+        WHERE EXISTS (SELECT 1 FROM guild_onboarding o WHERE o.guild_id = guilds.id)
+      `);
+      db.exec('DROP TABLE IF EXISTS guild_onboarding');
+    }
+    if (hasColumn('guilds', 'community')) db.exec('ALTER TABLE guilds DROP COLUMN community');
+    if (hasColumn('guilds', 'join_mode')) db.exec('ALTER TABLE guilds DROP COLUMN join_mode');
+    if (hasColumn('guilds', 'apply_from_profile')) db.exec('ALTER TABLE guilds DROP COLUMN apply_from_profile');
+    db.pragma('user_version = 33');
   });
   migrate();
   db.pragma('foreign_keys = ON');

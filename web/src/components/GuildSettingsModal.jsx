@@ -43,7 +43,6 @@ import {
   fetchGuildStickers,
   fetchInsights,
   fetchMembers,
-  fetchOnboarding,
   fetchRoles,
   fetchSoundboard,
   kickMember,
@@ -51,7 +50,6 @@ import {
   addMemberRole,
   patchGuild,
   patchMember,
-  patchOnboarding,
   patchSound,
   removeMemberRole,
   patchRole,
@@ -70,8 +68,6 @@ import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
 import {
   AccessPage,
-  CommunityOnboardingPage,
-  EnableCommunityPage,
   ServerInsightsPage,
   ServerWebPage,
 } from './ServerAdminPages.jsx';
@@ -489,21 +485,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
           </div>
 
           <div className="gs-profile-section gs-profile-rows" data-testid="gs-profile-extra-rows">
-            <div className="gs-profile-row">
-              <div className="gs-profile-row-copy">
-                <div className="gs-profile-row-title">Enable Community</div>
-                <div className="settings-muted">
-                  Turn this server into a community to unlock onboarding, welcome screens and discovery.
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-small"
-                onClick={() => onOpenSection?.('community')}
-              >
-                Get Started
-              </button>
-            </div>
             <div className="gs-profile-row gs-profile-row-danger">
               <div className="gs-profile-row-copy">
                 <div className="gs-profile-row-title">Delete Server</div>
@@ -634,18 +615,13 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
             onChange={setShowMembersPref}
           />
         </div>
-        <div className="gs-notice" role="note">
-          Becoming a community will automatically enable this experience for you.
-        </div>
-
         <div className="gs-safety-section">
           <div className="gs-safety-head">
             <div>
               <div className="gs-row-title">Verification Level</div>
               <div className="settings-row-hint">
                 Members of the server must meet the following criteria before they can send messages in text channels or
-                initiate a direct message conversation. If a member has an assigned role and server onboarding is not
-                enabled, this does not apply. We recommend setting a verification level for a Community Server.
+                initiate a direct message conversation.
               </div>
             </div>
           </div>
@@ -661,7 +637,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
               <option value={1}>Low — Verified email</option>
               <option value={2}>Medium — Registered for 5+ minutes</option>
               <option value={3}>High — Member for 10+ minutes</option>
-              <option value={4}>Highest — Verified phone</option>
             </select>
             <span className="gs-select-value">
               {verificationLevel === 0
@@ -3810,309 +3785,6 @@ function ExpressionsTab({ guild, myPerms, toast, initialKind = 'emojis' }) {
 }
 
 
-// ---------------------------------------------------------------------------
-// Onboarding / welcome / rules
-// ---------------------------------------------------------------------------
-
-function OnboardingTab({ guild, toast, reloadGuild }) {
-  const [state, reload] = useAsync(() => fetchOnboarding(guild.id), [guild.id]);
-  const [data, setData] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (state.data) setData(state.data);
-  }, [state.data]);
-
-  if (state.loading && !data) return <div className="gs-pane"><Spinner /></div>;
-  if (!data) return <div className="gs-pane"><div className="auth-error">{state.error || 'Could not load onboarding'}</div></div>;
-
-  const channels = (guild.channels || []).filter((c) => [0, 5, 15, 2, 13].includes(c.type));
-  const guildRoles = (guild.roles || []).filter((r) => r && r.id !== guild.id);
-  const prompts = Array.isArray(data.prompts) ? data.prompts : [];
-  const rolePrompt = prompts.find((p) => (p.options || []).some((o) => (o.roleIds || []).length)) || null;
-  const pickedRoleIds = new Set();
-  (rolePrompt?.options || []).forEach((o) => (o.roleIds || []).forEach((id) => pickedRoleIds.add(String(id))));
-  const rolePromptTitle = rolePrompt?.title || 'Pick your roles';
-
-  function setRolePrompt(title, ids) {
-    const others = prompts.filter((p) => p !== rolePrompt);
-    if (!ids.length) {
-      setData({ ...data, prompts: others });
-      return;
-    }
-    const prompt = {
-      title: (title || 'Pick your roles').slice(0, 100),
-      description: 'Choose the roles that fit you',
-      required: false,
-      singleSelect: false,
-      options: ids.map((id) => {
-        const r = guildRoles.find((x) => String(x.id) === String(id));
-        return { label: (r ? r.name : 'Role').slice(0, 50), description: '', channelIds: [], roleIds: [String(id)] };
-      }),
-    };
-    setData({ ...data, prompts: [...others, prompt] });
-  }
-
-  function toggleRolePrompt(id) {
-    const next = new Set(pickedRoleIds);
-    if (next.has(String(id))) next.delete(String(id));
-    else next.add(String(id));
-    setRolePrompt(rolePromptTitle, [...next]);
-  }
-
-  const toggleDefault = (cid) => {
-    const cur = Array.isArray(data.defaultChannels) ? data.defaultChannels : [];
-    const ids = cur.map((c) => (typeof c === 'string' ? c : c.channelId || c.id));
-    const next = ids.includes(cid) ? cur.filter((c) => (typeof c === 'string' ? c : c.channelId || c.id) !== cid) : [...cur, { channelId: cid }];
-    setData({ ...data, defaultChannels: next });
-  };
-  const rulesText = (data.rules?.items || []).map((r) => (typeof r === 'string' ? r : r.text || r.title || '')).join('\n');
-
-  async function save() {
-    setBusy(true);
-    try {
-      await patchOnboarding(guild.id, {
-        enabled: !!data.enabled,
-        mode: data.mode || 'onboarding',
-        defaultChannels: data.defaultChannels || [],
-        prompts: data.prompts || [],
-        welcome: { enabled: !!data.welcome?.enabled, description: data.welcome?.description || '', channels: data.welcome?.channels || [] },
-        rules: { enabled: !!data.rules?.enabled, items: (data.rules?.items || []).map((r) => (typeof r === 'string' ? r : r.text || r.title || '')) },
-      });
-      toast('Onboarding saved', 'success');
-      reload();
-      reloadGuild?.();
-    } catch (err) {
-      toast(err.message || 'Could not save onboarding');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const updateRules = (text) =>
-    setData({ ...data, rules: { ...(data.rules || {}), items: text.split('\n').map((l) => l.trim()).filter(Boolean) } });
-
-  return (
-    <div className="gs-pane">
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Onboarding</div>
-          <div className="settings-row-hint">Show new members a short welcome flow and let them pick channels and roles.</div>
-        </div>
-        <Toggle label="Enable onboarding" checked={data.enabled} onChange={(v) => setData({ ...data, enabled: v })} />
-      </div>
-      <div className="field">
-        <label>DEFAULT CHANNELS</label>
-        <div className="gs-check-grid">
-          {channels.map((c) => {
-            const ids = (data.defaultChannels || []).map((x) => (typeof x === 'string' ? x : x.channelId || x.id));
-            return (
-              <label key={c.id} className="gs-role-toggle">
-                <input type="checkbox" checked={ids.includes(c.id)} onChange={() => toggleDefault(c.id)} />
-                <span>#{c.name}</span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="settings-subhead">Role Picker</div>
-      <div className="field">
-        <label htmlFor="gs-role-prompt-title">PROMPT TITLE</label>
-        <input
-          id="gs-role-prompt-title"
-          value={rolePromptTitle}
-          maxLength={100}
-          data-testid="onboarding-role-prompt-title"
-          onChange={(e) => setRolePrompt(e.target.value, [...pickedRoleIds])}
-        />
-        <div className="settings-row-hint">New members pick from the roles selected below during onboarding.</div>
-      </div>
-      <div className="field">
-        <label>ROLES TO OFFER</label>
-        {guildRoles.length ? (
-          <div className="gs-check-grid" data-testid="onboarding-role-picker">
-            {guildRoles.map((r) => (
-              <label key={r.id} className="gs-role-toggle">
-                <input
-                  type="checkbox"
-                  checked={pickedRoleIds.has(String(r.id))}
-                  onChange={() => toggleRolePrompt(r.id)}
-                />
-                <RoleIcon role={r} size={15} />
-                <span>{r.name}</span>
-              </label>
-            ))}
-          </div>
-        ) : (
-          <div className="settings-muted">Create a role first to offer it during onboarding.</div>
-        )}
-      </div>
-      <div className="gs-save-row">
-        <a className="btn btn-ghost btn-small" href={`/guide/${guild.id}`} target="_blank" rel="noreferrer">
-          Open Server Guide
-        </a>
-      </div>
-
-      <div className="settings-subhead">Welcome Screen</div>
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Welcome screen</div>
-          <div className="settings-row-hint">Shown to members who have not sent a message yet.</div>
-        </div>
-        <Toggle
-          label="Enable welcome screen"
-          checked={!!data.welcome?.enabled}
-          onChange={(v) => setData({ ...data, welcome: { ...(data.welcome || {}), enabled: v } })}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="gs-welcome-desc">WELCOME DESCRIPTION</label>
-        <textarea
-          id="gs-welcome-desc"
-          rows={2}
-          value={data.welcome?.description || ''}
-          onChange={(e) => setData({ ...data, welcome: { ...(data.welcome || {}), description: e.target.value } })}
-        />
-      </div>
-
-      <div className="settings-subhead">Membership Screening</div>
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Rules screening</div>
-          <div className="settings-row-hint">New members must accept these rules before they can post.</div>
-        </div>
-        <Toggle label="Require rules acceptance" checked={!!data.rules?.enabled} onChange={(v) => setData({ ...data, rules: { ...(data.rules || {}), enabled: v } })} />
-      </div>
-      <div className="field">
-        <label htmlFor="gs-rules">RULES (ONE PER LINE)</label>
-        <textarea id="gs-rules" rows={5} value={rulesText} placeholder={'Be kind\nNo spam'} onChange={(e) => updateRules(e.target.value)} />
-      </div>
-      <div className="gs-save-row">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
-          {busy ? 'Saving…' : 'Save Changes'}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function EngagementTab({ guild, toast, reloadGuild, communityMode = false }) {
-  const [state, reload] = useAsync(() => fetchOnboarding(guild.id), [guild.id]);
-  const [data, setData] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (state.data) setData(state.data);
-  }, [state.data]);
-
-  if (state.loading && !data) {
-    return (
-      <div className="gs-pane">
-        <Spinner size={22} />
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="gs-pane">
-        <div className="auth-error">{state.error || 'Could not load engagement settings'}</div>
-      </div>
-    );
-  }
-
-  async function save() {
-    setBusy(true);
-    try {
-      await patchOnboarding(guild.id, {
-        enabled: !!data.enabled,
-        mode: data.mode || 'onboarding',
-        defaultChannels: data.defaultChannels || [],
-        prompts: data.prompts || [],
-        welcome: { ...(data.welcome || {}) },
-        rules: { ...(data.rules || {}) },
-      });
-      toast(communityMode ? 'Community settings saved' : 'Engagement settings saved', 'success');
-      reload();
-      reloadGuild?.();
-    } catch (err) {
-      toast(err.message || 'Could not save engagement settings');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="gs-pane">
-      {communityMode ? (
-        <>
-          <div className="gs-notice" role="note">
-            Becoming a community enables onboarding, welcome screens and discovery features for this server.
-          </div>
-          <div className="gs-toggle-line">
-            <div>
-              <div className="gs-row-title">Enable Community</div>
-              <div className="settings-row-hint">
-                Community servers get onboarding, welcome screens, server discovery and announcement channels.
-              </div>
-            </div>
-            <Toggle
-              label="Enable community"
-              checked={!!data.enabled}
-              onChange={(v) => setData({ ...data, enabled: v })}
-            />
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="gs-toggle-line">
-            <div>
-              <div className="gs-row-title">Onboarding</div>
-              <div className="settings-row-hint">
-                Show new members a short welcome flow and let them pick channels and roles.
-              </div>
-            </div>
-            <Toggle
-              label="Enable onboarding"
-              checked={!!data.enabled}
-              onChange={(v) => setData({ ...data, enabled: v })}
-            />
-          </div>
-          <div className="gs-toggle-line">
-            <div>
-              <div className="gs-row-title">Welcome Screen</div>
-              <div className="settings-row-hint">Greet new members with a welcome message and suggested channels.</div>
-            </div>
-            <Toggle
-              label="Enable welcome screen"
-              checked={!!data.welcome?.enabled}
-              onChange={(v) =>
-                setData({ ...data, welcome: { ...(data.welcome || {}), enabled: v } })
-              }
-            />
-          </div>
-          <div className="gs-toggle-line">
-            <div>
-              <div className="gs-row-title">Rules Screen</div>
-              <div className="settings-row-hint">Ask members to accept your server rules before they can chat.</div>
-            </div>
-            <Toggle
-              label="Enable rules screen"
-              checked={!!data.rules?.enabled}
-              onChange={(v) => setData({ ...data, rules: { ...(data.rules || {}), enabled: v } })}
-            />
-          </div>
-        </>
-      )}
-      <div className="gs-save-row">
-        <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
-          {busy ? 'Saving…' : 'Save Changes'}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 const TAG_BADGES = ['🎮', '⚔️', '💗', '🔥', '💎', '🍀', '🌙', '⚡', '🎧', '🎨'];
 const TAG_COLORS = [
   '#5865F2', '#EB459E', '#F23F43', '#F2803B', '#FEE75C',
@@ -4366,7 +4038,6 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
   const tabs = [
     { id: 'profile', label: 'Server Profile', group: '', icon: <EditIcon size={18} />, show: canManage },
     { id: 'tags', label: 'Server Tag', group: '', icon: <EditIcon size={18} />, show: canManage },
-    { id: 'engagement', label: 'Engagement', group: '', icon: <GiftIcon size={18} />, show: canManage },
     { id: 'emoji', label: 'Emoji', group: 'Expression', icon: <SmileIcon size={18} />, show: hasPerm(myPerms, 30) },
     { id: 'stickers', label: 'Stickers', group: 'Expression', icon: <StickerIcon size={18} />, show: hasPerm(myPerms, 30) },
     { id: 'soundboard', label: 'Soundboard', group: 'Expression', icon: <VolumeIcon size={18} />, show: hasPerm(myPerms, 30) },
@@ -4380,10 +4051,8 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     { id: 'audit', label: 'Audit Log', group: 'Moderation', icon: <EditIcon size={18} />, show: hasPerm(myPerms, 7) },
     { id: 'bans', label: 'Bans', group: 'Moderation', icon: <CloseIcon size={18} />, show: hasPerm(myPerms, 2) },
     { id: 'automod', label: 'AutoMod', group: 'Moderation', icon: <CheckIcon size={18} />, show: canManage },
-    { id: 'community', label: 'Enable Community', group: '', icon: <MembersIcon size={18} />, show: canManage },
-    { id: 'onboarding', label: 'Onboarding', group: '', icon: <EditIcon size={18} />, show: canManage && !!(g.community || g.joinMode !== 'invite') },
     { id: 'insights', label: 'Server Insights', group: '', icon: <StarIcon size={18} />, show: canManage && hasPerm(myPerms, 19) },
-    { id: 'webpage', label: 'Server Web Page', group: '', icon: <LinkIcon size={18} />, show: canManage && (!!g.community || g.joinMode !== 'invite' || !!g.discoverable) },
+    { id: 'webpage', label: 'Server Web Page', group: '', icon: <LinkIcon size={18} />, show: canManage },
   ].filter((t) => t.show);
 
   useEffect(() => {
@@ -4444,14 +4113,8 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
           <p className="settings-muted">No apps are available in the directory yet.</p>
         </div>
       );
-    } else if (section === 'engagement') {
-      content = <EngagementTab guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'access') {
       content = <AccessPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
-    } else if (section === 'community') {
-      content = <EnableCommunityPage guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
-    } else if (section === 'onboarding') {
-      content = <CommunityOnboardingPage guild={g} toast={toast} reloadGuild={reload} />;
     } else if (section === 'insights') {
       content = <ServerInsightsPage guild={g} myPerms={myPerms} toast={toast} />;
     } else if (section === 'webpage') {

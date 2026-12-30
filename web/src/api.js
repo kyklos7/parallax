@@ -322,12 +322,6 @@ export const addBoost = (guildId) => api(`/api/guilds/${guildId}/boosts`, { meth
 export const removeBoost = (guildId) => api(`/api/guilds/${guildId}/boosts`, { method: 'DELETE' });
 export const fetchInsights = (guildId) => api(`/api/guilds/${guildId}/insights`);
 
-export const fetchOnboarding = (guildId) => api(`/api/guilds/${guildId}/onboarding`);
-export const patchOnboarding = (guildId, payload) =>
-  api(`/api/guilds/${guildId}/onboarding`, { method: 'PATCH', body: payload });
-export const fetchCommunityDefaults = (guildId) => api(`/api/guilds/${guildId}/community-defaults`);
-export const applyCommunityDefaults = (guildId, payload) =>
-  api(`/api/guilds/${guildId}/community-defaults`, { method: 'POST', body: payload });
 export const fetchRules = (guildId) => api(`/api/guilds/${guildId}/rules`);
 export const acceptRules = (guildId) => api(`/api/guilds/${guildId}/rules/accept`, { method: 'POST', body: {} });
 
@@ -570,12 +564,6 @@ export const fetchDiscoveryGuild = (id) => api(`/api/discovery/guilds/${encodeUR
 export const fetchVanity = (code) => api(`/api/vanity/${encodeURIComponent(code)}`, { token: '' });
 export const joinDiscoveredGuild = (id) =>
   api(`/api/discovery/guilds/${encodeURIComponent(id)}/join`, { method: 'POST', body: {} });
-
-// ---------------------------------------------------------------------------
-// Welcome screen, rules
-// ---------------------------------------------------------------------------
-
-export const fetchWelcomeScreen = (guildId) => api(`/api/guilds/${guildId}/welcome-screen`);
 
 // ---------------------------------------------------------------------------
 // AutoMod

@@ -249,9 +249,6 @@ export function guildSummary(guildId) {
     splash: g.splash || null,
     systemChannelId: g.system_channel_id || null,
     discoverable: !!g.discovery,
-    joinMode: g.join_mode || 'invite',
-    applyFromProfile: !!g.apply_from_profile,
-    community: !!g.community,
     tags: Array.isArray(tags) ? tags : [],
     category: g.category || null,
     vanityCode: g.vanity_code || null,
@@ -262,6 +259,15 @@ export function guildSummary(guildId) {
     showMembersChannelList: !!g.show_members_channel_list,
     restrictPruneAdmins: !!g.restrict_prune_admins,
     activityAlerts: g.activity_alerts !== 0,
+    rulesEnabled: !!g.rules_enabled,
+    rules: (() => {
+      try {
+        const parsed = JSON.parse(g.rules || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })(),
     channels: getChannels(guildId).map(channelPublic),
   };
 }

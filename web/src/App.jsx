@@ -36,7 +36,6 @@ import { ParallaxMark, PasskeyIcon, QrGlyph, Spinner, GoogleGlyph } from './icon
 import DiscoveryView from './components/DiscoveryView.jsx';
 import VanityPage from './components/VanityPage.jsx';
 import LegalPage from './components/LegalPage.jsx';
-import ServerGuidePage from './components/ServerGuidePage.jsx';
 
 function usePath() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -68,7 +67,6 @@ function parseRoute(path) {
   if (parts[0] === 'terms') return { name: 'terms' };
   if (parts[0] === 'privacy') return { name: 'privacy' };
   if (parts[0] === 'support') return { name: 'support' };
-  if (parts[0] === 'guide' && parts[1]) return { name: 'guide', guildId: parts[1] };
   if (parts[0] === 'discover') return { name: 'discover' };
   if (parts[0] === 'vanity' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
   if (parts[0] === 'server' && parts[1]) return { name: 'vanity', code: decodeURIComponent(parts[1]) };
@@ -1437,14 +1435,6 @@ export default function App() {
   if (route.name === 'forgot') return <ForgotPasswordPage navigate={navigate} />;
   if (route.name === 'terms' || route.name === 'privacy' || route.name === 'support') {
     return <LegalPage page={route.name} navigate={navigate} />;
-  }
-  if (route.name === 'guide') {
-    return (
-      <>
-        <ServerGuidePage guildId={route.guildId} token={token} user={user} navigate={navigate} toast={showToast} />
-        {toastEl}
-      </>
-    );
   }
   if (route.name === 'discover') {
     return (

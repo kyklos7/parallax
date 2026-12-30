@@ -76,50 +76,36 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     return `members=${ins.memberCount} messages=${ins.messagesTotal} joins=${ins.joinsLast7Days}; member 403`;
   });
 
-  await t.check('[C15][C16] onboarding/welcome/rules configure, fetch, accept', async () => {
-    const memberPatch = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+  await t.check('[C15][C16] onboarding/community removed; server rules configure, fetch, accept', async () => {
+    // Onboarding, welcome screen, community defaults and join modes are gone.
+    const removed = [
+      ['GET', `/api/guilds/${guild.id}/onboarding`],
+      ['PATCH', `/api/guilds/${guild.id}/onboarding`],
+      ['GET', `/api/guilds/${guild.id}/welcome-screen`],
+      ['GET', `/api/guilds/${guild.id}/community-defaults`],
+      ['POST', `/api/guilds/${guild.id}/community-defaults`],
+    ];
+    for (const [method, url] of removed) {
+      const r = await api(world, url, { method, token: owner.token, body: method === 'GET' ? undefined : {} });
+      eq(r.status, 404, `${method} ${url} removed (404)`);
+    }
+
+    const memberPatch = await api(world, `/api/guilds/${guild.id}`, {
       method: 'PATCH',
       token: member.token,
-      body: { enabled: true },
+      body: { rules: { enabled: true, items: ['Nope'] } },
     });
-    eq(memberPatch.status, 403, 'member onboarding patch');
+    eq(memberPatch.status, 403, 'member cannot change rules');
 
-    const welcomeText = `qa-welcome-${world.tag}`;
-    const patch = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+    const patch = await api(world, `/api/guilds/${guild.id}`, {
       method: 'PATCH',
       token: owner.token,
-      body: {
-        enabled: true,
-        mode: 'onboarding',
-        defaultChannels: [generalId],
-        prompts: [
-          {
-            title: 'Pick a channel',
-            description: 'Where to start',
-            required: true,
-            singleSelect: true,
-            options: [{ label: 'General', channelIds: [generalId] }],
-          },
-        ],
-        welcome: { enabled: true, description: welcomeText, channels: [generalId] },
-        rules: { enabled: true, items: ['Be nice', 'No spam'] },
-      },
+      body: { rules: { enabled: true, items: ['Be nice', 'No spam'] } },
     });
-    eq(patch.status, 200, 'owner onboarding patch');
-    assert(patch.data.enabled === true, 'enabled');
-    assert(patch.data.defaultChannels.some((c) => c.channelId === generalId), 'defaultChannels');
-    eq(patch.data.welcome.enabled, true, 'welcome enabled');
-    eq(patch.data.welcome.description, welcomeText, 'welcome description');
-    eq(patch.data.rules.enabled, true, 'rules enabled');
-    eq(patch.data.rules.items.length, 2, 'rules items');
-    eq(patch.data.prompts.length, 1, 'prompts');
-
-    const welcome = await api(world, `/api/guilds/${guild.id}/welcome-screen`, {
-      token: member.token,
-    });
-    eq(welcome.status, 200, 'GET welcome-screen');
-    eq(welcome.data.enabled, true, 'welcome-screen enabled');
-    eq(welcome.data.description, welcomeText, 'welcome-screen description');
+    eq(patch.status, 200, 'owner rules patch');
+    eq(patch.data.rulesEnabled, true, 'rules enabled on guild');
+    eq(patch.data.rules.length, 2, 'rules items on guild');
+    const welcomeText = `qa-welcome-${world.tag}`;
 
     const rules = await api(world, `/api/guilds/${guild.id}/rules`, { token: member.token });
     eq(rules.status, 200, 'GET rules');
@@ -135,39 +121,23 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
     eq(accept.data.accepted, true, 'accept response');
     const rules2 = await api(world, `/api/guilds/${guild.id}/rules`, { token: member.token });
     eq(rules2.data.accepted, true, 'accepted persisted');
-    // v27: rules/updates channel selects persist on the onboarding payload.
-    const withChannels = await api(world, `/api/guilds/${guild.id}/onboarding`, {
+
+    // Community/join-mode fields are no longer in the payload and cannot be patched back.
+    const detail = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    assert(!('community' in detail.data), 'community removed from payload');
+    assert(!('joinMode' in detail.data), 'joinMode removed from payload');
+    assert(!('applyFromProfile' in detail.data), 'applyFromProfile removed from payload');
+    assert(!('welcome' in detail.data), 'welcome removed from payload');
+    const ignored = await api(world, `/api/guilds/${guild.id}`, {
       method: 'PATCH',
       token: owner.token,
-      body: { rulesChannelId: generalId, updatesChannelId: generalId },
+      body: { community: true, joinMode: 'discoverable', applyFromProfile: true },
     });
-    eq(withChannels.status, 200, 'onboarding channel patch');
-    eq(withChannels.data.rules.channelId, generalId, 'rules channel persisted');
-    eq(withChannels.data.updatesChannelId, generalId, 'updates channel persisted');
-    const badChannel = await api(world, `/api/guilds/${guild.id}/onboarding`, {
-      method: 'PATCH',
-      token: owner.token,
-      body: { rulesChannelId: 'not-a-channel' },
-    });
-    eq(badChannel.status, 400, 'invalid rules channel rejected');
+    eq(ignored.status, 200, 'ignored legacy fields patch');
+    const detail2 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    assert(!('community' in detail2.data) && !('joinMode' in detail2.data), 'legacy fields stay out of payload');
 
-    // Community "Update default settings": notifications -> mentions and risky @everyone perms stripped.
-    const defaultsGet = await api(world, `/api/guilds/${guild.id}/community-defaults`, { token: member.token });
-    eq(defaultsGet.status, 403, 'member cannot read community defaults');
-    const defaults = await api(world, `/api/guilds/${guild.id}/community-defaults`, {
-      method: 'POST',
-      token: owner.token,
-      body: { notificationsOnly: true, fixPermissions: true },
-    });
-    eq(defaults.status, 200, 'community defaults applied');
-    eq(defaults.data.notifications, 'mentions', 'notifications default to mentions');
-    const notif = await api(world, '/api/users/@me/notification-settings', { token: member.token });
-    assert(
-      notif.data.guilds.some((g) => g.guildId === guild.id && g.level === 'mentions'),
-      'member server notifications set to mentions only'
-    );
-
-    return 'configured welcome/rules; member 403 on patch; accept persisted; rules/updates channels + community defaults';
+    return `onboarding/welcome/community-defaults 404; rules on guilds; accept persisted; legacy community/joinMode ignored (${welcomeText})`;
   });
 
   await t.check('[J18] reports create/list + validation errors', async () => {

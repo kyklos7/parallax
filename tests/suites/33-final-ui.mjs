@@ -473,43 +473,34 @@ export default async function finalUiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F10] onboarding role picker + Server Guide page from server menu', async () => {
+  await t.check('[F10] community/onboarding removed: no Enable Community/Onboarding tabs, no Server Guide page', async () => {
     const owner = await registerUser(world, 'f10ro', 'F10 Onboard');
     const guild = await createGuild(world, owner, 'F10 Onboarding');
-    const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
-      method: 'POST',
-      token: owner.token,
-      body: { name: `qa-gamer-${world.tag}`, permissions: '0' },
-    });
-    eq(roleRes.status, 201, 'onboarding role create');
-    const onb = await api(world, `/api/guilds/${guild.id}/onboarding`, {
-      method: 'PATCH',
-      token: owner.token,
-      body: {
-        prompts: [
-          {
-            title: 'Pick your role',
-            options: [{ label: 'Gamer', roleIds: [roleRes.data.id] }],
-          },
-        ],
-      },
-    });
-    eq(onb.status, 200, 'save onboarding prompt');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
-      // Round 7: Server Guide was dropped from the server menu (Discord has no
-      // such entry); the guide page still exists at /guide/:guildId for
-      // onboarding links. Navigate directly to keep the onboarding coverage.
+      await openServerSettings(p.page, guild.name);
+      const nav = await p.page.locator('.settings-nav-item').allInnerTexts();
+      assert(!nav.some((t) => /Enable Community/i.test(t)), `Enable Community tab present: ${JSON.stringify(nav)}`);
+      assert(!nav.some((t) => /^Onboarding$/i.test(t.trim())), `Onboarding tab present: ${JSON.stringify(nav)}`);
+      assert(nav.some((t) => /Server Profile/i.test(t)), 'Server Profile tab missing');
+      await p.page.locator('.settings-nav-item', { hasText: 'Server Profile' }).click();
+      await p.page.waitForSelector('[data-testid="server-profile-preview"]', { timeout: 10000 });
+      const prof = await p.page.locator('.settings-content').innerText();
+      assert(!/Enable Community/i.test(prof), 'Enable Community row still in Server Profile');
+      assert(!/onboarding/i.test(prof), 'onboarding wording still in Server Profile');
+      // The Server Guide page is gone.
       await p.page.goto(`${world.web}/guide/${guild.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await p.page.waitForSelector('[data-testid="server-guide-page"]', { timeout: 12000 });
-      await p.page.locator('.guide-hero', { hasText: guild.name }).waitFor({ timeout: 12000 });
-      const text = await p.page.locator('[data-testid="server-guide-page"]').innerText();
-      includes(text, guild.name, 'guide guild name');
-      includes(text, 'Pick your role', 'guide prompt title');
-      includes(text, 'Gamer', 'guide option label');
-      includes(text, `@${roleRes.data.name}`, 'guide role tag');
-      assert((await p.page.locator('button', { hasText: 'Go to server' }).count()) >= 1, 'guide Go to server missing');
-      return `Server Guide shows onboarding role picker (Gamer → @${roleRes.data.name}) and Go to server`;
+      await sleep(800);
+      eq(await p.page.locator('[data-testid="server-guide-page"]').count(), 0, 'Server Guide page removed');
+      // Access page keeps Server Rules and shows no join-mode cards or application UI.
+      await openServerSettings(p.page, guild.name);
+      await p.page.locator('.settings-nav-item', { hasText: 'Access' }).click();
+      await p.page.waitForSelector('.access-page', { timeout: 10000 });
+      eq(await p.page.locator('.sa-join-card, .sa-join-cards, .sa-apply-profile, .sa-preview-link').count(), 0, 'join-mode cards / application UI gone');
+      const access = await p.page.locator('.access-page').innerText();
+      includes(access, 'Server Rules', 'Server Rules kept on Access');
+      assert(!/Join Application|Apply to Join|How can people join/i.test(access), 'application/join-mode copy still on Access');
+      return 'Enable Community/Onboarding tabs + Server Profile row removed; /guide gone; Access = Server Rules only';
     } finally {
       await p.ctx.close();
     }

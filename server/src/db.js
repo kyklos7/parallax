@@ -924,6 +924,15 @@ if (db.pragma('user_version', { simple: true }) < 30) {
   db.pragma('foreign_keys = ON');
 }
 
+// v31: Per-member Server Tag adoption (opt-in, default off).
+if (db.pragma('user_version', { simple: true }) < 31) {
+  const migrate = db.transaction(() => {
+    addColumn('guild_members', 'tag_adopted', 'tag_adopted INTEGER NOT NULL DEFAULT 0');
+    db.pragma('user_version = 31');
+  });
+  migrate();
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

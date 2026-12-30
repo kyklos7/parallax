@@ -101,8 +101,20 @@ export function userWithLivePresence(row, { fallbackPreference = false } = {}) {
   return publicUser(row, { presence: live });
 }
 
+function guildTagOf(guildId) {
+  const g = getGuildRow(guildId);
+  if (!g) return null;
+  try {
+    const tags = JSON.parse(g.tags || '[]');
+    return Array.isArray(tags) && tags[0] ? String(tags[0]).replace(/^#/, '').slice(0, 8) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function memberPublic(row) {
   if (!row) return null;
+  const adopted = !!row.tag_adopted;
   return {
     user: userWithLivePresence(row),
     nickname: row.nickname || null,
@@ -111,13 +123,15 @@ export function memberPublic(row) {
     joinMethod: row.join_method || null,
     timeoutUntil: row.timeout_until || null,
     status: getVisibleStatus(row.id),
+    tagAdopted: adopted,
+    serverTag: adopted ? guildTagOf(row.guild_id) : null,
   };
 }
 
 export function memberPublicById(guildId, userId) {
   const row = db
     .prepare(
-      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
        FROM guild_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.guild_id = ? AND gm.user_id = ?`
     )
@@ -268,7 +282,7 @@ export function guildDetail(guildId, viewerId) {
   if (!g) return null;
   const members = db
     .prepare(
-      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until
+      `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
        FROM guild_members gm JOIN users u ON u.id = gm.user_id
        WHERE gm.guild_id = ? ORDER BY gm.joined_at ASC`
     )
@@ -288,13 +302,14 @@ export function guildDetail(guildId, viewerId) {
 export function userGuilds(userId) {
   const rows = db
     .prepare(
-      `SELECT g.* FROM guilds g JOIN guild_members gm ON gm.guild_id = g.id
+      `SELECT g.*, gm.tag_adopted AS tag_adopted FROM guilds g JOIN guild_members gm ON gm.guild_id = g.id
        WHERE gm.user_id = ? ORDER BY gm.joined_at ASC`
     )
     .all(userId);
   return rows.map((g) => {
     const detail = guildSummary(g.id);
     detail.channels = visibleChannelsForUser(g.id, userId).map(channelPublic);
+    detail.tagAdopted = !!g.tag_adopted;
     return detail;
   });
 }
@@ -313,33 +328,27 @@ export function userGuildsDetail(userId) {
 // DMs / friends / read states
 // ---------------------------------------------------------------------------
 
-/** Discord-style server tag on DM recipients: the tag of a shared server, else the top role name. */
+/** Opt-in Server Tag on DM recipients: only when the recipient adopted the tag in a shared server. */
 export function dmServerTagFor(viewerId, otherId) {
   if (!viewerId || !otherId) return null;
   const shared = db
     .prepare(
-      `SELECT g.id, g.tags, g.owner_id FROM guilds g
+      `SELECT g.tags FROM guilds g
        JOIN guild_members a ON a.guild_id = g.id AND a.user_id = ?
-       JOIN guild_members b ON b.guild_id = g.id AND b.user_id = ?
-       ORDER BY a.joined_at ASC LIMIT 1`
+       JOIN guild_members b ON b.guild_id = g.id AND b.user_id = ? AND b.tag_adopted = 1
+       ORDER BY a.joined_at ASC`
     )
-    .get(viewerId, otherId);
-  if (!shared) return null;
-  let tags = [];
-  try {
-    tags = JSON.parse(shared.tags || '[]');
-  } catch {
-    tags = [];
+    .all(viewerId, otherId);
+  for (const row of shared) {
+    let tags = [];
+    try {
+      tags = JSON.parse(row.tags || '[]');
+    } catch {
+      tags = [];
+    }
+    if (Array.isArray(tags) && tags[0]) return String(tags[0]).replace(/^#/, '').slice(0, 8);
   }
-  if (Array.isArray(tags) && tags[0]) return String(tags[0]).replace(/^#/, '').slice(0, 8);
-  const role = db
-    .prepare(
-      `SELECT r.name, r.position FROM member_roles mr JOIN roles r ON r.id = mr.role_id
-       WHERE mr.guild_id = ? AND mr.user_id = ? AND r.id != ?
-       ORDER BY r.position DESC LIMIT 1`
-    )
-    .get(shared.id, otherId, shared.id);
-  return role && role.name ? String(role.name).replace(/^@/, '').slice(0, 8) : null;
+  return null;
 }
 
 function withDmTags(channel, viewerId) {

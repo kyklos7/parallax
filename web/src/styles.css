@@ -9897,8 +9897,8 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   color: var(--text-strong);
   background: var(--hover);
 }
-.gs-traits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.gs-trait {
+.gs-game-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.gs-game-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -9910,10 +9910,9 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   font-size: 12px;
   font-weight: 500;
 }
-.gs-trait button { background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; opacity: 0.75; }
-.gs-trait button:hover { opacity: 1; }
-.gs-trait-small { font-size: 11px; padding: 2px 6px; }
-.gs-trait-input {
+.gs-game-chip button { background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; opacity: 0.75; }
+.gs-game-chip button:hover { opacity: 1; }
+.gs-game-input {
   min-width: 120px;
   width: auto !important;
   padding: 4px 8px !important;
@@ -9928,7 +9927,6 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   position: sticky;
   top: 0;
 }
-.gs-profile-traits { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .gs-brand-empty { font-size: 12px; color: rgba(255, 255, 255, 0.75); font-weight: 500; }
 @media (max-width: 1080px) {
   .gs-profile-layout { grid-template-columns: minmax(0, 1fr); }
@@ -10354,32 +10352,6 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   .gs-boosts-layout { grid-template-columns: 1fr; }
   .gs-boost-levels, .gs-boost-extra-grid { grid-template-columns: 1fr; }
 }
-
-/* Round 7: Discord-style server trait chip row (Server Profile). */
-.gs-traits-chips { gap: 8px; margin-top: 8px; }
-.gs-trait-chip {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-height: 32px; padding: 5px 12px; border-radius: 8px;
-  background: var(--hover, rgba(255, 255, 255, 0.06));
-  border: 1px solid var(--border-strong, #1e1f22);
-  color: var(--text-strong, #f2f3f5); font-size: 13px; font-weight: 500;
-}
-.gs-trait-chip-empty { color: var(--muted-2, #949ba4); opacity: 0.55; font-weight: 400; }
-.gs-trait-chip-remove {
-  background: none; border: none; color: inherit; cursor: pointer;
-  padding: 0 2px; font-size: 15px; line-height: 1; opacity: 0.75;
-}
-.gs-trait-chip-remove:hover { opacity: 1; }
-.gs-trait-add-chip { cursor: pointer; font-family: inherit; color: var(--blurple, #5865f2); border-style: dashed; }
-.gs-trait-add-chip:hover { background: var(--hover, rgba(88, 101, 242, 0.15)); }
-.gs-trait-picker { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; max-width: 460px; }
-.gs-trait-suggestions { display: flex; flex-wrap: wrap; gap: 6px; }
-.gs-trait-suggestion {
-  border: 1px solid var(--border-strong, #1e1f22); background: var(--input-bg, #1e1f22);
-  color: var(--text, #dbdee1); border-radius: 6px; padding: 4px 10px; font-size: 12px;
-  cursor: pointer; font-family: inherit;
-}
-.gs-trait-suggestion:hover { background: var(--hover, rgba(255, 255, 255, 0.08)); }
 
 /* Round 7: notification flyout "Use Category Defaults" submenu affordance. */
 .notif-flyout .notif-category-default {
@@ -15627,3 +15599,16 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 }
 
 .cw-foot[hidden] { display: none; }
+
+/* Opt-in Server Tag adoption (Profiles settings) */
+.server-tags-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.server-tags-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: var(--lower, #1a1a1e); }
+.server-tags-row.adopted { border: 1px solid var(--blurple, #5865f2); }
+.server-tags-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text, #efeff1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-tags-toggle { flex: none; }
+
+/* Opt-in server tag controls on the member list (own row) */
+.server-tag-adopt { background: transparent; border: 1px dashed var(--border-strong, #4e5058); color: var(--muted, #96979e); cursor: pointer; font-family: inherit; }
+.server-tag-adopt:hover { color: var(--text-normal); border-color: var(--text-muted); }
+.server-tag-unadopt { background: transparent; border: 1px solid var(--border-strong, #4e5058); color: var(--muted, #96979e); cursor: pointer; font-family: inherit; }
+.server-tag-unadopt:hover { color: var(--text-normal); border-color: var(--text-muted); }

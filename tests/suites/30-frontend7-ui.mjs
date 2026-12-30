@@ -131,6 +131,91 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F7] server profile has no Traits section; only the Server Tag tab defines the tag', async () => {
+    const owner = await registerUser(world, 'f7tr', 'F7 Traits Owner');
+    const guild = await createGuild(world, owner, 'F7 Traits');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await openServerSettings(p.page, guild.name);
+      await p.page.locator('.settings-nav-item', { hasText: 'Server Profile' }).click();
+      await p.page.waitForSelector('[data-testid="server-profile-preview"]', { timeout: 10000 });
+      const text = await p.page.locator('.settings-content').innerText();
+      assert(!/\bTraits\b/i.test(text), `Traits section still present: ${text.slice(0, 200)}`);
+      eq(await p.page.locator('[data-testid="gs-traits"]').count(), 0, 'gs-traits testid gone');
+      eq(await p.page.locator('[data-testid="gs-trait-add"]').count(), 0, 'gs-trait-add gone');
+      assert((await p.page.locator('.gs-trait-chip, .gs-trait, .gs-trait-picker').count()) === 0, 'trait chips/picker remain');
+
+      // Server Tag is defined only in the Server Tag tab.
+      await p.page.locator('.settings-nav-item', { hasText: 'Server Tag' }).click();
+      await p.page.waitForSelector('#gs-tag-name', { timeout: 8000 });
+      const tag = `q${world.tag}`.slice(0, 4);
+      await p.page.fill('#gs-tag-name', tag);
+      await p.page.locator('.gs-tag-pane button', { hasText: 'Save Changes' }).click();
+      let tags = [];
+      for (let i = 0; i < 20; i++) {
+        const detail = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+        tags = detail.data.tags || [];
+        if (tags[0] === tag.toLowerCase()) break;
+        await sleep(250);
+      }
+      eq(tags.length, 1, `server tag tab should write only tags[0], got ${JSON.stringify(tags)}`);
+      eq(tags[0], tag.toLowerCase(), 'saved tag');
+      return `Traits section removed from Server Profile; tag tab writes only tags[0] (${JSON.stringify(tags)})`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F7] Profiles → Server Tags opt-in toggle persists (Adopt Server Tag / Unadopt)', async () => {
+    const owner = await registerUser(world, 'f7tgo', 'F7 Tags Owner');
+    const guild = await createGuild(world, owner, 'F7 Tags');
+    const tag = `t${world.tag}`.slice(0, 6);
+    const patch = await api(world, `/api/guilds/${guild.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { tags: [tag] },
+    });
+    eq(patch.status, 200, 'set server tag');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${guild.generalId}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.click('button[aria-label="User settings"]');
+      await p.page.waitForSelector('.settings-card[role="dialog"]', { timeout: 10000 });
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
+      await p.page.waitForSelector('[data-testid="server-tags-section"]', { timeout: 10000 });
+      const row = p.page.locator(`[data-testid="server-tag-row-${guild.id}"]`);
+      await row.waitFor({ timeout: 10000 });
+      eq(await row.getAttribute('data-adopted'), 'false', 'tag row default not adopted');
+      const btn = p.page.locator(`[data-testid="server-tag-adopt-${guild.id}"]`);
+      includes((await btn.innerText()).trim(), 'Adopt Server Tag', 'adopt button label');
+      await btn.click();
+      await p.page.waitForFunction(
+        (id) => document.querySelector(`[data-testid="server-tag-row-${id}"]`)?.getAttribute('data-adopted') === 'true',
+        guild.id,
+        { timeout: 10000 }
+      );
+      const detail = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+      const me = detail.data.members.find((m) => m.user.id === owner.id);
+      eq(me.tagAdopted, true, 'persisted tagAdopted after adopt');
+      includes((await btn.innerText()).trim(), 'Unadopt', 'button label after adopt');
+      await btn.click();
+      await p.page.waitForFunction(
+        (id) => document.querySelector(`[data-testid="server-tag-row-${id}"]`)?.getAttribute('data-adopted') === 'false',
+        guild.id,
+        { timeout: 10000 }
+      );
+      const detail2 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+      eq(detail2.data.members.find((m) => m.user.id === owner.id).tagAdopted, false, 'persisted tagAdopted after unadopt');
+      return `Server Tags section lists ${guild.name} with opt-in Adopt → Unadopt toggle; persists to tag_adopted`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F7] role editor emoji icon saves and renders on member list', async () => {
     const owner = await registerUser(world, 'f7ro', 'F7 Role Owner');
     const member = await registerUser(world, 'f7rm', 'F7 Role Member');

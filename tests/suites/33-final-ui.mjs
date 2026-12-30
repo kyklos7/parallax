@@ -267,27 +267,89 @@ export default async function finalUiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F10] server tag opens server info modal', async () => {
+  await t.check('[F10] server tag is opt-in: adopt/unadopt via API + member list, opens server info modal', async () => {
     const owner = await registerUser(world, 'f10to', 'F10 Tag');
+    const member = await registerUser(world, 'f10tm', 'F10 Tag Member');
     const guild = await createGuild(world, owner, 'F10 Tag');
-    const tag = `qa${world.tag}`.slice(0, 20);
+    await addMember(world, guild, owner, member);
+    const tag = `qa${world.tag}`.slice(0, 8);
     const patch = await api(world, `/api/guilds/${guild.id}`, {
       method: 'PATCH',
       token: owner.token,
       body: { tags: [tag] },
     });
     eq(patch.status, 200, 'set server tag');
+
+    // Default: nobody has adopted the tag (DB default 0), and payloads carry no serverTag.
+    const detail0 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    eq(detail0.status, 200, 'guild detail');
+    const row0 = detail0.data.members.find((m) => m.user.id === owner.id);
+    assert(row0 && row0.tagAdopted === false, 'tagAdopted should default false');
+    eq(row0.serverTag, null, 'owner serverTag should be null before adopting');
+    const memberRow0 = detail0.data.members.find((m) => m.user.id === member.id);
+    eq(memberRow0.serverTag, null, 'member serverTag should be null before adopting');
+
+    // Adopt: POST returns {adopted:true}; member payload gains serverTag; non-adopters stay null.
+    const adopt = await api(world, `/api/guilds/${guild.id}/tag/adopt`, { method: 'POST', token: owner.token, body: {} });
+    eq(adopt.status, 200, 'adopt status');
+    eq(adopt.data.adopted, true, 'adopt body');
+    const detail1 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    const ownerRow1 = detail1.data.members.find((m) => m.user.id === owner.id);
+    eq(ownerRow1.tagAdopted, true, 'owner tagAdopted after adopt');
+    eq(String(ownerRow1.serverTag || '').toLowerCase(), tag.toLowerCase(), 'owner serverTag after adopt');
+    const memberRow1 = detail1.data.members.find((m) => m.user.id === member.id);
+    eq(memberRow1.serverTag, null, 'member serverTag must stay null (per-member opt-in)');
+    eq(memberRow1.tagAdopted, false, 'member tagAdopted stays false');
+
+    // DM recipient serialization only shows an adopted tag.
+    const dm = await api(world, '/api/dms', { method: 'POST', token: member.token, body: { recipientId: owner.id } });
+    assert([200, 201].includes(dm.status), `DM create ${dm.status}`);
+    const dms0 = await api(world, '/api/dms', { token: member.token });
+    const dm0 = dms0.data.find((d) => String(d.id) === String(dm.data.id));
+    const ownerInDm = dm0.recipients.find((u) => u.id === owner.id);
+    eq(String(ownerInDm.serverTag || '').toLowerCase(), tag.toLowerCase(), 'DM recipient serverTag after adopting');
+
+    // Unadopt: DELETE returns {adopted:false}, payload loses serverTag.
+    const unadopt = await api(world, `/api/guilds/${guild.id}/tag/adopt`, { method: 'DELETE', token: owner.token });
+    eq(unadopt.status, 200, 'unadopt status');
+    eq(unadopt.data.adopted, false, 'unadopt body');
+    const detail2 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    const ownerRow2 = detail2.data.members.find((m) => m.user.id === owner.id);
+    eq(ownerRow2.tagAdopted, false, 'owner tagAdopted after unadopt');
+    eq(ownerRow2.serverTag, null, 'owner serverTag after unadopt');
+    const dms1 = await api(world, '/api/dms', { token: member.token });
+    const dm1 = dms1.data.find((d) => String(d.id) === String(dm.data.id));
+    const ownerInDm1 = dm1.recipients.find((u) => u.id === owner.id);
+    eq(ownerInDm1.serverTag, null, 'DM recipient serverTag after unadopt');
+
+    // Non-member cannot adopt.
+    const outsider = await registerUser(world, 'f10tx', 'F10 Tag Outsider');
+    const denied = await api(world, `/api/guilds/${guild.id}/tag/adopt`, { method: 'POST', token: outsider.token, body: {} });
+    eq(denied.status, 403, 'non-member adopt denied');
+
     const content = `qa-tag-msg-${world.tag}`;
     await postMessage(world, owner.token, guild.generalId, { content });
-    const p = await openGuildChannel(browser, world, owner.token, guild);
+    const p = await openGuildChannel(browser, world, member.token, guild);
     try {
+      // Member list: owner adopted nothing now -> no server tag chips; own row has Adopt control.
+      eq(await p.page.locator('[data-testid="server-tag"]').count(), 0, 'no tag chips before adoption');
+      const adoptBtn = p.page.locator('.member-row', { hasText: member.displayName }).locator('[data-testid="server-tag-adopt"]');
+      await adoptBtn.waitFor({ timeout: 12000 });
+      await adoptBtn.click();
+      await p.page.waitForSelector('[data-testid="server-tag"]', { timeout: 8000 });
       const tagEl = p.page.locator('[data-testid="server-tag"]').first();
-      await tagEl.waitFor({ timeout: 12000 });
-      includes((await tagEl.innerText()).trim().toLowerCase(), tag.slice(0, 8).toLowerCase(), 'server tag text');
+      includes((await tagEl.innerText()).trim().toLowerCase(), tag.toLowerCase(), 'server tag text after adopt');
       await tagEl.click();
       await p.page.waitForSelector('[data-testid="server-info-modal"]', { timeout: 8000 });
       includes(await p.page.locator('[data-testid="server-info-modal"]').innerText(), guild.name, 'server info name');
-      return `server tag ${tag} opened server info modal`;
+      await p.page.keyboard.press('Escape').catch(() => {});
+
+      // Unadopt from own row removes the chip again.
+      const unadoptBtn = p.page.locator('[data-testid="server-tag-unadopt"]');
+      await unadoptBtn.waitFor({ timeout: 8000 });
+      await unadoptBtn.click();
+      await p.page.waitForFunction(() => !document.querySelector('[data-testid="server-tag"]'), null, { timeout: 8000 });
+      return `tag opt-in: default off; adopt → chip + DM serverTag; unadopt → gone; ${tag} opened server info modal`;
     } finally {
       await p.ctx.close();
     }

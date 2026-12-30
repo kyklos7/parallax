@@ -14,7 +14,9 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
 
 - **Servers & channels:** guilds with icon/banner/splash, categories, text, voice, stage, forum,
   announcement and spoiler channels, channel overwrites, invites (including temporary invites),
-  vanity URLs, server tags, folders + drag reordering on the server rail. New servers are
+  vanity URLs, opt-in server tags (members adopt a server's tag in Profiles → Server Tags, or
+  `POST /api/guilds/:id/tag/adopt`; nobody has it by default), folders + drag reordering on
+  the server rail. New servers are
   created blank with a default `#general` channel.
 - **Messaging:** realtime text chat, replies, reactions (including super reactions), mentions,
   pins, spoilers, attachments (100 MB cap) with gallery/lightbox, link previews,

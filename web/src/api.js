@@ -102,6 +102,8 @@ export const updateProfile = (payload) => api('/api/users/@me', { method: 'PATCH
 export const fetchGuilds = () => api('/api/guilds');
 export const createGuild = (name) => api('/api/guilds', { method: 'POST', body: { name } });
 export const fetchGuild = (id) => api(`/api/guilds/${id}`);
+export const adoptServerTag = (guildId) => api(`/api/guilds/${guildId}/tag/adopt`, { method: 'POST', body: {} });
+export const unadoptServerTag = (guildId) => api(`/api/guilds/${guildId}/tag/adopt`, { method: 'DELETE' });
 export const fetchChannels = (guildId) => api(`/api/guilds/${guildId}/channels`);
 export const createChannel = (guildId, name, type = 0) =>
   api(`/api/guilds/${guildId}/channels`, { method: 'POST', body: { name, type } });

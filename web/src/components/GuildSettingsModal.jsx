@@ -113,14 +113,6 @@ const ROLE_LINK_BRANDS = [
   { type: 'website', label: 'Website', color: '#4e5058' },
 ];
 
-
-// Discord's Server Profile trait chip row suggestions (server personality).
-const TRAIT_SUGGESTIONS = [
-  'chill', 'competitive', 'creative', 'cozy', 'friendly', 'gaming',
-  'helpful', 'lgbtqia+', 'music', 'roleplay', 'study', 'tech',
-  'wholesome', 'art', 'anime', 'memes', 'sports', 'movies',
-];
-
 const ROLE_COLORS = [
   '#1ABC9C', '#2ECC71', '#3498DB', '#9B59B6', '#E91E63', '#F1C40F',
   '#E67E22', '#E74C3C', '#95A5A6', '#607D8B', '#11806A', '#206694',
@@ -187,16 +179,11 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   // vanity, safety and theme live in their own tabs.
   const showProfile = mode === 'all' || mode === 'profile';
   const showDiscovery = mode === 'discovery';
-  const showTags = mode === 'tags';
   const showVanity = mode === 'vanity';
   const showSafety = mode === 'safety';
   const showTheme = mode === 'profile';
   const [name, setName] = useState(guild.name || '');
   const [description, setDescription] = useState(guild.description || '');
-  const [tags, setTags] = useState((guild.tags || []).join(', '));
-  const [traits, setTraits] = useState(() => (Array.isArray(guild.tags) ? guild.tags.slice(0, 5) : []));
-  const [traitDraft, setTraitDraft] = useState('');
-  const [traitPickerOpen, setTraitPickerOpen] = useState(false);
   const [games, setGames] = useState(() => (Array.isArray(guild.games) ? guild.games.slice(0, 8) : []));
   const [gameDraft, setGameDraft] = useState('');
   const [category, setCategory] = useState(guild.category || '');
@@ -218,8 +205,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   useEffect(() => {
     setName(guild.name || '');
     setDescription(guild.description || '');
-    setTags((guild.tags || []).join(', '));
-    setTraits(Array.isArray(guild.tags) ? guild.tags.slice(0, 5) : []);
     setGames(Array.isArray(guild.games) ? guild.games.slice(0, 8) : []);
     setCategory(guild.category || '');
     setVanity(guild.vanityCode || '');
@@ -248,33 +233,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
       .catch(() => {});
   }, [guild.id]);
 
-  function addTrait(value) {
-    const t = String(value || '').trim().toLowerCase().slice(0, 32);
-    setTraitDraft('');
-    if (!t || traits.includes(t) || traits.length >= 5) return;
-    setTraits((prev) => [...prev, t]);
-    setTags((prev) => {
-      const list = prev
-        .split(',')
-        .map((x) => x.trim())
-        .filter(Boolean);
-      if (!list.includes(t)) list.push(t);
-      return list.slice(0, 10).join(', ');
-    });
-  }
-
-  function removeTrait(index) {
-    const t = traits[index];
-    setTraits((prev) => prev.filter((_, i) => i !== index));
-    setTags((prev) =>
-      prev
-        .split(',')
-        .map((x) => x.trim())
-        .filter((x) => x && x !== t)
-        .join(', ')
-    );
-  }
-
   function addGame(value) {
     const game = String(value || '').trim().slice(0, 32);
     setGameDraft('');
@@ -300,7 +258,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
       const payload = {
         name: name.trim(),
         description,
-        tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
         category: category.trim() || null,
         discoverable,
         verificationLevel: Number(verificationLevel) || 0,
@@ -495,98 +452,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
           </div>
 
           <div className="gs-profile-section">
-            <div className="gs-profile-section-title">Traits</div>
-            <div className="settings-muted">Add up to 5 traits to show off your server&apos;s interests and personality.</div>
-            <div className="gs-traits gs-traits-chips" data-testid="gs-traits" role="list" aria-label="Server traits">
-              {[0, 1, 2, 3, 4].map((slot) => {
-                const t = traits[slot];
-                if (t) {
-                  return (
-                    <span className="gs-trait-chip" role="listitem" key={`${t}-${slot}`} data-testid={`gs-trait-chip-${slot}`}>
-                      <span className="gs-trait-chip-label">{t}</span>
-                      <button
-                        type="button"
-                        className="gs-trait-chip-remove"
-                        aria-label={`Remove trait ${t}`}
-                        disabled={!canManage}
-                        onClick={() => removeTrait(slot)}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  );
-                }
-                if (slot === traits.length) {
-                  return (
-                    <button
-                      type="button"
-                      key={`add-${slot}`}
-                      className="gs-trait-chip gs-trait-add-chip"
-                      data-testid="gs-trait-add"
-                      aria-expanded={traitPickerOpen}
-                      disabled={!canManage}
-                      onClick={() => setTraitPickerOpen((v) => !v)}
-                    >
-                      <PlusIcon size={14} /> Add Trait
-                    </button>
-                  );
-                }
-                return (
-                  <span
-                    className="gs-trait-chip gs-trait-chip-empty"
-                    role="listitem"
-                    key={`empty-${slot}`}
-                    aria-hidden="true"
-                  >
-                    Add Trait
-                  </span>
-                );
-              })}
-            </div>
-            {traitPickerOpen && traits.length < 5 ? (
-              <div className="gs-trait-picker" data-testid="gs-trait-picker">
-                <div className="gs-trait-suggestions" role="listbox" aria-label="Trait suggestions">
-                  {TRAIT_SUGGESTIONS.filter((x) => !traits.includes(x)).slice(0, 12).map((sg) => (
-                    <button
-                      type="button"
-                      key={sg}
-                      className="gs-trait-suggestion"
-                      role="option"
-                      aria-selected={false}
-                      onClick={() => {
-                        addTrait(sg);
-                        setTraitPickerOpen(false);
-                      }}
-                    >
-                      {sg}
-                    </button>
-                  ))}
-                </div>
-                <input
-                  className="gs-trait-input"
-                  aria-label="Add a trait"
-                  placeholder="Add a trait…"
-                  value={traitDraft}
-                  autoFocus
-                  disabled={!canManage}
-                  maxLength={32}
-                  onChange={(e) => setTraitDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ',') {
-                      e.preventDefault();
-                      addTrait(traitDraft);
-                    }
-                    if (e.key === 'Escape') setTraitPickerOpen(false);
-                  }}
-                  onBlur={() => {
-                    if (traitDraft.trim()) addTrait(traitDraft);
-                  }}
-                />
-              </div>
-            ) : null}
-          </div>
-
-          <div className="gs-profile-section">
             <div className="gs-profile-section-title">Description</div>
             <div className="settings-muted">How did your server get started? Why should people join?</div>
             <textarea
@@ -603,9 +468,9 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
           <div className="gs-profile-section">
             <div className="gs-profile-section-title">Games</div>
             <div className="settings-muted">What games does your server play?</div>
-            <div className="gs-traits">
+            <div className="gs-game-chips">
               {games.map((g, i) => (
-                <span className="gs-trait" key={`${g}-${i}`}>
+                <span className="gs-game-chip" key={`${g}-${i}`}>
                   {g}
                   <button type="button" aria-label={`Remove game ${g}`} onClick={() => removeGame(i)}>
                     ×
@@ -613,7 +478,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
                 </span>
               ))}
               <input
-                className="gs-trait-input"
+                className="gs-game-input"
                 aria-label="Add a game"
                 placeholder="Add a game…"
                 value={gameDraft}
@@ -736,15 +601,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
           </div>
           <div className="gs-profile-body">
             <div className="gs-profile-name">{name || guild.name}</div>
-            {traits.length ? (
-              <div className="gs-profile-traits">
-                {traits.slice(0, 3).map((t) => (
-                  <span className="gs-trait gs-trait-small" key={t}>
-                    {t}
-                  </span>
-                ))}
-              </div>
-            ) : null}
             <div className="gs-profile-meta">
               <span className="gs-profile-online">
                 <span className="gs-profile-online-dot" aria-hidden="true" />
@@ -764,26 +620,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         </aside>
       </div>
         </>
-      ) : null}
-      {showTags ? (
-        <div className="field">
-          <label htmlFor="gs-tags">SERVER TAG</label>
-          <input
-            id="gs-tags"
-            value={tags.split(',')[0] ? tags.split(',')[0].trim() : ''}
-            disabled={!canManage}
-            placeholder="e.g. wumpus"
-            maxLength={8}
-            onChange={(e) => {
-              const rest = tags
-                .split(',')
-                .map((x) => x.trim())
-                .filter(Boolean)
-                .slice(1);
-              setTags([e.target.value.trim().toLowerCase(), ...rest].filter(Boolean).join(', '));
-            }}
-          />
-        </div>
       ) : null}
       {showDiscovery ? (
         <>
@@ -4356,8 +4192,7 @@ function TagTab({ guild, canManage, toast, reloadGuild }) {
     }
     setBusy(true);
     try {
-      const rest = (guild.tags || []).slice(1);
-      await patchGuild(guild.id, { tags: [clean, ...rest] });
+      await patchGuild(guild.id, { tags: [clean] });
       try {
         localStorage.setItem('guild_tag_badge', badge);
         localStorage.setItem('guild_tag_color', color);
@@ -4378,8 +4213,9 @@ function TagTab({ guild, canManage, toast, reloadGuild }) {
   return (
     <div className="gs-pane gs-tag-pane">
       <p className="settings-muted">
-        Create a tag that your server members can display next to their name! Anyone outside your server can view your
-        Server Profile through the Server Tag, and if applications are enabled, they can apply to it too.
+        Create a tag that your server members can adopt and display next to their name. Members opt in from their
+        profile settings (Profiles → Server Tags) — nobody gets the tag automatically. Anyone outside your server can
+        view your Server Profile through the Server Tag, and if applications are enabled, they can apply to it too.
       </p>
       <div className="gs-notice" role="note">
         Your Server Profile is private. Users will not be able to see it from a Server Tag. <a href="#" onClick={(e) => e.preventDefault()}>Learn More</a>
@@ -4402,8 +4238,7 @@ function TagTab({ guild, canManage, toast, reloadGuild }) {
         </div>
         <div className="settings-row-hint">You may use max 4 characters, alphabet and numbers.</div>
         <div className="gs-notice" role="note">
-          Unlocking your Server Tag will require all of your members to manually reapply the tag to their profile. We do
-          this to prevent abuse.
+          Changing your Server Tag requires members to adopt the tag again to display it. We do this to prevent abuse.
         </div>
       </div>
 

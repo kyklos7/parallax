@@ -161,6 +161,8 @@ import {
   fetchDms,
   fetchFriends,
   fetchGuild,
+  adoptServerTag,
+  unadoptServerTag,
   fetchGuildEmojis,
   fetchBuiltinStickers,
   fetchGuildStickers,
@@ -4574,7 +4576,7 @@ function memberActivityText(member) {
   return '';
 }
 
-function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, prioritySpeaker = false, serverTag, onOpenServerTag }) {
+function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, prioritySpeaker = false, serverTag, onOpenServerTag, onAdoptTag }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
   const color = memberRoleColor(member, guild);
@@ -4611,6 +4613,7 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, priority
               className="server-tag"
               data-testid="server-tag"
               title="Server tag"
+
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenServerTag &&
@@ -4625,6 +4628,34 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, priority
               <CrownIcon size={13} />
             </span>
           ) : null}
+          {String(member.user.id) === String(meId) && !member.tagAdopted && Array.isArray(guild.tags) && guild.tags[0] ? (
+            <button
+              type="button"
+              className="server-tag server-tag-adopt"
+              data-testid="server-tag-adopt"
+              title="Adopt this server's tag to show it next to your name"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAdoptTag && onAdoptTag(true);
+              }}
+            >
+              Adopt {String(guild.tags[0]).toUpperCase().slice(0, 8)}
+            </button>
+          ) : null}
+          {String(member.user.id) === String(meId) && member.tagAdopted ? (
+            <button
+              type="button"
+              className="server-tag server-tag-unadopt"
+              data-testid="server-tag-unadopt"
+              title="Stop showing this server's tag"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAdoptTag && onAdoptTag(false);
+              }}
+            >
+              Unadopt
+            </button>
+          ) : null}
         </span>
         {line ? <span className="member-subline">{line}</span> : null}
       </span>
@@ -4632,8 +4663,7 @@ function MemberRow({ member, guild, onMemberClick, onMemberContextMenu, priority
   );
 }
 
-function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, prioritySpeakerIds, width, onOpenServerTag }) {
-  const serverTag = Array.isArray(guild.tags) && guild.tags[0] ? guild.tags[0] : null;
+function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, prioritySpeakerIds, width, onOpenServerTag, onAdoptTag }) {
   const [query, setQuery] = useState('');
   const members = useMemo(() => {
     const list = (guild.members || []).filter((m) => m && m.user);
@@ -4654,11 +4684,13 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
       key={m.user.id}
       member={m}
       guild={guild}
+      meId={userId}
       onMemberClick={onMemberClick}
       onMemberContextMenu={onMemberContextMenu}
       prioritySpeaker={!!(prioritySpeakerIds && prioritySpeakerIds.has(String(m.user.id)))}
-      serverTag={serverTag}
+      serverTag={m.tagAdopted ? m.serverTag || (Array.isArray(guild.tags) && guild.tags[0]) || null : null}
       onOpenServerTag={onOpenServerTag}
+      onAdoptTag={onAdoptTag}
     />
   );
 
@@ -9172,6 +9204,26 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     navigate('/friends', { replace: true });
   }
 
+  async function handleAdoptTag(adopt) {
+    const gid = guildRef.current || guildId;
+    if (!gid) return;
+    try {
+      const res = adopt ? await adoptServerTag(gid) : await unadoptServerTag(gid);
+      const adopted = !!(res && res.adopted);
+      const tag = (() => {
+        const g = (guildDetailRef.current && guildDetailRef.current.id === gid ? guildDetailRef.current : null) || guilds.find((x) => x.id === gid);
+        return g && Array.isArray(g.tags) && g.tags[0] ? String(g.tags[0]).slice(0, 8) : null;
+      })();
+      const patchMember = (m) =>
+        m && m.user && String(m.user.id) === String(user.id) ? { ...m, tagAdopted: adopted, serverTag: adopted ? tag : null } : m;
+      setGuildDetail((prev) => (prev && prev.id === gid ? { ...prev, members: (prev.members || []).map(patchMember) } : prev));
+      setGuilds((prev) => prev.map((x) => (x.id === gid ? { ...x, tagAdopted: adopted } : x)));
+      showToast(adopted ? 'Server tag adopted' : 'Server tag removed from your profile', 'success');
+    } catch (err) {
+      showToast(err.message || 'Could not update your server tag');
+    }
+  }
+
   async function reloadGuildDetail() {
     const gid = guildRef.current;
     if (!gid) return null;
@@ -9768,6 +9820,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     },
     onMemberContextMenu: openMemberContextMenu,
     onOpenServerTag: (info) => setServerInfo(info),
+    onAdoptTag: (adopt) => handleAdoptTag(adopt),
   };
 
   function startMembersResize(e) {

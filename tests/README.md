@@ -238,7 +238,8 @@ Node lookup table (`tests/lib/net.mjs`).
     acknowledgement). Tags: P8.
 30. **30-frontend7-ui** — frontend-7 UI: `/discover` Join Server joins and
     navigates into the guild; Server Settings Overview banner + splash upload
-    with previews/persistence; role editor emoji icon saves and renders on
+    with previews/persistence; Profiles → Server Tags opt-in Adopt/Unadopt
+    toggle persists; role editor emoji icon saves and renders on
     the member list; invite modal temporary-membership toggle generates a
     temp invite + `/join` temporary note; bot message components render and
     button/select clicks post component interactions with type-7 UI updates;
@@ -263,7 +264,9 @@ Node lookup table (`tests/lib/net.mjs`).
     two peers and changes when a third joins; voice Region: Automatic + RTT/
     Jitter/Loss stats and mic/speaker test controls; event recurrence
     interval/count/byWeekday/until save + reload; mention as-you-type mirror
-    and title flash; Active Now cards; server tag info modal; create-server
+    and title flash; Active Now cards; opt-in server tag (default off, adopt →
+    member-list chip + DM `serverTag`, unadopt → gone, non-member 403, click
+    opens server info modal); create-server
     icon upload on a blank server (no template picker; /templates + /api/templates gone); onboarding role picker +
     Server Guide; markdown bio preview; badge slot progress; Video Background
     settings; Remember-me session/local storage; Terms/Privacy/Support pages;

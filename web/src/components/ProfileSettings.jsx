@@ -8,9 +8,12 @@ import {
 } from '../lib/cosmetics.js';
 import {
   addMyBadge,
+  adoptServerTag,
   fetchBadgeCatalog,
+  fetchGuilds,
   fetchMyBadges,
   removeMyBadge,
+  unadoptServerTag,
   updateProfile,
 } from '../api.js';
 
@@ -155,6 +158,79 @@ function CosmeticsEditor({ user, onRefreshUser, toast }) {
   );
 }
 
+function ServerTagsSection({ toast }) {
+  const [guilds, setGuilds] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+
+  useEffect(() => {
+    fetchGuilds()
+      .then((list) => setGuilds(Array.isArray(list) ? list : []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const withTag = guilds.filter((g) => Array.isArray(g.tags) && g.tags[0]);
+
+  async function toggle(guild, adopt) {
+    if (busy) return;
+    setBusy(guild.id);
+    try {
+      if (adopt) await adoptServerTag(guild.id);
+      else await unadoptServerTag(guild.id);
+      setGuilds((prev) => prev.map((g) => (g.id === guild.id ? { ...g, tagAdopted: adopt } : g)));
+      toast?.(adopt ? `Server tag ${String(guild.tags[0]).toUpperCase()} adopted` : 'Server tag removed from your profile', 'success');
+    } catch (err) {
+      toast?.(err.message || 'Could not update your server tag');
+    } finally {
+      setBusy('');
+    }
+  }
+
+  return (
+    <div data-testid="server-tags-section">
+      <div className="settings-subhead">Server Tags</div>
+      <div className="sec-block">
+        <p className="settings-muted">
+          Server tags are opt-in. Adopt a tag to show it next to your name in that server&apos;s member list and in DMs
+          with members of that server.
+        </p>
+        {loading ? <div className="settings-muted">Loading…</div> : null}
+        {!loading && withTag.length === 0 ? (
+          <div className="settings-muted">You are not in any server with a tag yet.</div>
+        ) : null}
+        <div className="server-tags-list">
+          {withTag.map((g) => {
+            const tag = String(g.tags[0]).toUpperCase().slice(0, 8);
+            const adopted = !!g.tagAdopted;
+            return (
+              <div
+                key={g.id}
+                className={`server-tags-row ${adopted ? 'adopted' : ''}`}
+                data-testid={`server-tag-row-${g.id}`}
+                data-adopted={adopted ? 'true' : 'false'}
+              >
+                <span className="server-tags-name">{g.name}</span>
+                <span className="server-tag">{tag}</span>
+                <button
+                  type="button"
+                  className={`btn btn-small ${adopted ? 'btn-ghost' : 'btn-primary'} server-tags-toggle`}
+                  data-testid={`server-tag-adopt-${g.id}`}
+                  aria-pressed={adopted}
+                  disabled={busy === g.id}
+                  onClick={() => toggle(g, !adopted)}
+                >
+                  {adopted ? 'Unadopt' : 'Adopt Server Tag'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ProfilesSection({ user, toast, onRefreshUser }) {
   // --- badges ---------------------------------------------------------
   const [catalog, setCatalog] = useState([]);
@@ -191,6 +267,7 @@ export function ProfilesSection({ user, toast, onRefreshUser }) {
   return (
     <div className="settings-section">
       <CosmeticsEditor user={user} onRefreshUser={onRefreshUser} toast={toast} />
+      <ServerTagsSection toast={toast} />
       <div className="settings-subhead">Badges</div>
       <div className="sec-block">
         <p className="settings-muted">

@@ -301,7 +301,7 @@ router.get('/api/guilds/:id/members', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
   const limit = clampInt(req.query.limit, 1, 1000, 100);
   const after = typeof req.query.after === 'string' && req.query.after ? req.query.after : null;
-  let sql = `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until
+  let sql = `SELECT u.*, gm.guild_id AS guild_id, gm.nickname AS nickname, gm.joined_at AS joined_at, gm.join_method AS join_method, gm.timeout_until AS timeout_until, gm.tag_adopted AS tag_adopted
              FROM guild_members gm JOIN users u ON u.id = gm.user_id WHERE gm.guild_id = ?`;
   const params = [req.params.id];
   if (after) {
@@ -323,6 +323,20 @@ function memberPublicByIdFromRow(row) {
   // reuse serializer memberPublic via dynamic import avoided: construct with memberPublicById
   return memberPublicById(row.guild_id, row.id);
 }
+
+router.post('/api/guilds/:id/tag/adopt', authRequired, (req, res) => {
+  requireGuildMember(req.params.id, req.user.id);
+  db.prepare('UPDATE guild_members SET tag_adopted = 1 WHERE guild_id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  emitMemberUpdate(req.params.id, req.user.id);
+  res.json({ adopted: true });
+});
+
+router.delete('/api/guilds/:id/tag/adopt', authRequired, (req, res) => {
+  requireGuildMember(req.params.id, req.user.id);
+  db.prepare('UPDATE guild_members SET tag_adopted = 0 WHERE guild_id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  emitMemberUpdate(req.params.id, req.user.id);
+  res.json({ adopted: false });
+});
 
 router.patch('/api/guilds/:id/members/:userId', authRequired, (req, res) => {
   const guild = requireGuildMember(req.params.id, req.user.id);

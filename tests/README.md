@@ -239,7 +239,9 @@ Node lookup table (`tests/lib/net.mjs`).
 30. **30-frontend7-ui** — frontend-7 UI: `/discover` Join Server joins and
     navigates into the guild; Server Settings Overview banner + splash upload
     with previews/persistence; Profiles → Server Tags opt-in Adopt/Unadopt
-    toggle persists; role editor emoji icon saves and renders on
+    toggle persists; Server Profile has no Games section/chip controls (PATCH `games`
+    ignored, guild payload has no `games` key, Server Splash intact); role editor emoji
+    icon saves and renders on
     the member list; invite modal temporary-membership toggle generates a
     temp invite + `/join` temporary note; bot message components render and
     button/select clicks post component interactions with type-7 UI updates;

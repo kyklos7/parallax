@@ -43,11 +43,12 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   QR-code login, sessions/devices, data export, account disable/delete, themes and appearance,
   accessibility and keybinds, privacy controls, notifications, web push, the What's New
   changelog panel, and the legal pages (terms, privacy, support).
-- **Out of scope (intentional):** games/music/activities, boosts (retired, stub returns 410 on
-  write), wishlist, phone verification, date of birth / age groups, adult content filters and
-  age-restricted channels, per-server profiles, server templates (including the starter
-  gallery), saved messages/bookmarks, reminders, scheduled messages, and the inbox
-  (notifications drawer). There is no paywall, Nitro or commerce.
+- **Out of scope (intentional):** games — including the removed "games the server plays"
+  server-profile field (no `guilds.games` column since migration v32) — music/activities,
+  boosts (retired, stub returns 410 on write), wishlist, phone verification, date of birth /
+  age groups, adult content filters and age-restricted channels, per-server profiles, server
+  templates (including the starter gallery), saved messages/bookmarks, reminders, scheduled
+  messages, and the inbox (notifications drawer). There is no paywall, Nitro or commerce.
 
 ## Auth
 

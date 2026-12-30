@@ -200,11 +200,10 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     assert(!('games' in after.data), `guild detail exposes games after PATCH: ${JSON.stringify(Object.keys(after.data))}`);
     const list = await api(world, '/api/guilds', { token: owner.token });
     if (list.status === 200) {
-      const row = (list.data.guilds || list.data).find?.((g) => g.id === guild.id) || (Array.isArray(list.data) ? list.data.find((g) => g.id === guild.id) : null);
+      const rows = Array.isArray(list.data) ? list.data : (list.data.guilds || []);
+      const row = rows.find?.((g) => g.id === guild.id) || null;
       assert(!row || !('games' in row), 'guild list still exposes games');
     }
-    const db = await api(world, '/api/guilds', { token: owner.token });
-    assert(!('games' in after.data), 'guild payload has no games key');
     return 'Server Profile has no Games section/chip controls, Server Splash intact; PATCH {games} ignored; guild payload has no games key';
   });
 

@@ -212,96 +212,48 @@ export default async function phase11Suite({ world, browser: _browser, t }) {
     return 'server_members requires shared guild; friends_of_friends rejected 400; READY field; everyone allows all';
   });
 
-  await t.check('[P11] priority speaker: permission-gated self toggle, broadcast, reset on leave/rejoin', async () => {
+  await t.check('[P11] priority speaker removed: voice states carry no flag and updates are ignored', async () => {
     const owner = await registerUser(world, 'p11po', 'P11 P Owner');
-    const high = await registerUser(world, 'p11ph', 'P11 P High');
-    const low = await registerUser(world, 'p11pl', 'P11 P Low');
+    const other = await registerUser(world, 'p11ph', 'P11 P Other');
     const guild = await createGuild(world, owner, 'P11 Priority');
-    await addMember(world, guild, owner, high);
-    await addMember(world, guild, owner, low);
-    const roleRes = await api(world, `/api/guilds/${guild.id}/roles`, {
-      method: 'POST',
-      token: owner.token,
-      body: { name: `qa-prio-${world.tag}`, permissions: String(1n << 8n) },
-    });
-    eq(roleRes.status, 201, 'priority role create');
-    const assign = await api(
-      world,
-      `/api/guilds/${guild.id}/members/${high.id}/roles/${roleRes.data.id}`,
-      { method: 'PUT', token: owner.token }
-    );
-    eq(assign.status, 200, 'assign priority role');
+    await addMember(world, guild, owner, other);
     const chRes = await createChannel(world, owner.token, guild.id, {
       name: `qa-prio-${world.tag}`,
       type: 2,
     });
-    eq(chRes.status, 201, 'priority voice channel create');
+    eq(chRes.status, 201, 'voice channel create');
     const vc = chRes.data;
 
-    const cHigh = await wsClient(world, high.token);
-    const cLow = await wsClient(world, low.token);
+    const cOwner = await wsClient(world, owner.token);
+    const cOther = await wsClient(world, other.token);
     try {
-      cHigh.send('VOICE_JOIN', { guildId: guild.id, channelId: vc.id });
-      await cHigh.waitFor(
+      cOwner.send('VOICE_JOIN', { guildId: guild.id, channelId: vc.id });
+      const ownerList = await cOwner.waitFor(
         (f) => f.type === 'VOICE_STATE_LIST' && f.data?.channelId === vc.id,
-        { timeout: 8000, label: 'VOICE_STATE_LIST(high)' }
+        { timeout: 8000, label: 'VOICE_STATE_LIST(owner)' }
       );
-      cLow.send('VOICE_JOIN', { guildId: guild.id, channelId: vc.id });
-      const lowList = await cLow.waitFor(
-        (f) => f.type === 'VOICE_STATE_LIST' && f.data?.channelId === vc.id,
-        { timeout: 8000, label: 'VOICE_STATE_LIST(low)' }
-      );
-      const highState0 = lowList.data.states.find((s) => s.userId === high.id);
-      assert(highState0, 'high state missing from list');
-      eq(highState0.prioritySpeaker, false, 'default prioritySpeaker false');
+      const ownerState = ownerList.data.states.find((s) => s.userId === owner.id);
+      assert(ownerState, 'owner state missing');
+      assert(!('prioritySpeaker' in ownerState), 'voice state must not carry prioritySpeaker');
 
-      cLow.clear();
-      cHigh.send('VOICE_STATE_UPDATE', { prioritySpeaker: true });
-      const upd = await cLow.waitFor(
-        (f) =>
-          f.type === 'VOICE_STATE_UPDATE' &&
-          f.data?.userId === high.id &&
-          f.data?.prioritySpeaker === true,
-        { timeout: 8000, label: 'prioritySpeaker update' }
-      );
-      eq(upd.data.channelId, vc.id, 'priority speaker update channel');
-
-      cLow.clear();
-      cHigh.clear();
-      cLow.send('VOICE_STATE_UPDATE', { prioritySpeaker: true });
-      const err = await cLow.waitFor(
-        (f) => f.type === 'ERROR' && /Missing Permissions/i.test(f.data?.message || ''),
-        { timeout: 8000, label: 'prioritySpeaker ERROR' }
-      );
-      assert(err, 'low prioritySpeaker denial missing');
-      // Low must not get a broadcast claiming priority speaker.
-      await new Promise((r) => setTimeout(r, 350));
+      cOther.send('VOICE_JOIN', { guildId: guild.id, channelId: vc.id });
+      await cOther.waitFor((f) => f.type === 'VOICE_STATE_LIST' && f.data?.channelId === vc.id, {
+        timeout: 8000,
+        label: 'VOICE_STATE_LIST(other)',
+      });
+      cOwner.clear();
+      cOwner.send('VOICE_STATE_UPDATE', { prioritySpeaker: true });
+      await new Promise((r) => setTimeout(r, 400));
       assert(
-        !cHigh.frames.some(
-          (f) => f.type === 'VOICE_STATE_UPDATE' && f.data?.userId === low.id && f.data?.prioritySpeaker === true
+        !cOther.frames.some(
+          (f) => f.type === 'VOICE_STATE_UPDATE' && f.data?.prioritySpeaker === true
         ),
-        'low priority speaker broadcast despite denial'
+        'prioritySpeaker update must not broadcast'
       );
-
-      cHigh.clear();
-      cHigh.send('VOICE_LEAVE', {});
-      await cLow.waitFor(
-        (f) => f.type === 'VOICE_STATE_UPDATE' && f.data?.userId === high.id && f.data?.channelId === null,
-        { timeout: 8000, label: 'VOICE_LEAVE(high)' }
-      );
-      cHigh.clear();
-      cHigh.send('VOICE_JOIN', { guildId: guild.id, channelId: vc.id });
-      const rejoinList = await cHigh.waitFor(
-        (f) => f.type === 'VOICE_STATE_LIST' && f.data?.channelId === vc.id,
-        { timeout: 8000, label: 'VOICE_STATE_LIST(rejoin)' }
-      );
-      const highRejoin = rejoinList.data.states.find((s) => s.userId === high.id);
-      assert(highRejoin, 'high rejoin state missing');
-      eq(highRejoin.prioritySpeaker, false, 'prioritySpeaker reset on leave/rejoin');
-      return 'holder toggle broadcast; non-holder ERROR Missing Permissions; flag reset on leave/rejoin';
+      return 'voice states omit prioritySpeaker; VOICE_STATE_UPDATE prioritySpeaker ignored';
     } finally {
-      await cHigh.close();
-      await cLow.close();
+      await cOwner.close();
+      await cOther.close();
     }
   });
 }

@@ -185,7 +185,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
   const [mfaModeration, setMfaModeration] = useState(!!guild.mfaModeration);
   const [showMembersPref, setShowMembersPref] = useState(!!guild.showMembersChannelList);
   const [pruneAdminsPref, setPruneAdminsPref] = useState(!!guild.restrictPruneAdmins);
-  const [voiceRegion, setVoiceRegion] = useState(guild.voiceRegion || 'auto');
   const [banner, setBanner] = useState(guild.banner || null);
   const [splash, setSplash] = useState(guild.splash || null);
   const [accent, setAccent] = useState('#5865F2');
@@ -204,7 +203,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
     setMfaModeration(!!guild.mfaModeration);
     setShowMembersPref(!!guild.showMembersChannelList);
     setPruneAdminsPref(!!guild.restrictPruneAdmins);
-    setVoiceRegion(guild.voiceRegion || 'auto');
     setBanner(guild.banner || null);
     setSplash(guild.splash || null);
   }, [guild.id]);
@@ -244,7 +242,6 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
         mfaModeration: !!mfaModeration,
         showMembersChannelList: !!showMembersPref,
         restrictPruneAdmins: !!pruneAdminsPref,
-        voiceRegion,
       };
       const v = vanity.trim().toLowerCase();
       if (v !== (guild.vanityCode || '')) payload.vanityCode = v || null;

@@ -251,12 +251,6 @@ export const HandIcon = ({ size, ...p }) => (
   </Svg>
 );
 
-export const PrioritySpeakerIcon = ({ size, ...p }) => (
-  <Svg size={size} {...p}>
-    <path d="M4 8.5 8.5 12 12 5l3.5 7L20 8.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8.5Z" />
-  </Svg>
-);
-
 export const ShieldIcon = ({ size, ...p }) => (
   <Svg size={size} {...p}>
     <path d="M12 3l7 3v5.2c0 4.3-2.9 8-7 9.3-4.1-1.3-7-5-7-9.3V6z" />
@@ -303,13 +297,6 @@ export const GearIcon = ({ size = 18, ...p }) => (
   <Svg size={size} {...p}>
     <circle cx="12" cy="12" r="3" />
     <path d="M12 2.5l1.2 2.2a7.6 7.6 0 0 1 2.3.9l2.4-.6 1.5 2.6-1.8 1.7c.1.5.1 1 .1 1.4s0 1-.1 1.4l1.8 1.7-1.5 2.6-2.4-.6a7.6 7.6 0 0 1-2.3.9L12 21.5l-1.2-2.2a7.6 7.6 0 0 1-2.3-.9l-2.4.6-1.5-2.6 1.8-1.7a8 8 0 0 1 0-2.8l-1.8-1.7 1.5-2.6 2.4.6a7.6 7.6 0 0 1 2.3-.9z" />
-  </Svg>
-);
-
-export const XboxIcon = ({ size = 18, ...p }) => (
-  <Svg size={size} {...p}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M6.5 6.8c2.2 2 5.1 6.2 6.1 10.9M17.5 6.8c-2.2 2-5.1 6.2-6.1 10.9" />
   </Svg>
 );
 
@@ -426,22 +413,13 @@ export function VoiceAudioSinks({ snapshot }) {
   const states = snapshot.states || {};
   const speaking = snapshot.speaking || {};
   const selfId = snapshot.userId != null ? String(snapshot.userId) : '';
-  const prioritySpeaking = Object.values(states).some(
-    (s) =>
-      s &&
-      String(s.userId) !== selfId &&
-      s.prioritySpeaker &&
-      speaking[s.userId] &&
-      (!snapshot.channelId || !s.channelId || String(s.channelId) === String(snapshot.channelId))
-  );
   return (
     <div className="voice-audio-sinks" aria-hidden="true">
       {Object.values(peers).map((peer) => {
         if (!peer || !peer.audioStream) return null;
         const baseVolume =
           localVolumes[peer.userId] != null ? Math.max(0, Math.min(1, localVolumes[peer.userId] / 100)) : 1;
-        const peerIsPriority = !!(states[peer.userId] && states[peer.userId].prioritySpeaker);
-        const duck = prioritySpeaking && !peerIsPriority ? 0.35 : 1;
+        const duck = 1;
         return (
           <RemoteAudio
             key={peer.userId}
@@ -520,7 +498,7 @@ export function VoiceTile({
       type={onClick ? 'button' : undefined}
       className={`voice-tile voice-tile-${variant} ${speaking ? 'voice-tile-speaking' : ''} ${
         showCam ? 'voice-tile-camera' : ''
-      } ${showScreenThumb ? 'voice-tile-sharing' : ''} ${member.prioritySpeaker ? 'voice-tile-priority' : ''}`}
+      } ${showScreenThumb ? 'voice-tile-sharing' : ''}`}
       data-voice-tile={member.userId}
       data-speaking={speaking ? 'true' : 'false'}
       style={tileAccent ? { '--tile-accent': tileAccent } : undefined}
@@ -541,11 +519,7 @@ export function VoiceTile({
           <LiveBadge small={variant === 'strip'} />
         </span>
       ) : null}
-      {member.prioritySpeaker ? (
-        <span className="voice-tile-priority-badge" title="Priority Speaker" aria-label="Priority Speaker">
-          <PrioritySpeakerIcon size={variant === 'strip' ? 15 : 18} />
-        </span>
-      ) : null}
+
       {showName ? (
         <span className="voice-tile-bottom">
           <span className="voice-name-pill">
@@ -1014,24 +988,12 @@ function AnchoredPopover({ anchorRef, align = 'left', hostRef, children }) {
 
 // Call display preferences are stored per browser and shared by the guild call
 // view and the DM call strip, so both More popovers read/write the same values.
-export const VOICE_REGIONS = [
-  { id: 'auto', label: 'Automatic', hint: 'Best region picked for everyone' },
-  { id: 'us-east', label: 'US East', hint: 'US East (Virginia)' },
-  { id: 'us-west', label: 'US West', hint: 'US West (Oregon)' },
-  { id: 'europe', label: 'Europe', hint: 'Europe (Rotterdam)' },
-  { id: 'asia', label: 'Asia', hint: 'Asia (Singapore)' },
-  { id: 'india', label: 'India', hint: 'India (Mumbai)' },
-  { id: 'brazil', label: 'Brazil', hint: 'Brazil (São Paulo)' },
-  { id: 'sydney', label: 'Sydney', hint: 'Australia (Sydney)' },
-];
-
 const CALL_PREFS_DEFAULT = {
   gridView: true,
   showOwnCamera: true,
   showNonVideo: true,
   showPreviews: true,
   hideStreamPreview: false,
-  region: 'auto',
 };
 
 function loadCallPrefs() {
@@ -1040,11 +1002,6 @@ function loadCallPrefs() {
   } catch {
     return { ...CALL_PREFS_DEFAULT };
   }
-}
-
-function regionLabel(id) {
-  const r = VOICE_REGIONS.find((x) => x.id === id);
-  return r ? r.label : 'Automatic';
 }
 
 // useCallPrefs({ onGridView }) — shared state + persistence for call display prefs.
@@ -1078,36 +1035,8 @@ function useCallPrefs({ onGridView } = {}) {
 }
 
 function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings, onInvite, compact }) {
-  const [regionOpen, setRegionOpen] = useState(false);
   return (
     <div className={`vcb-pop vcb-more-pop ${compact ? 'vcb-pop-compact' : ''}`} role="dialog" aria-label="More call options" data-testid="voice-more-popover">
-      {regionOpen ? (
-        <>
-          <button type="button" className="vcb-pop-back" onClick={() => setRegionOpen(false)}>‹ Region</button>
-          {VOICE_REGIONS.map((r) => {
-            const active = (callPrefs.region || 'auto') === r.id;
-            return (
-              <button
-                key={r.id}
-                type="button"
-                role="menuitemradio"
-                aria-checked={active}
-                data-testid={`voice-region-${r.id}`}
-                className={`vcb-pop-option ${active ? 'active' : ''}`}
-                onClick={() => patchCallPrefs({ region: r.id })}
-              >
-                <span className="vcb-pop-option-copy">
-                  <span>
-                    <strong>{r.label}</strong>
-                    <small>{r.hint}</small>
-                  </span>
-                </span>
-                {active ? <CheckIcon size={14} /> : null}
-              </button>
-            );
-          })}
-        </>
-      ) : (
         <>
           {onInvite ? (
             <>
@@ -1159,30 +1088,10 @@ function MorePopover({ snap, callPrefs, patchCallPrefs, onClose, onOpenSettings,
               onOpenSettings?.();
             }}
           >
-            <XboxIcon size={18} />
-            <span>Transfer to Xbox</span>
-          </button>
-          <div className="vcb-pop-divider" />
-          <button
-            type="button"
-            className="vcb-pop-row"
-            onClick={() => {
-              onClose?.();
-              onOpenSettings?.();
-            }}
-          >
             <GearIcon size={18} />
             <span>Voice &amp; Video Settings</span>
           </button>
-          <button type="button" className="vcb-pop-row" data-testid="voice-region-row" onClick={() => setRegionOpen(true)}>
-            <span>
-              <strong>Region</strong>
-              <small>{regionLabel(callPrefs.region)}</small>
-            </span>
-            <span className="vcb-caret">›</span>
-          </button>
         </>
-      )}
     </div>
   );
 }
@@ -1193,7 +1102,6 @@ export function VoiceControls({
   compact = false,
   onDisconnect,
   className = '',
-  canPrioritySpeaker = false,
   onOpenSettings,
   onOpenScreenPicker,
   onInvite,
@@ -1327,22 +1235,6 @@ export function VoiceControls({
           <ScreenIcon size={iconSize} />
         </button>
       </div>
-
-      {canPrioritySpeaker ? (
-        <div className="vcb-group vcb-optional">
-          <button
-            type="button"
-            className={`voice-btn voice-btn-priority ${snap.prioritySpeaker ? 'voice-btn-on' : ''}`}
-            data-testid="voice-priority-speaker"
-            aria-pressed={!!snap.prioritySpeaker}
-            aria-label={snap.prioritySpeaker ? 'Turn off Priority Speaker' : 'Turn on Priority Speaker'}
-            title={snap.prioritySpeaker ? 'Priority Speaker On' : 'Priority Speaker'}
-            onClick={() => client && client.setPrioritySpeaker && client.setPrioritySpeaker(!snap.prioritySpeaker)}
-          >
-            <PrioritySpeakerIcon size={iconSize} />
-          </button>
-        </div>
-      ) : null}
 
       <div className="vcb-group" ref={moreAnchor}>
         <button
@@ -1554,7 +1446,6 @@ export function VoiceCallView({
   initialMode = 'auto',
   onMemberMenu,
   headerExtra,
-  canPrioritySpeaker = false,
   hideNames = false,
   onOpenSettings,
   onInvite,
@@ -1576,7 +1467,6 @@ export function VoiceCallView({
         selfDeaf: m.userId === selfId ? snapshot.selfDeaf : m.selfDeaf,
         video: m.userId === selfId ? snapshot.video : m.video,
         streaming: m.userId === selfId ? snapshot.streaming : m.streaming,
-        prioritySpeaker: m.userId === selfId ? snapshot.prioritySpeaker : m.prioritySpeaker,
       }));
       if (currentUser && selfId && !list.some((m) => m.userId === selfId)) {
         list.push({
@@ -1587,7 +1477,6 @@ export function VoiceCallView({
           selfDeaf: snapshot.selfDeaf,
           video: snapshot.video,
           streaming: snapshot.streaming,
-          prioritySpeaker: snapshot.prioritySpeaker,
         });
       }
     } else {
@@ -1679,7 +1568,6 @@ export function VoiceCallView({
               {/* Connection details are visually in the Voice Connected panel popover;
                   this readout stays for assistive tech and the QA contract. */}
               <span className="sr-only voice-call-status-sr">
-                <span data-testid="voice-region">Region: {regionLabel(callPrefs.region)}</span>
                 <span data-testid="voice-connection-stats">
                   RTT {snapshot.rttMs != null ? `${snapshot.rttMs} ms` : '—'} · Jitter{' '}
                   {snapshot.jitterMs != null ? `${snapshot.jitterMs} ms` : '—'} · Loss{' '}
@@ -1872,7 +1760,6 @@ export function VoiceCallView({
             client={client}
             snapshot={snapshot}
             onDisconnect={onDisconnect}
-            canPrioritySpeaker={canPrioritySpeaker}
             onOpenSettings={onOpenSettings}
             onInvite={onInvite}
             onOpenScreenPicker={() => setPickerOpen(true)}
@@ -1916,7 +1803,6 @@ export function VoiceStrip({
   className = '',
   onDisconnect,
   onExpand,
-  canPrioritySpeaker = false,
   onOpenSettings,
   stage = false,
   callPrefs: callPrefsProp,
@@ -1942,7 +1828,6 @@ export function VoiceStrip({
         selfDeaf: m.userId === selfId ? snapshot.selfDeaf : m.selfDeaf,
         video: m.userId === selfId ? snapshot.video : m.video,
         streaming: m.userId === selfId ? snapshot.streaming : m.streaming,
-        prioritySpeaker: m.userId === selfId ? snapshot.prioritySpeaker : m.prioritySpeaker,
       }));
       if (currentUser && selfId && !list.some((m) => m.userId === selfId)) {
         list.push({
@@ -1953,7 +1838,6 @@ export function VoiceStrip({
           selfDeaf: snapshot.selfDeaf,
           video: snapshot.video,
           streaming: snapshot.streaming,
-          prioritySpeaker: snapshot.prioritySpeaker,
         });
       }
     } else {
@@ -2005,7 +1889,6 @@ export function VoiceStrip({
           snapshot={snapshot}
           compact
           onDisconnect={onDisconnect}
-          canPrioritySpeaker={canPrioritySpeaker}
           onOpenSettings={onOpenSettings}
           onOpenScreenPicker={() => setPickerOpen(true)}
           callPrefs={callPrefs}
@@ -2118,7 +2001,6 @@ export function VoiceConnectedPanel({ client, channel, onDisconnect, className =
             </div>
             <div className="voice-safety-meta">
               {snapshot.rttMs != null ? <span>RTT {snapshot.rttMs} ms</span> : null}
-              <span>Region: {regionLabel(callPrefs.region)}</span>
             </div>
             <p className="voice-safety-copy">
               Audio goes straight between browsers (DTLS-SRTP); no server relays media. Compare this code with

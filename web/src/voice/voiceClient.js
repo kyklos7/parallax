@@ -40,7 +40,6 @@ export const EMPTY_VOICE_SNAPSHOT = Object.freeze({
   connectionStatus: 'idle',
   selfMute: false,
   selfDeaf: false,
-  prioritySpeaker: false,
   video: false,
   streaming: false,
   screenShareAudio: null,
@@ -79,7 +78,6 @@ export const EMPTY_VOICE_SNAPSHOT = Object.freeze({
   camQuality: '720',
   screenQuality: { width: 1280, height: 720, frameRate: 30, label: '720p30' },
   stage: null,
-  activity: null,
   previewStream: null,
 });
 
@@ -333,9 +331,8 @@ export class VoiceClient {
     this._previewRawStream = null;
     this._previewProc = null;
 
-    // stage / activity state
+    // stage state
     this._stage = null;
-    this._activity = null;
     this._onEvent = typeof options.onEvent === 'function' ? options.onEvent : null;
 
     // membership
@@ -352,7 +349,6 @@ export class VoiceClient {
     this._selfDeaf = !!options.selfDeaf;
     this._video = false;
     this._streaming = false;
-    this._prioritySpeaker = false;
     this._startedAt = null;
 
     // local media
@@ -473,7 +469,6 @@ export class VoiceClient {
       selfDeaf: this._selfDeaf,
       video: this._video,
       streaming: this._streaming,
-      prioritySpeaker: this._prioritySpeaker,
     });
   }
 
@@ -511,14 +506,6 @@ export class VoiceClient {
     const type = String(message.type || '').toUpperCase();
     if (type === 'STAGE_STATE_UPDATE') {
       this._stage = message.data || null;
-      this._scheduleEmit();
-      return true;
-    }
-    if (type === 'ACTIVITY_STATE_UPDATE') {
-      const p = message.data || {};
-      if (this._channelId && p.channelId && String(p.channelId) === String(this._channelId)) {
-        this._activity = p.activity || null;
-      }
       this._scheduleEmit();
       return true;
     }
@@ -707,7 +694,6 @@ export class VoiceClient {
 
     this._video = false;
     this._streaming = false;
-    this._prioritySpeaker = false;
     this._joined = false;
     this._startedAt = null;
     this._avgRtt = null;
@@ -715,7 +701,6 @@ export class VoiceClient {
     this._safetySnapshot = null;
     this._safetyBusy = false;
     this._stage = null;
-    this._activity = null;
     this._vadOpen = false;
     this._vadLastLoud = 0;
     this._pttHeld = false;
@@ -744,7 +729,6 @@ export class VoiceClient {
       selfDeaf: this._selfDeaf,
       video: this._video,
       streaming: this._streaming,
-      prioritySpeaker: this._prioritySpeaker,
       suppress: !!(this._stage && Array.isArray(this._stage.speakers) && !this._stage.speakers.includes(this.userId) && this._stage.audienceCount > 0),
     };
   }
@@ -755,7 +739,6 @@ export class VoiceClient {
 
   _handleStateList(payload) {
     if (payload && payload.stage !== undefined) this._stage = payload.stage || null;
-    if (payload && payload.activity !== undefined) this._activity = payload.activity || null;
     const list = normalizeStatesPayload(payload);
     const next = {};
     for (const raw of list) {
@@ -788,7 +771,6 @@ export class VoiceClient {
       suppress: !!raw.suppress,
       video: !!raw.video,
       streaming: !!raw.streaming,
-      prioritySpeaker: !!raw.prioritySpeaker,
     };
   }
 
@@ -1676,25 +1658,6 @@ export class VoiceClient {
   }
 
   // -------------------------------------------------------------------------
-  // priority speaker
-  // -------------------------------------------------------------------------
-
-  setPrioritySpeaker(value) {
-    const next = !!value;
-    if (!this._joined) return;
-    if (next === this._prioritySpeaker) return;
-    this._prioritySpeaker = next;
-    this._updateSelfState();
-    this._broadcastState();
-    this._emit();
-  }
-
-  togglePrioritySpeaker() {
-    this.setPrioritySpeaker(!this._prioritySpeaker);
-    return this._prioritySpeaker;
-  }
-
-  // -------------------------------------------------------------------------
   // camera
   // -------------------------------------------------------------------------
 
@@ -2043,35 +2006,6 @@ export class VoiceClient {
 
   toggleScreenShare() {
     return this._screenStream ? (this.stopScreenShare(), Promise.resolve(false)) : this.startScreenShare();
-  }
-
-  // -------------------------------------------------------------------------
-  // activities (Watch Together)
-  // -------------------------------------------------------------------------
-
-  startActivity(url, { positionMs = 0, playing = true } = {}) {
-    if (!this._joined || !this._channelId) return false;
-    return this._send('ACTIVITY_START', {
-      channelId: this._channelId,
-      activity: 'watch_together',
-      url: String(url || ''),
-      positionMs: Math.max(0, Number(positionMs) || 0),
-      playing: playing !== false,
-    });
-  }
-
-  updateActivity(patch = {}) {
-    if (!this._joined || !this._channelId) return false;
-    const data = { channelId: this._channelId };
-    if (typeof patch.playing === 'boolean') data.playing = patch.playing;
-    if (patch.positionMs != null) data.positionMs = Math.max(0, Number(patch.positionMs) || 0);
-    if (patch.url) data.url = String(patch.url);
-    return this._send('ACTIVITY_UPDATE', data);
-  }
-
-  stopActivity() {
-    if (!this._joined || !this._channelId) return false;
-    return this._send('ACTIVITY_STOP', { channelId: this._channelId });
   }
 
   // -------------------------------------------------------------------------
@@ -2434,7 +2368,6 @@ export class VoiceClient {
       connectionStatus: this._connectionStatus,
       selfMute: this._selfMute,
       selfDeaf: this._selfDeaf,
-      prioritySpeaker: this._prioritySpeaker,
       video: this._video,
       streaming: this._streaming,
       screenShareAudio: this._screenShareAudio,
@@ -2482,7 +2415,6 @@ export class VoiceClient {
               : `720p${this._screenConstraints.frameRate >= 50 ? '60' : '30'}`,
       },
       stage: this._stage ? { ...this._stage } : null,
-      activity: this._activity ? { ...this._activity } : null,
       previewStream: this._previewStream || null,
     };
   }

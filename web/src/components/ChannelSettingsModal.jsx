@@ -63,7 +63,7 @@ const PERM_DESCRIPTIONS = {
   12: 'Allows members to send TTS messages.',
   34: 'Allows members to create, edit, and delete threads.',
   31: 'Allows members to use application commands in this channel.',
-  39: 'Allows members to use activities in this channel.',
+  39: 'Allows members to use apps and commands in this channel.',
   20: 'Allows members to connect to this voice channel.',
   21: 'Allows members to speak in this voice channel.',
   9: 'Allows members to share their video or screen in this voice channel.',

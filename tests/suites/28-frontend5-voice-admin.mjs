@@ -758,6 +758,50 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
+  await t.check('[AQ] priority speaker, Watch Together/activities, Xbox transfer and Voice Region are gone', async () => {
+    const owner = await registerUser(world, 'xraq', 'AQ Owner');
+    const guild = await createGuild(world, owner, 'AQ Guild');
+    // Server: voiceRegion is no longer serialized, ignored by PATCH, and the column is gone.
+    const detail = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    assert(!('voiceRegion' in (detail.data || {})), 'guild DTO must not include voiceRegion');
+    const patch = await api(world, `/api/guilds/${guild.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { voiceRegion: 'europe' },
+    });
+    eq(patch.status, 200, 'PATCH guild with voiceRegion does not 400');
+    const detail2 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+    assert(!('voiceRegion' in (detail2.data || {})), 'voiceRegion not re-exposed after PATCH');
+    const vc = await createChannel(world, owner.token, guild.id, { name: 'aq-voice', type: 2 });
+    eq(vc.status, 201, 'voice channel create');
+    const p = await newPage(browser, { token: owner.token });
+    try {
+      await p.page.goto(`${world.web}/channels/${guild.id}/${vc.data.id}`, {
+        waitUntil: 'domcontentloaded',
+        timeout: 30000,
+      });
+      await p.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 });
+      await p.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).click();
+      await p.page.waitForSelector('[data-testid="voice-more"]', { timeout: 15000 });
+      // No Priority Speaker control anywhere in the call UI.
+      eq(await p.page.locator('[data-testid="voice-priority-speaker"]').count(), 0, 'priority speaker button removed');
+      const body = await p.page.locator('body').innerText();
+      assert(!/Priority Speaker/i.test(body), 'Priority Speaker text still in voice UI');
+      assert(!/Watch Together|Choose Activity|Start Activity/i.test(body), 'activity UI still in voice view');
+      // More popover: no Transfer to Xbox, no Region row.
+      await p.page.click('[data-testid="voice-more"]');
+      await p.page.waitForSelector('[data-testid="voice-more-popover"]', { timeout: 8000 });
+      const pop = await p.page.locator('[data-testid="voice-more-popover"]').innerText();
+      assert(!/Xbox/i.test(pop), `Xbox transfer still in More popover: ${pop}`);
+      assert(!/Region/i.test(pop), `Region row still in More popover: ${pop}`);
+      eq(await p.page.locator('[data-testid="voice-region-row"]').count(), 0, 'region row removed');
+      await p.page.keyboard.press('Escape');
+      return 'guild DTO/DB drop voiceRegion; no Priority Speaker button/text; More popover has no Xbox or Region';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F5] soundboard playback event reaches another voice participant', async () => {
 
     const owner = await registerUser(world, 'f5bo', 'F5 Board Host');

@@ -1228,11 +1228,6 @@ function ChannelSidebar({
                     <span className="voice-occupant-name">
                       {hideVoiceNames ? (String(st.userId) === String(user.id) ? 'You' : 'Hidden') : u.displayName || u.username}
                     </span>
-                    {st.prioritySpeaker ? (
-                      <span className="voice-occupant-flag voice-occupant-priority" title="Priority Speaker">
-                        <CrownIcon size={13} />
-                      </span>
-                    ) : null}
                     {st.selfMute ? (
                       <span className="voice-occupant-flag" title="Muted">
                         <MicIcon size={14} muted />
@@ -4846,7 +4841,7 @@ function memberActivityText(member) {
   return '';
 }
 
-function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, prioritySpeaker = false, serverTag, onOpenServerTag, onAdoptTag }) {
+function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, serverTag, onOpenServerTag, onAdoptTag }) {
   const name = (member.nickname || member.user.displayName || member.user.username) || member.user.username;
   const owner = member.user.id === guild.ownerId;
   const topRole = topRoleForMember(member.roles, guild.roles, guild.id);
@@ -4898,11 +4893,6 @@ function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, pr
               {String(serverTag).toUpperCase().slice(0, 8)}
             </button>
           ) : null}
-          {prioritySpeaker ? (
-            <span className="member-priority" title="Priority Speaker" aria-label="Priority Speaker">
-              <CrownIcon size={13} />
-            </span>
-          ) : null}
           {String(member.user.id) === String(meId) && !member.tagAdopted && Array.isArray(guild.tags) && guild.tags[0] ? (
             <button
               type="button"
@@ -4938,7 +4928,7 @@ function MemberRow({ member, guild, meId, onMemberClick, onMemberContextMenu, pr
   );
 }
 
-function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, prioritySpeakerIds, width, onOpenServerTag, onAdoptTag }) {
+function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, width, onOpenServerTag, onAdoptTag }) {
   const [query, setQuery] = useState('');
   const members = useMemo(() => {
     const list = (guild.members || []).filter((m) => m && m.user);
@@ -4962,7 +4952,6 @@ function MemberList({ guild, userId, onMemberClick, onMemberContextMenu, priorit
       meId={userId}
       onMemberClick={onMemberClick}
       onMemberContextMenu={onMemberContextMenu}
-      prioritySpeaker={!!(prioritySpeakerIds && prioritySpeakerIds.has(String(m.user.id)))}
       serverTag={m.tagAdopted ? m.serverTag || (Array.isArray(guild.tags) && guild.tags[0]) || null : null}
       onOpenServerTag={onOpenServerTag}
       onAdoptTag={onAdoptTag}
@@ -9969,18 +9958,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       : null;
   const mobileOverlayTab = isMobile && mobileTab === 'you';
 
-  const prioritySpeakerIds = useMemo(() => {
-    const set = new Set();
-    Object.values((voiceSnap && voiceSnap.states) || {}).forEach((s) => {
-      if (s && s.prioritySpeaker && s.userId != null) set.add(String(s.userId));
-    });
-    return set;
-  }, [voiceSnap]);
-
   const memberListHandlers = {
     guild: membersGuild,
     userId: user.id,
-    prioritySpeakerIds,
     onMemberClick: (m, e) => {
       const rect = e.currentTarget.getBoundingClientRect();
       setProfilePopout({
@@ -10302,7 +10282,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   voiceStates={voiceSnap.states}
                   className="dm-call-strip"
                   stage
-                  canPrioritySpeaker
                   onOpenSettings={() => openSettings('voice')}
                   onDisconnect={() => {
                     try {
@@ -10504,7 +10483,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             onDisconnect={stopVoice}
                             onMemberMenu={openVoiceMemberMenu}
                             headerExtra={voiceHeaderExtra}
-                            canPrioritySpeaker={hasPerm(myPerms, 8)}
                             hideNames={hideVoiceNames}
                             onOpenSettings={() => openSettings('voice')}
                           />
@@ -10519,7 +10497,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                             onDisconnect={stopVoice}
                             onMemberMenu={openVoiceMemberMenu}
                             headerExtra={voiceHeaderExtra}
-                            canPrioritySpeaker={hasPerm(myPerms, 8)}
                             hideNames={hideVoiceNames}
                             onOpenSettings={() => openSettings('voice')}
                             onInvite={() => openInvite(activeChannel.id)}

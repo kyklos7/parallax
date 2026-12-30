@@ -252,7 +252,6 @@ export function guildSummary(guildId) {
     tags: Array.isArray(tags) ? tags : [],
     category: g.category || null,
     vanityCode: g.vanity_code || null,
-    voiceRegion: g.voice_region || 'auto',
     verificationLevel: g.verification_level || 0,
     mfaModeration: !!g.mfa_moderation,
     automodAlertChannelId: g.automod_alert_channel_id || null,

@@ -236,7 +236,7 @@ export default async function voiceUiSuite({ world, browser, t }) {
       });
       eq(geo.inView, true, `popover rect off-screen: ${JSON.stringify(geo.rect)} in ${geo.vw}x${geo.vh}`);
       eq(geo.gridClickable, true, 'Grid View row covered by another element');
-      for (const label of ['Grid View', 'Region', 'Voice & Video Settings']) {
+      for (const label of ['Grid View', 'Voice & Video Settings']) {
         assert(
           geo.labels.some((t) => t.includes(label)),
           `popover missing "${label}" (${geo.labels.join(' | ')})`
@@ -253,34 +253,17 @@ export default async function voiceUiSuite({ world, browser, t }) {
       }));
       assert(before[0] === true && afterToggle.checks[0] === false, `Grid View toggle did not flip: ${JSON.stringify({ before, afterToggle })}`);
       eq(afterToggle.prefs && afterToggle.prefs.gridView, false, 'gridView pref persisted');
-      // Region submenu lists every region and persists the pick.
-      await pageA.click('[data-testid="voice-region-row"]');
-      await pageA.waitForSelector('[data-testid="voice-region-europe"]', { timeout: 6000 });
-      const regions = await pageA.evaluate(() => [...document.querySelectorAll('[data-testid^="voice-region-"][role="menuitemradio"]')].map((n) => n.innerText.split('\n')[0]));
-      assert(regions.length >= 6, `Region submenu too short: ${regions.join(', ')}`);
-      assert(regions.includes('Automatic') && regions.includes('Europe'), `Region options missing: ${regions.join(', ')}`);
-      await pageA.click('[data-testid="voice-region-europe"]');
-      await pageA.waitForTimeout(200);
-      const chosen = await pageA.evaluate(() => ({
-        prefs: JSON.parse(localStorage.getItem('voice_call_prefs') || 'null'),
-        active: [...document.querySelectorAll('[data-testid^="voice-region-"][role="menuitemradio"][aria-checked="true"]')].map((n) => n.innerText.split('\n')[0]),
-      }));
-      eq(chosen.prefs && chosen.prefs.region, 'europe', 'region pref persisted');
-      includes(chosen.active.join(','), 'Europe', 'Europe marked active in submenu');
-      await pageA.click('.vcb-pop-back');
-      await pageA.waitForSelector('[data-testid="voice-region-row"]', { timeout: 5000 });
-      const regionState = await pageA.evaluate(() => ({
-        row: document.querySelector('[data-testid="voice-region-row"]')?.innerText.replace(/\n/g, ' | ') || '',
-      }));
-      includes(regionState.row, 'Europe', 'Region row label');
+      // Region UI is gone (AQ4): no Region row in the More popover.
+      eq(await pageA.locator('[data-testid="voice-region-row"]').count(), 0, 'Region row removed from More popover');
+      eq(await pageA.locator('[data-testid^="voice-region-"]').count(), 0, 'Region submenu removed');
       await pageA.click('[data-testid="voice-more"]');
       // Restore defaults so later checks see a clean state.
       await pageA.evaluate(() => {
         try {
-          localStorage.setItem('voice_call_prefs', JSON.stringify({ gridView: true, showOwnCamera: true, showNonVideo: true, showPreviews: true, hideStreamPreview: false, region: 'auto' }));
+          localStorage.setItem('voice_call_prefs', JSON.stringify({ gridView: true, showOwnCamera: true, showNonVideo: true, showPreviews: true, hideStreamPreview: false }));
         } catch { /* ignore */ }
       });
-      return `More popover in viewport; Grid View toggle flips + persists; Region lists ${regions.length} regions and Europe pick persists`;
+      return 'More popover in viewport; Grid View toggle flips + persists; Region UI removed';
     });
 
     await t.check('[K2] no page errors during voice UI smoke', async () => {

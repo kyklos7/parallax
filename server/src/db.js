@@ -940,6 +940,15 @@ if (db.pragma('user_version', { simple: true }) < 33) {
   db.pragma('foreign_keys = ON');
 }
 
+// v41: voice region is no longer a feature; drop the stored column.
+if (db.pragma('user_version', { simple: true }) < 41) {
+  const migrate = db.transaction(() => {
+    if (hasColumn('guilds', 'voice_region')) db.exec('ALTER TABLE guilds DROP COLUMN voice_region');
+    db.pragma('user_version = 41');
+  });
+  migrate();
+}
+
 // v40: persisted email notification prefs (communication/social/announcements).
 if (db.pragma('user_version', { simple: true }) < 40) {
   const migrate = db.transaction(() => {

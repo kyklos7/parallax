@@ -509,7 +509,7 @@ export const pushUnsubscribe = (endpoint) =>
 export const pushTest = () => api('/api/push/test', { method: 'POST', body: {} });
 
 // ---------------------------------------------------------------------------
-// Voice moderation, stages, activities, announcements
+// Voice moderation, stages, announcements
 // ---------------------------------------------------------------------------
 export const fetchMutual = (userId) => api(`/api/users/${userId}/mutual`);
 export const patchVoiceState = (guildId, userId, payload) =>

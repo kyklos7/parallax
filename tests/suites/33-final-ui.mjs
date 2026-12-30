@@ -133,9 +133,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       });
       await p.page.locator('.voice-lobby button', { hasText: 'Join Voice' }).waitFor({ timeout: 20000 });
       await joinVoice(p.page);
-      const region = p.page.locator('[data-testid="voice-region"]');
-      await region.waitFor({ timeout: 10000 });
-      includes(await region.innerText(), 'Automatic', 'voice region');
+      eq(await p.page.locator('[data-testid="voice-region"]').count(), 0, 'voice region readout removed');
       const stats = p.page.locator('[data-testid="voice-connection-stats"]');
       await stats.waitFor({ timeout: 10000 });
       includes(await stats.innerText(), 'RTT', 'voice stats text');
@@ -152,7 +150,7 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.locator('[data-testid="vv-ptt-toggle"] input[type="checkbox"]').evaluate((el) => el.click());
       await p.page.waitForSelector('[data-testid="vv-ptt-keybind"]', { timeout: 8000 });
       assert(await p.page.locator('[data-testid="vv-ptt-keybind"]').isVisible(), 'PTT keybind visible when PTT on');
-      return 'Region: Automatic + RTT/Jitter/Loss stats shown; Mic Test + level meter; no Input Profile/device selects/advanced voice; PTT keybind shown';
+      return 'Region readout removed + RTT/Jitter/Loss stats shown; Mic Test + level meter; no Input Profile/device selects/advanced voice; PTT keybind shown';
     } finally {
       await p.ctx.close();
     }

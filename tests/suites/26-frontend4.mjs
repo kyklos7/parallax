@@ -893,6 +893,113 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] AN: channel/category drag-and-drop reorder, cross-category, collapsed drop, gating', async () => {
+    const owner = await registerUser(world, 'ui4an', 'UI4 AN');
+    const member = await registerUser(world, 'ui4anm', 'UI4 ANM');
+    const guild = await createGuild(world, owner, 'UI4 AN');
+    await addMember(world, guild, owner, member);
+    const catA = await createChannel(world, owner.token, guild.id, { name: 'cat-a', type: 4 });
+    const catB = await createChannel(world, owner.token, guild.id, { name: 'cat-b', type: 4 });
+    eq(catA.status, 201, 'catA');
+    eq(catB.status, 201, 'catB');
+    const c1 = await createChannel(world, owner.token, guild.id, { name: 'an-one', type: 0, parentId: catA.data.id });
+    const c2 = await createChannel(world, owner.token, guild.id, { name: 'an-two', type: 0, parentId: catA.data.id });
+    const c3 = await createChannel(world, owner.token, guild.id, { name: 'an-three', type: 0, parentId: catB.data.id });
+    eq(c1.status, 201, 'c1');
+    eq(c2.status, 201, 'c2');
+    eq(c3.status, 201, 'c3');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.reload({ waitUntil: 'domcontentloaded' });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await p.page.locator('.category-group .category-name', { hasText: 'cat-a' }).waitFor({ timeout: 15000 });
+      const dragRow = async (fromName, toName, placement) => {
+        await p.page.evaluate(({ fromName, toName, placement }) => {
+          const rows = [...document.querySelectorAll('.channels-scroll .channel-row')];
+          const from = rows.find((r) => (r.textContent || '').trim() === fromName);
+          const to = rows.find((r) => (r.textContent || '').trim() === toName);
+          if (!from || !to) throw new Error(`missing rows ${fromName}/${toName}`);
+          const dt = new DataTransfer();
+          from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+          const r = to.getBoundingClientRect();
+          const cy = placement === 'before' ? r.top + 4 : r.bottom - 4;
+          to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: cy, dataTransfer: dt }));
+          to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: cy, dataTransfer: dt }));
+        }, { fromName, toName, placement });
+        await sleep(500);
+      };
+      const order = async () => {
+        const d = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+        return d.data.channels
+          .filter((c) => c.type !== 4)
+          .sort((a, b) => (a.position || 0) - (b.position || 0))
+          .map((c) => `${c.name}:${c.parentId || 0}`);
+      };
+      // A) reorder within category: drop an-two before an-one.
+      await dragRow('an-two', 'an-one', 'before');
+      let o = await order();
+      assert(o.indexOf('an-two:' + catA.data.id) < o.indexOf('an-one:' + catA.data.id), `within-category reorder failed: ${o.join(',')}`);
+      // B) cross-category: drop an-one after an-three (in cat-b).
+      await dragRow('an-one', 'an-three', 'after');
+      o = await order();
+      assert(o.includes('an-one:' + catB.data.id), `cross-category move failed: ${o.join(',')}`);
+      const idx3 = o.indexOf('an-three:' + catB.data.id);
+      assert(idx3 >= 0 && o[idx3 + 1] === 'an-one:' + catB.data.id, `drop-after order failed: ${o.join(',')}`);
+      // C) drop a channel onto a collapsed category header → joins that category.
+      await p.page.locator('.category-group .category-name', { hasText: 'cat-a' }).click();
+      await sleep(200);
+      await p.page.evaluate(({ fromName, catName }) => {
+        const row = [...document.querySelectorAll('.channels-scroll .channel-row')].find((r) => (r.textContent || '').trim() === fromName);
+        const cat = [...document.querySelectorAll('.category-group')].find((g) => (g.textContent || '').includes(catName));
+        if (!row || !cat) throw new Error('missing collapsed drop targets');
+        const dt = new DataTransfer();
+        row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        const r = cat.getBoundingClientRect();
+        cat.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 20, dataTransfer: dt }));
+        cat.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 20, dataTransfer: dt }));
+      }, { fromName: 'an-two', catName: 'cat-a' });
+      await sleep(500);
+      o = await order();
+      assert(o.includes('an-two:' + catA.data.id), `collapsed-header drop failed: ${o.join(',')}`);
+      // D) category reorder: drag cat-b before cat-a.
+      await p.page.evaluate(() => {
+        const cats = [...document.querySelectorAll('.category-group')];
+        const from = cats.find((g) => (g.textContent || '').includes('cat-b'));
+        const to = cats.find((g) => (g.textContent || '').includes('cat-a'));
+        if (!from || !to) throw new Error('missing categories');
+        const dt = new DataTransfer();
+        from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        const r = to.getBoundingClientRect();
+        to.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 3, dataTransfer: dt }));
+        to.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 3, dataTransfer: dt }));
+      });
+      await sleep(500);
+      const d = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
+      const cats = d.data.channels.filter((c) => c.type === 4).sort((a, b) => (a.position || 0) - (b.position || 0));
+      eq(cats[0].name, 'cat-b', 'category drag reorder persisted');
+      // E) permission gating: a plain member without MANAGE_CHANNELS gets no draggable rows.
+      const mp = await openGuildChannel(browser, world, member.token, guild);
+      try {
+        await mp.page.reload({ waitUntil: 'domcontentloaded' });
+        await mp.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+        await mp.page.locator('.category-group').first().waitFor({ timeout: 15000 });
+        eq(await mp.page.locator('.channel-row[draggable="true"]').count(), 0, 'member channels not draggable');
+        eq(await mp.page.locator('.category-group[draggable="true"]').count(), 0, 'member categories not draggable');
+      } finally {
+        await mp.ctx.close();
+      }
+      const bad = await api(world, `/api/guilds/${guild.id}/channels/reorder`, {
+        method: 'PATCH',
+        token: member.token,
+        body: { channels: [{ id: c1.data.id, position: 5, parentId: catB.data.id }] },
+      });
+      eq(bad.status, 403, 'member reorder forbidden');
+      return `reorder within/across categories persisted; collapsed-header drop; category reorder; member gating 403`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] AM: rail empty-space menu, category + opens create modal, category right-click menu', async () => {
     const owner = await registerUser(world, 'ui4am', 'UI4 AM');
     const guild = await createGuild(world, owner, 'UI4 AM');

@@ -811,7 +811,57 @@ function ChannelSidebar({
     window.addEventListener('mouseup', up);
   }
   const [drag, setDrag] = useState(null);
+  const [dragOverState, setDragOverState] = useState(null);
   const dragRef = useRef(null);
+  const scrollRef = useRef(null);
+  const autoScrollRef = useRef({ raf: 0, dir: 0 });
+  function stopAutoScroll() {
+    const a = autoScrollRef.current;
+    if (a.raf) cancelAnimationFrame(a.raf);
+    a.raf = 0;
+    a.dir = 0;
+  }
+  function autoScrollTick() {
+    const el = scrollRef.current;
+    const a = autoScrollRef.current;
+    if (!el || !a.dir) {
+      a.raf = 0;
+      return;
+    }
+    el.scrollTop += a.dir * 12;
+    a.raf = requestAnimationFrame(autoScrollTick);
+  }
+  function onDragOverScroll(e) {
+    if (!dragRef.current && !drag) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pad = 36;
+    const a = autoScrollRef.current;
+    if (e.clientY < r.top + pad) a.dir = -1;
+    else if (e.clientY > r.bottom - pad) a.dir = 1;
+    else a.dir = 0;
+    if (!a.dir) {
+      if (a.raf) cancelAnimationFrame(a.raf);
+      a.raf = 0;
+    } else if (!a.raf) {
+      a.raf = requestAnimationFrame(autoScrollTick);
+    }
+  }
+  useEffect(() => {
+    const end = () => {
+      clearDragState();
+      stopAutoScroll();
+    };
+    window.addEventListener('dragend', end);
+    window.addEventListener('drop', end);
+    return () => {
+      window.removeEventListener('dragend', end);
+      window.removeEventListener('drop', end);
+      stopAutoScroll();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       const raw = storageGet(`sidebar-collapsed:${guild.id}`);
@@ -895,40 +945,106 @@ function ChannelSidebar({
     onReorderChannels(payload);
   }
 
-  function onDropChannel(e, target) {
-    e.preventDefault();
-    e.stopPropagation();
-    const d = dragRef.current || drag;
+  // Where a drop lands: 'before' or 'after' the target row, derived from the
+  // pointer's position inside the target (top half = before).
+  function dropPlacement(e, el) {
+    try {
+      const r = el.getBoundingClientRect();
+      return e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+    } catch {
+      return 'after';
+    }
+  }
+
+  function setDragOver(targetKey, placement) {
+    setDragOverState((prev) =>
+      prev && prev.key === targetKey && prev.placement === placement
+        ? prev
+        : { key: targetKey, placement: placement || 'after' }
+    );
+  }
+
+  function clearDragState() {
     setDrag(null);
+    setDragOverState(null);
     dragRef.current = null;
-    if (!d || !canManageChannels || d.kind !== 'channel' || d.id === target.id) return;
-    let order = buildOrder();
+  }
+
+  // Move `moved` into `target.parentId` (or no category) at an index relative
+  // to the target row (before/after).
+  function dropChannelOnChannel(d, target, placement) {
+    const order = buildOrder();
     const idx = order.findIndex((c) => c.id === d.id);
     if (idx < 0) return;
     const [moved] = order.splice(idx, 1);
     if (target.type === 4) {
+      // Dropping onto a collapsed/empty category header puts it at the top.
       moved.parentId = target.id;
       const tIdx = order.findIndex((c) => c.id === target.id);
       order.splice(tIdx + 1, 0, moved);
     } else {
-      moved.parentId = target.type === 4 ? target.id : target.parentId || null;
+      moved.parentId = target.parentId || null;
       const tIdx = order.findIndex((c) => c.id === target.id);
-      order.splice(tIdx < 0 ? order.length : tIdx + 1, 0, moved);
+      if (tIdx < 0) return;
+      order.splice(placement === 'before' ? tIdx : tIdx + 1, 0, moved);
     }
     submitOrder(order);
+  }
+
+  function dropChannelInCategory(d, cat, placement) {
+    const order = buildOrder();
+    const idx = order.findIndex((c) => c.id === d.id);
+    if (idx < 0) return;
+    const [moved] = order.splice(idx, 1);
+    moved.parentId = cat.id;
+    const tIdx = order.findIndex((c) => c.id === cat.id);
+    if (tIdx < 0) return;
+    // 'before' the category header = top of its children; 'after' the header
+    // = top of its children as well unless the category is expanded: then it
+    // goes to the end of the children list.
+    const kids = order.filter((c) => c.type !== 4 && c.parentId === cat.id);
+    const insertAt = placement === 'before' ? tIdx + 1 : tIdx + 1 + kids.length;
+    order.splice(insertAt, 0, moved);
+    submitOrder(order);
+  }
+
+  function onDropChannel(e, target, placement) {
+    e.preventDefault();
+    e.stopPropagation();
+    const d = dragRef.current || drag;
+    clearDragState();
+    if (!d || !canManageChannels || d.kind !== 'channel' || d.id === target.id) return;
+    if (target.type === 4) dropChannelInCategory(d, target, placement || 'after');
+    else dropChannelOnChannel(d, target, placement || 'after');
   }
 
   function onDropCategory(e, target, after) {
     e.preventDefault();
     e.stopPropagation();
     const d = dragRef.current || drag;
-    if (!d || !canManageChannels) return;
-    if (d.kind === 'channel') {
-      onDropChannel(e, target);
+    const placement = dropPlacement(e, e.currentTarget);
+    if (!d || !canManageChannels) {
+      clearDragState();
       return;
     }
-    setDrag(null);
-    dragRef.current = null;
+    if (d.kind === 'channel') {
+      const order = buildOrder();
+      const idx = order.findIndex((c) => c.id === d.id);
+      if (idx < 0) { clearDragState(); return; }
+      const [moved] = order.splice(idx, 1);
+      moved.parentId = target.id;
+      const kids = order.filter((c) => c.type !== 4 && c.parentId === target.id);
+      const tIdx = order.findIndex((c) => c.id === target.id);
+      if (tIdx < 0) { clearDragState(); return; }
+      // before header → top of the category; after header → top when the
+      // category is collapsed, bottom when expanded (Discord puts dropped
+      // items at the end of an open category).
+      order.splice(tIdx + 1 + (after ? 0 : kids.length), 0, moved);
+      clearDragState();
+      submitOrder(order);
+      return;
+    }
+    clearDragState();
     if (d.id === target.id) return;
     const cats = categories.map((c) => ({ ...c }));
     const dIdx = cats.findIndex((c) => c.id === d.id);
@@ -1013,6 +1129,8 @@ function ChannelSidebar({
     const active = c.id === activeChannelId;
     const isVoice = c.type === 2 || c.type === 13;
     if (hideMutedChannels && !active && mutedIds.has(String(c.id))) return null;
+    const draggingThis = !!(drag && drag.kind === 'channel' && String(drag.id) === String(c.id));
+    const over = dragOverState && dragOverState.key === `ch:${c.id}` ? dragOverState.placement : null;
     const dragProps = canManageChannels
       ? {
           draggable: true,
@@ -1023,17 +1141,32 @@ function ChannelSidebar({
             try {
               e.dataTransfer.effectAllowed = 'move';
               e.dataTransfer.setData('text/plain', c.id);
+              e.dataTransfer.setDragImage(e.currentTarget, 12, 12);
             } catch {
               /* ignore */
             }
           },
           onDragOver: (e) => {
             const d = dragRef.current || drag;
-            if (d && d.kind === 'channel') e.preventDefault();
+            if (!d || d.kind !== 'channel' || String(d.id) === String(c.id)) return;
+            e.preventDefault();
+            try {
+              e.dataTransfer.dropEffect = 'move';
+            } catch {
+              /* ignore */
+            }
+            setDragOver(`ch:${c.id}`, dropPlacement(e, e.currentTarget));
+            onDragOverScroll(e);
           },
-          onDrop: (e) => onDropChannel(e, c),
+          onDragLeave: (e) => {
+            const to = e.relatedTarget;
+            if (to && e.currentTarget && e.currentTarget.contains(to)) return;
+            setDragOverState((prev) => (prev && prev.key === `ch:${c.id}` ? null : prev));
+          },
+          onDrop: (e) => onDropChannel(e, c, dropPlacement(e, e.currentTarget)),
         }
       : {};
+    const rowClass = `${draggingThis ? 'is-dragging' : ''} ${over ? `drop-${over}` : ''}`;
     if (isVoice) {
       const states = voiceSnap && voiceSnap.states ? voiceSnap.states : {};
       const occupants = Object.values(states).filter((st) => st && st.channelId === c.id);
@@ -1044,7 +1177,7 @@ function ChannelSidebar({
             channel={c}
             className={`channel-row channel-voice ${active ? 'active' : ''} ${
               connectedHere ? 'voice-connected-row' : ''
-            }`}
+            } ${rowClass}`}
             accent={c.accent || null}
             onSelect={() => onVoiceChannelClick && onVoiceChannelClick(c)}
             onContextMenu={onChannelContextMenu}
@@ -1140,7 +1273,7 @@ function ChannelSidebar({
         channel={c}
         className={`channel-row ${active ? 'active' : ''} ${
           dmUnreadCount(c.id, readStates, unreadLocal) ? 'has-unread' : ''
-        }`}
+        } ${rowClass}`}
         accent={c.accent || null}
         onSelect={() => onSelectChannel(c.id)}
         onContextMenu={onChannelContextMenu}
@@ -1308,7 +1441,14 @@ function ChannelSidebar({
         </div>
       ) : null}
 
-      <div className="channels-scroll" tabIndex={0}>
+      <div
+        className="channels-scroll"
+        tabIndex={0}
+        ref={scrollRef}
+        onDragOver={(e) => {
+          if (dragRef.current || drag) onDragOverScroll(e);
+        }}
+      >
         {pinnedList.length ? (
           <div className="pinned-section">
             <div className="pinned-heading">Pinned Channels</div>
@@ -1321,7 +1461,13 @@ function ChannelSidebar({
           return (
             <React.Fragment key={cat.id}>
               <div
-                className={`category category-group ${drag && drag.kind === 'category' ? 'drag-active' : ''}`}
+                className={`category category-group ${
+                  drag && drag.kind === 'category' && String(drag.id) === String(cat.id) ? 'drag-active' : ''
+                } ${
+                  dragOverState && dragOverState.key === `cat:${cat.id}`
+                    ? `drop-${dragOverState.placement}`
+                    : ''
+                }`}
                 onContextMenu={(e) => onChannelContextMenu && onChannelContextMenu(cat, e)}
                 draggable={canManageChannels}
                 onDragStart={(e) => {
@@ -1330,14 +1476,34 @@ function ChannelSidebar({
                   try {
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('text/plain', cat.id);
+                    e.dataTransfer.setDragImage(e.currentTarget, 12, 12);
                   } catch {
                     /* ignore */
                   }
                 }}
                 onDragOver={(e) => {
-                  if (dragRef.current || drag) e.preventDefault();
+                  const d = dragRef.current || drag;
+                  if (!d) return;
+                  if (d.kind === 'category' && String(d.id) === String(cat.id)) return;
+                  e.preventDefault();
+                  try {
+                    e.dataTransfer.dropEffect = 'move';
+                  } catch {
+                    /* ignore */
+                  }
+                  setDragOver(`cat:${cat.id}`, dropPlacement(e, e.currentTarget));
+                  onDragOverScroll(e);
                 }}
-                onDrop={(e) => onDropCategory(e, cat, false)}
+                onDragLeave={(e) => {
+                  const to = e.relatedTarget;
+                  if (to && e.currentTarget && e.currentTarget.contains(to)) return;
+                  setDragOverState((prev) => (prev && prev.key === `cat:${cat.id}` ? null : prev));
+                }}
+                onDrop={(e) => {
+                  const placement = dropPlacement(e, e.currentTarget);
+                  const after = placement === 'after' && (collapsed[cat.id] ? false : true);
+                  onDropCategory(e, cat, after);
+                }}
               >
                 <button
                   className="category-name"
@@ -1404,6 +1570,30 @@ function ChannelSidebar({
             {uncategorized.filter((c) => c.type === 2 || c.type === 13).map((c) => renderChannel(c))}
           </>
         ) : null}
+        <div
+          className={`channels-drop-end ${drag && drag.kind === 'channel' ? 'active' : ''}`}
+          onDragOver={(e) => {
+            const d = dragRef.current || drag;
+            if (!d || d.kind !== 'channel') return;
+            e.preventDefault();
+            setDragOver('end', 'after');
+            onDragOverScroll(e);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const d = dragRef.current || drag;
+            clearDragState();
+            if (!d || d.kind !== 'channel') return;
+            const order = buildOrder();
+            const idx = order.findIndex((c) => c.id === d.id);
+            if (idx < 0) return;
+            const [moved] = order.splice(idx, 1);
+            moved.parentId = null;
+            order.push(moved);
+            submitOrder(order);
+          }}
+        />
         <div className="channels-spacer" />
       </div>
 

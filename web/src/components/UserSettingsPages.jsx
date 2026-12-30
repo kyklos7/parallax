@@ -317,19 +317,17 @@ export function AccountPage({ user, toast, children, statusBlock, familyBlock, o
 // ---------------------------------------------------------------------------
 
 export function DataPrivacyPage({ user, toast }) {
-  const [tab, setTab] = useState('how-data');
-  const [prefs, setPrefs] = useLocalPref('data_privacy_prefs', {});
+  const [tab, setTab] = useState('sponsored');
   const [sponsored, setSponsored] = useLocalPref('sponsored_content_prefs', {});
+  const [prefs, setPrefs] = useLocalPref('voice_e2e_prefs', {});
   const [profilePrivacy, setProfilePrivacy] = useState(() => {
     if (user.profileVisibility === 'friends') return 'friends_only';
     if (user.profileVisibility === 'small_servers') return 'friends_small';
     return 'friends_all';
   });
   const [shareProfile, setShareProfile] = useLocalPref('share_profile_updates', true);
-  const [exportBusy, setExportBusy] = useState(false);
 
   const TABS = [
-    { id: 'how-data', label: 'How Parallax Uses My Data' },
     { id: 'sponsored', label: 'Sponsored Content' },
     { id: 'profile', label: 'Profile Privacy' },
     { id: 'voice-e2e', label: 'Voice End-to-end Encryption' },
@@ -349,91 +347,6 @@ export function DataPrivacyPage({ user, toast }) {
   return (
     <div className="appearance-settings">
       <Subnav tabs={TABS} active={tab} onSelect={setTab} label="Data & Privacy sections" />
-
-      {tab === 'how-data' ? (
-        <div className="settings-section">
-          <h3 className="app-h1">How Parallax Uses My Data</h3>
-          <div className="us-data-note">
-            <span className="us-status-title">Use data to make Parallax work</span>
-            <span className="us-status-sub">
-              Parallax needs to store and process some data in order to provide you the basic Parallax service, such as your messages, what servers you're in and your Direct Messages. By using Parallax, you allow Parallax to provide this basic service. You can stop this by Disabling or Deleting your account.
-            </span>
-          </div>
-          <Toggle
-            label="Use data to improve Parallax"
-            hint="Allow Parallax to use and process my information to understand and improve Parallax's services."
-            hintExtra={
-              <a className="us-inline-link" href="https://support.parallax.kyklos.dev" target="_blank" rel="noreferrer">
-                Learn more
-              </a>
-            }
-            checked={prefs.improve !== false}
-            onChange={(v) => setPrefs({ ...prefs, improve: v })}
-            testId="data-privacy-improve"
-          />
-          <Toggle
-            label="Use data to personalize my Parallax experience"
-            hint="Allows Parallax to use information, such as who you talk to and what you play, to personalize Parallax for you."
-            hintExtra={
-              <a className="us-inline-link" href="https://support.parallax.kyklos.dev" target="_blank" rel="noreferrer">
-                Learn more
-              </a>
-            }
-            checked={prefs.personalize !== false}
-            onChange={(v) => setPrefs({ ...prefs, personalize: v })}
-            testId="data-privacy-personalize"
-          />
-          <Toggle
-            label="Show my message content from Discoverable channels on web pages"
-            hint="Allow message content that you send in Discoverable channels to appear on web pages. Admins of Discoverable servers control which channels are Discoverable. These messages will appear as you wrote them, but won't show your username."
-            checked={prefs.discoverWeb === true}
-            onChange={(v) => setPrefs({ ...prefs, discoverWeb: v })}
-            testId="data-privacy-discoverWeb"
-          />
-          <Toggle
-            label="Use my voice in others' Clips"
-            hint="Other people's Clips can include your voice. Your voice can also be used on their device to help auto-clip the best moments to save."
-            checked={prefs.voiceClips !== false}
-            onChange={(v) => setPrefs({ ...prefs, voiceClips: v })}
-          />
-          <div className="us-info-row">
-            <span className="us-status-copy">
-              <span className="us-status-title">Request my data</span>
-              <span className="us-status-sub">
-                If you need a copy of your personal data from your account's entire history, you can get it here.
-              </span>
-            </span>
-            <button
-              type="button"
-              className="btn btn-secondary btn-small"
-              disabled={exportBusy}
-              onClick={async () => {
-                setExportBusy(true);
-                try {
-                  const { exportAccount } = await import('../api.js');
-                  const data = await exportAccount();
-                  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = 'parallax-data-export.json';
-                  document.body.appendChild(a);
-                  a.click();
-                  a.remove();
-                  setTimeout(() => URL.revokeObjectURL(url), 4000);
-                  toast?.('Your data export was downloaded', 'success');
-                } catch (err) {
-                  toast?.(err.message || 'Could not export your data', 'error');
-                } finally {
-                  setExportBusy(false);
-                }
-              }}
-            >
-              {exportBusy ? 'Preparing…' : 'Request Data'}
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {tab === 'sponsored' ? (
         <div className="settings-section">

@@ -803,27 +803,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
 
   return (
     <div className="settings-section">
-      <div className="settings-subhead">How Parallax Uses My Data</div>
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Share anonymous usage analytics</div>
-          <div className="settings-row-hint">
-            Helps us understand which features are used. Turning this off stops all analytics collection for your account.
-          </div>
-        </div>
-        <label className="gs-toggle">
-          <input
-            type="checkbox"
-            aria-label="Share anonymous usage analytics"
-            data-testid="analytics-opt-out"
-            checked={!analyticsOptOut}
-            onChange={(e) => saveAnalyticsOptOut(!e.target.checked)}
-          />
-          <span className="gs-switch">
-            <span />
-          </span>
-        </label>
-      </div>
       {dataRows.map((row) => (
         <div className="gs-toggle-line" key={row.key}>
           <div>

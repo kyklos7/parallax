@@ -187,8 +187,8 @@ Node lookup table (`tests/lib/net.mjs`).
     re-check (non-viewer follow 403, GET messages 403, stale follower skipped,
     restore delivers copy with `forwardedFrom.crossposted`), anonymous poll
     `voters: null` before/after close (public poll exposes voters), TOTP
-    same-step replay rejected for enable/backup-codes/login + next step
-    accepted, webhook scope (public thread OK; private/locked/foreign thread
+    same-step replay rejected for enable/login (backup-codes endpoint 404) +
+    next step accepted, webhook scope (public thread OK; private/locked/foreign thread
     400; foreign attachment 403; other-channel 400; reused 400), voice-mod
     hierarchy (higher role 403, lower role 200 + WS `serverMute`) and
     serverMute persistence across leave/rejoin + unmute persistence, and

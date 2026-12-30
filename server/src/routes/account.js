@@ -53,31 +53,12 @@ function fromBase64url(str) {
   return new Uint8Array(Buffer.from(String(str), 'base64url'));
 }
 
-function makeBackupCodes() {
-  const codes = [];
-  for (let i = 0; i < 10; i++) {
-    const raw = crypto.randomBytes(5).toString('hex').toUpperCase();
-    codes.push(`${raw.slice(0, 5)}-${raw.slice(5)}`);
-  }
-  return codes;
-}
-
-function storeBackupCodes(userId, codes) {
-  db.prepare('DELETE FROM backup_codes WHERE user_id = ?').run(userId);
-  const ins = db.prepare('INSERT OR IGNORE INTO backup_codes (user_id, code_hash, used, created_at) VALUES (?, ?, 0, ?)');
-  const now = Date.now();
-  for (const c of codes) ins.run(userId, hashToken(c), now);
-}
-
 // ---------------------------------------------------------------------------
-// 2FA (TOTP + backup codes)
+// 2FA (TOTP only — persistent backup codes are gone)
 // ---------------------------------------------------------------------------
 
 router.get('/api/users/@me/2fa', authRequired, (req, res) => {
-  const remaining = db
-    .prepare('SELECT COUNT(*) AS n FROM backup_codes WHERE user_id = ? AND used = 0')
-    .get(req.user.id).n;
-  res.json({ enabled: !!req.user.totp_enabled, backupCodesRemaining: remaining });
+  res.json({ enabled: !!req.user.totp_enabled });
 });
 
 router.post('/api/users/@me/2fa/setup', authRequired, (req, res) => {
@@ -97,9 +78,7 @@ router.post('/api/users/@me/2fa/enable', authRequired, (req, res) => {
   const step = verifyTotpStep(req.user.totp_secret, (req.body || {}).code);
   if (step === null || step <= (req.user.totp_last_step || 0)) throw httpError(401, 'Invalid code');
   db.prepare('UPDATE users SET totp_enabled = 1, totp_last_step = ? WHERE id = ?').run(step, req.user.id);
-  const backupCodes = makeBackupCodes();
-  storeBackupCodes(req.user.id, backupCodes);
-  res.json({ enabled: true, backupCodes });
+  res.json({ enabled: true });
 });
 
 router.post('/api/users/@me/2fa/disable', authRequired, (req, res) => {
@@ -118,28 +97,7 @@ router.post('/api/users/@me/2fa/disable', authRequired, (req, res) => {
   if (!ok) throw httpError(401, 'Invalid code or password');
   if (usedStep !== null) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(usedStep, req.user.id);
   db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?').run(req.user.id);
-  db.prepare('DELETE FROM backup_codes WHERE user_id = ?').run(req.user.id);
   res.json({ enabled: false });
-});
-
-router.post('/api/users/@me/2fa/backup-codes', authRequired, (req, res) => {
-  if (!req.user.totp_enabled) throw httpError(400, '2FA is not enabled');
-  const body = req.body || {};
-  let ok = false;
-  let usedStep = null;
-  if (typeof body.code === 'string') {
-    const step = verifyTotpStep(req.user.totp_secret, body.code);
-    if (step !== null && step > (req.user.totp_last_step || 0)) {
-      ok = true;
-      usedStep = step;
-    }
-  }
-  if (!ok && typeof body.password === 'string' && verifyPassword(body.password, req.user.password_hash)) ok = true;
-  if (!ok) throw httpError(401, 'Invalid code or password');
-  if (usedStep !== null) db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(usedStep, req.user.id);
-  const backupCodes = makeBackupCodes();
-  storeBackupCodes(req.user.id, backupCodes);
-  res.json({ backupCodes });
 });
 
 // ---------------------------------------------------------------------------
@@ -348,7 +306,6 @@ router.delete('/api/users/@me', authRequired, (req, res) => {
     db.prepare('DELETE FROM passkeys WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM connections WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(id);
-    db.prepare('DELETE FROM backup_codes WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM authorized_apps WHERE user_id = ?').run(id);
     db.prepare('DELETE FROM qr_login_requests WHERE user_id = ?').run(id);
   });

@@ -135,16 +135,6 @@ router.post('/api/auth/login/2fa', (req, res) => {
       usedStep = step;
     }
   }
-  if (!ok && typeof body.backupCode === 'string' && body.backupCode.trim()) {
-    const hash = hashToken(body.backupCode.trim().toUpperCase());
-    const row = db
-      .prepare('SELECT * FROM backup_codes WHERE user_id = ? AND code_hash = ? AND used = 0')
-      .get(user.id, hash);
-    if (row) {
-      db.prepare('UPDATE backup_codes SET used = 1 WHERE user_id = ? AND code_hash = ?').run(user.id, hash);
-      ok = true;
-    }
-  }
   if (!ok) {
     recordLoginFailure(failKey);
     throw httpError(401, 'Invalid code');

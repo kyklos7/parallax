@@ -11,11 +11,10 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
   const u2fa = await registerUser(world, 'p3fa', 'P3 TwoFA');
   const usess = await registerUser(world, 'p3ses', 'P3 Sessions');
   let secret = '';
-  let backupCodes = [];
   let totpToken = '';
   let enableStep = 0;
 
-  await t.check('[A6] TOTP setup + enable (wrong code rejected, 10 backup codes)', async () => {
+  await t.check('[A6] TOTP setup + enable (wrong code rejected, no backup codes)', async () => {
     const initial = await api(world, '/api/users/@me/2fa', { token: u2fa.token });
     eq(initial.status, 200, 'GET 2fa');
     eq(initial.data.enabled, false, 'initially disabled');
@@ -46,12 +45,11 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
     });
     eq(enable.status, 200, 'enable with valid TOTP');
     eq(enable.data.enabled, true, 'enabled flag');
-    backupCodes = enable.data.backupCodes;
-    eq(backupCodes.length, 10, 'backup code count');
+    assert(enable.data.backupCodes === undefined, 'enable must not return backup codes');
     const after = await api(world, '/api/users/@me/2fa', { token: u2fa.token });
     eq(after.data.enabled, true, 'GET 2fa enabled');
-    eq(after.data.backupCodesRemaining, 10, 'backup codes remaining');
-    return `secret length ${secret.length}; 10 backup codes`;
+    assert(after.data.backupCodesRemaining === undefined, '2FA status must not expose backupCodesRemaining');
+    return `secret length ${secret.length}; no backup codes issued`;
   });
 
   await t.check('[A6] login challenge + TOTP completion (single-use challenge)', async () => {
@@ -90,51 +88,34 @@ export default async function authTotpSessionsSuite({ world, browser: _browser, 
     return 'challenge single-use enforced; login token works';
   });
 
-  await t.check('[A6] backup codes single-use + remaining count decreases', async () => {
-    const login1 = await api(world, '/api/auth/login', {
+  await t.check('[A6] backup codes removed: regen endpoint gone, backupCode login rejected', async () => {
+    const regen = await api(world, '/api/users/@me/2fa/backup-codes', {
       method: 'POST',
-      body: { login: u2fa.email, password: u2fa.password },
+      token: u2fa.token,
+      body: { password: u2fa.password },
     });
-    const ch1 = login1.data;
-    const use1 = await api(world, '/api/auth/login/2fa', {
-      method: 'POST',
-      body: {
-        challengeId: ch1.challengeId,
-        challengeToken: ch1.challengeToken,
-        backupCode: backupCodes[0],
-      },
-    });
-    eq(use1.status, 200, 'backup code login');
-    assert(use1.data.token, 'backup token missing');
-    const after1 = await api(world, '/api/users/@me/2fa', { token: use1.data.token });
-    eq(after1.data.backupCodesRemaining, 9, 'remaining after one use');
-
-    const login2 = await api(world, '/api/auth/login', {
+    eq(regen.status, 404, 'backup codes regen endpoint is gone');
+    const login = await api(world, '/api/auth/login', {
       method: 'POST',
       body: { login: u2fa.username, password: u2fa.password },
     });
-    const ch2 = login2.data;
-    const reused = await api(world, '/api/auth/login/2fa', {
+    eq(login.status, 200, 'password login');
+    eq(login.data.mfaRequired, true, 'mfaRequired');
+    const { challengeId, challengeToken } = login.data;
+    const fake = await api(world, '/api/auth/login/2fa', {
       method: 'POST',
-      body: {
-        challengeId: ch2.challengeId,
-        challengeToken: ch2.challengeToken,
-        backupCode: backupCodes[0],
-      },
+      body: { challengeId, challengeToken, backupCode: 'AAAAA-BBBBB' },
     });
-    eq(reused.status, 401, 'reused backup code');
-    const use2 = await api(world, '/api/auth/login/2fa', {
+    eq(fake.status, 401, 'backupCode alone is not accepted at login');
+    // TOTP still completes the challenge.
+    const step = Math.floor(Date.now() / 30000) + 2;
+    const ok = await api(world, '/api/auth/login/2fa', {
       method: 'POST',
-      body: {
-        challengeId: ch2.challengeId,
-        challengeToken: ch2.challengeToken,
-        backupCode: backupCodes[1],
-      },
+      body: { challengeId, challengeToken, code: totpCode(secret, step * 30000) },
     });
-    eq(use2.status, 200, 'second backup code');
-    const after2 = await api(world, '/api/users/@me/2fa', { token: use2.data.token });
-    eq(after2.data.backupCodesRemaining, 8, 'remaining after two uses');
-    return 'codes[0] single-use rejected on reuse; remaining 10→9→8';
+    eq(ok.status, 200, 'TOTP login still works');
+    assert(ok.data.token, 'TOTP token missing');
+    return 'regen 404; backupCode-only login 401; TOTP still logs in';
   });
 
   await t.check('[A6] disable 2FA with password restores direct login', async () => {

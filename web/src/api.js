@@ -434,8 +434,6 @@ export const fetch2fa = () => api('/api/users/@me/2fa');
 export const setup2fa = () => api('/api/users/@me/2fa/setup', { method: 'POST', body: {} });
 export const enable2fa = (code) => api('/api/users/@me/2fa/enable', { method: 'POST', body: { code } });
 export const disable2fa = (payload) => api('/api/users/@me/2fa/disable', { method: 'POST', body: payload });
-export const regenerateBackupCodes = (payload) =>
-  api('/api/users/@me/2fa/backup-codes', { method: 'POST', body: payload });
 export const fetchPasskeys = () => api('/api/users/@me/passkeys');
 export const passkeyRegistrationOptions = () => api('/api/users/@me/passkeys/options', { method: 'POST', body: {} });
 export const registerPasskey = (payload) => api('/api/users/@me/passkeys', { method: 'POST', body: payload });

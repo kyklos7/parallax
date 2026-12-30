@@ -210,12 +210,12 @@ export default async function audit2Suite({ world, browser: _browser, t }) {
     });
     eq(enable.status, 200, 'enable 2fa with current step');
 
-    const regenReplay = await api(world, '/api/users/@me/2fa/backup-codes', {
+    const regenGone = await api(world, '/api/users/@me/2fa/backup-codes', {
       method: 'POST',
       token: u.token,
       body: { code: code0 },
     });
-    eq(regenReplay.status, 401, 'backup-code regen with replayed step');
+    eq(regenGone.status, 404, 'backup-code endpoint removed');
 
     const login1 = await api(world, '/api/auth/login', {
       method: 'POST',
@@ -251,7 +251,7 @@ export default async function audit2Suite({ world, browser: _browser, t }) {
       body: { challengeId: ch2.challengeId, challengeToken: ch2.challengeToken, code: code1 },
     });
     eq(replay2.status, 401, 'replayed code after successful login');
-    return 'enable/backup/login all reject same step; next-step code issues a token; second replay 401';
+    return 'enable/login reject same step; backup-code endpoint 404; next-step code issues a token; second replay 401';
   });
 
   await t.check('[A2] webhook thread scope, attachment ownership/channel/reuse', async () => {

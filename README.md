@@ -39,7 +39,7 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   kick/ban/timeout, audit log, AutoMod rules (mention spam + spam detection, with block/alert/timeout actions), server rules (accept-before-posting gate: scrollable rules list must be read to the bottom before accepting; the gate also appears at join time),
   reports, insights, app directory
   + installed apps, webhooks, integrations and the Discover directory (Servers + Apps tabs).
-- **Account & settings:** email+password auth, 2FA (TOTP) + backup codes, passkeys/WebAuthn,
+- **Account & settings:** email+password auth, 2FA (TOTP only, no backup codes), passkeys/WebAuthn,
   QR-code login, sessions/devices, data export, account disable/delete, themes and appearance,
   accessibility and keybinds, privacy controls, notifications, web push, the What's New
   changelog panel, and the legal pages (terms, privacy, support).

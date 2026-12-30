@@ -27,7 +27,6 @@ import {
   patchConnection,
   passkeyRegistrationOptions,
   pollQrLogin,
-  regenerateBackupCodes,
   registerPasskey,
   revokeAuthorizedApp,
   revokeAllAuthorizedApps,
@@ -86,7 +85,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
   const [setup, setSetup] = useState(null);
   const [qrData, setQrData] = useState('');
   const [code, setCode] = useState('');
-  const [backupCodes, setBackupCodes] = useState(null);
   const [passkeys, setPasskeys] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [pw, setPw] = useState({ current: '', next: '', confirm: '' });
@@ -165,7 +163,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
     try {
       const s = await setup2fa();
       setSetup(s);
-      setBackupCodes(null);
       setCode('');
     } catch (err) {
       setError(err.message || 'Could not start 2FA setup');
@@ -179,8 +176,7 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
     setBusy('2fa');
     setError('');
     try {
-      const res = await enable2fa(code.trim());
-      setBackupCodes(res.backupCodes || []);
+      await enable2fa(code.trim());
       setSetup(null);
       setCode('');
       await load();
@@ -202,22 +198,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
       toast?.('Two-factor authentication disabled', 'success');
     } catch (err) {
       setError(err.message || 'Could not disable 2FA');
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function regenBackup() {
-    setBusy('2fa');
-    setError('');
-    try {
-      const res = await regenerateBackupCodes({ password: actionPassword });
-      setBackupCodes(res.backupCodes || []);
-      setActionPassword('');
-      await load();
-      toast?.('Backup codes regenerated', 'success');
-    } catch (err) {
-      setError(err.message || 'Could not regenerate backup codes');
     } finally {
       setBusy('');
     }
@@ -435,7 +415,7 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
         {twofa?.enabled ? (
           <>
             <p className="settings-muted">
-              2FA is enabled. {twofa.backupCodesRemaining ?? 0} backup code{(twofa.backupCodesRemaining ?? 0) === 1 ? '' : 's'} remaining.
+              2FA is enabled. Your authenticator app is the second factor for sign-in.
             </p>
             <div className="sec-row">
               <input
@@ -445,9 +425,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
                 value={actionPassword}
                 onChange={(e) => setActionPassword(e.target.value)}
               />
-              <button type="button" className="btn btn-ghost btn-small" disabled={busy === '2fa'} onClick={regenBackup}>
-                New Backup Codes
-              </button>
               <button type="button" className="btn btn-danger btn-small" disabled={busy === '2fa'} onClick={disable2faNow}>
                 Disable 2FA
               </button>
@@ -497,26 +474,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
             <QrGlyph size={14} /> Enable 2FA
           </button>
         )}
-        {backupCodes && backupCodes.length ? (
-          <div className="sec-backup-codes">
-            <div className="gs-row-title">Save these backup codes somewhere safe — each works once.</div>
-            <pre>{backupCodes.join('\n')}</pre>
-            <button
-              type="button"
-              className="btn btn-ghost btn-small"
-              onClick={() => {
-                try {
-                  navigator.clipboard.writeText(backupCodes.join('\n'));
-                  toast?.('Backup codes copied', 'success');
-                } catch {
-                  /* ignore */
-                }
-              }}
-            >
-              <CopyIcon size={14} /> Copy codes
-            </button>
-          </div>
-        ) : null}
       </div>
 
       <div className="settings-subhead">Passkeys</div>

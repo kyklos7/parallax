@@ -373,8 +373,14 @@ export default async function final10Suite({ world, browser, t }) {
       await ta.press('Enter');
       const row = p.page.locator('.msg', { hasText: bodyText }).first();
       await row.waitFor({ timeout: 12000 });
-      const hist = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
-      const sent = (hist.data || []).find((m) => String(m.content).includes(bodyText));
+      // The composer renders optimistically; poll the history until the server
+      // has persisted the message instead of sampling once right after render.
+      let sent = null;
+      for (let i = 0; i < 80 && !sent; i++) {
+        const hist = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+        sent = (hist.data || []).find((m) => String(m.content).includes(bodyText));
+        if (!sent) await sleep(250);
+      }
       assert(sent, 'spoiler message missing from history');
       eq(sent.content, `||${bodyText}||`, 'sent content wrapped once');
       // Mode is one-shot: indicator gone and the follow-up is plain.
@@ -382,15 +388,24 @@ export default async function final10Suite({ world, browser, t }) {
       const plain = `az-plain-${world.tag}`;
       await sendComposer(p.page, plain);
       await p.page.locator('.msg', { hasText: plain }).first().waitFor({ timeout: 12000 });
-      const hist2 = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
-      const sent2 = (hist2.data || []).find((m) => String(m.content).includes(plain));
+      let sent2 = null;
+      for (let i = 0; i < 80 && !sent2; i++) {
+        const hist2 = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+        sent2 = (hist2.data || []).find((m) => String(m.content).includes(plain));
+        if (!sent2) await sleep(250);
+      }
+      assert(sent2, 'plain follow-up message missing from history');
       eq(sent2.content, plain, 'message after spoiler mode sent without spoiler wrap');
       // /spoiler slash command still works.
       await sendComposer(p.page, `/spoiler azslash-${world.tag}`);
-      await p.page.waitForTimeout(800);
-      const hist3 = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+      let slashSent = null;
+      for (let i = 0; i < 80 && !slashSent; i++) {
+        const hist3 = await api(world, `/api/channels/${guild.generalId}/messages?limit=10`, { token: owner.token });
+        slashSent = (hist3.data || []).some((m) => m.content === `||azslash-${world.tag}||`);
+        if (!slashSent) await sleep(250);
+      }
       assert(
-        (hist3.data || []).some((m) => m.content === `||azslash-${world.tag}||`),
+        slashSent,
         '/spoiler slash command broken'
       );
       return `composer spoiler mode wrapped "${sent.content}" once and reset; placeholder not pasted; /spoiler still works`;

@@ -201,8 +201,6 @@ export function AccountPage({ user, toast, children, statusBlock, familyBlock })
           <AccountInfoRows user={user} toast={toast} />
           <div className="settings-subhead">Password &amp; Security</div>
           {children}
-          <div className="settings-subhead">Account Status</div>
-          {statusBlock}
         </div>
       ) : null}
       {tab === 'security' ? (

@@ -14,7 +14,6 @@ import {
   disable2fa,
   disableAccount,
   enable2fa,
-  exportAccount,
   fetch2fa,
   fetchAuthorizedApps,
   fetchBlocks,
@@ -78,18 +77,6 @@ function passkeyCredentialToJson(cred) {
     },
     clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
   };
-}
-
-function downloadJson(filename, data) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 // ---------------------------------------------------------------------------
@@ -384,20 +371,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
       setQrStatus(res.status || 'pending');
     } catch (err) {
       setError(err.message || 'Could not create a QR login code');
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function exportData() {
-    setBusy('export');
-    setError('');
-    try {
-      const data = await exportAccount();
-      downloadJson('parallax-export.json', data);
-      toast?.('Export downloaded', 'success');
-    } catch (err) {
-      setError(err.message || 'Could not export your data');
     } finally {
       setBusy('');
     }
@@ -700,13 +673,6 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
         </button>
       </div>
 
-      <div className="settings-subhead">Your Data</div>
-      <div className="sec-block">
-        <button type="button" className="btn btn-ghost btn-small" disabled={busy === 'export'} onClick={exportData}>
-          {busy === 'export' ? 'Preparing…' : 'Request Data Export'}
-        </button>
-      </div>
-
       <div className="settings-subhead">Danger Zone</div>
       <div className="sec-block sec-danger">
         <div className="sec-row">
@@ -897,21 +863,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     });
   }
 
-  const [exportBusy, setExportBusy] = useState(false);
-  async function requestData() {
-    if (exportBusy) return;
-    setExportBusy(true);
-    try {
-      const data = await exportAccount();
-      downloadJson('parallax-data-export.json', data);
-      toast?.('Your data export was downloaded', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not export your data');
-    } finally {
-      setExportBusy(false);
-    }
-  }
-
   const dataRows = [
     {
       key: 'improve',
@@ -978,16 +929,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
           </label>
         </div>
       ))}
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Request your data</div>
-          <div className="settings-row-hint">Download a full copy of your Parallax data, including messages and account details.</div>
-        </div>
-        <button type="button" className="btn btn-ghost btn-small" disabled={exportBusy} onClick={requestData}>
-          {exportBusy ? 'Preparing…' : 'Request Data'}
-        </button>
-      </div>
-
       <div className="settings-subhead">Profile Privacy</div>
       <p className="settings-muted">
         Control who can see your profile info — like your bio and connected accounts.

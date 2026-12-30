@@ -157,6 +157,50 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] settings: no Request Data export and no Account Status under Log Out', async () => {
+    const u = await registerUser(world, 'ui4exp', 'UI4 Export');
+    const p = await newPage(browser, { token: u.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("My Account")');
+      await p.page.waitForSelector('.us-account-info', { timeout: 10000 });
+      const accountText = await p.page.locator('.settings-content').innerText();
+      if (/Request Data|Request Data Export|Request your data|Your Data/i.test(accountText)) {
+        throw new Error('Request Data export UI still present in My Account');
+      }
+      // Account Status block must not sit below the Log Out row
+      const logoutRow = p.page.locator('.settings-logout-row').first();
+      await logoutRow.waitFor({ timeout: 10000 });
+      const statusAfter = await p.page.evaluate(() => {
+        const row = document.querySelector('.settings-logout-row');
+        if (!row) return false;
+        let n = row.nextElementSibling;
+        while (n) {
+          if (/Account Status|Account Standing/.test(n.textContent || '')) return true;
+          n = n.nextElementSibling;
+        }
+        return false;
+      });
+      eq(statusAfter, false, 'no Account Status block below Log Out');
+      const statusTab = await p.page.locator('.settings-subnav-item, .subnav-item, .settings-nav-item', { hasText: 'Account Status' }).count();
+      if (statusTab) {
+        await p.page.locator('.settings-subnav-item, .subnav-item', { hasText: 'Account Status' }).first().click();
+        await p.page.waitForSelector('.us-status-block', { timeout: 8000 });
+        includes(await p.page.locator('.settings-content').innerText(), 'Account Standing', 'Account Status tab still renders');
+      }
+      // Privacy & Safety pane no longer offers a data export either
+      await p.page.click('.settings-nav-item:has-text("Privacy & Safety")');
+      await p.page.waitForTimeout(500);
+      const privacy = await p.page.locator('.settings-content').innerText();
+      if (/Request your data|Request Data/i.test(privacy)) throw new Error('Request Data still present in Privacy & Safety');
+      return 'no Request Data export in account/privacy; no Account Status block under Log Out; Account Status tab independent';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] passkey registration with CDP virtual authenticator + passkey sign-in', async () => {
     const pkUser = await registerUser(world, 'ui4pk', 'UI4 Passkey');
     const p = await newPage(browser, { token: pkUser.token });

@@ -149,11 +149,12 @@ function ThreadCreateForm({ channel, onCreated, onCancel, toast, guildMembers })
               <div className="thread-new-member-list">
                 {(guildMembers || [])
                   .filter((m) => m.user && !picked.includes(m.user.id))
-                  .filter((m) =>
-                    String(m.nickname || m.user.displayName || m.user.username || '')
-                      .toLowerCase()
-                      .includes(memberQuery.trim().toLowerCase())
-                  )
+                  .filter((m) => {
+                    const q = memberQuery.trim().toLowerCase();
+                    return [m.nickname, m.user.displayName, m.user.username]
+                      .filter(Boolean)
+                      .some((v) => String(v).toLowerCase().includes(q));
+                  })
                   .slice(0, 20)
                   .map((m) => (
                     <button

@@ -323,7 +323,13 @@ function ThreadMembersModal({
     const q = query.trim().toLowerCase();
     return (guildMembers || [])
       .filter((m) => m.user && !memberIds.has(String(m.user.id)))
-      .filter((m) => !q || String(m.nickname || m.user.displayName || m.user.username || '').toLowerCase().includes(q));
+      .filter(
+        (m) =>
+          !q ||
+          [m.nickname, m.user.displayName, m.user.username]
+            .filter(Boolean)
+            .some((v) => String(v).toLowerCase().includes(q))
+      );
   }, [guildMembers, memberIds, query]);
 
   async function add(userId) {

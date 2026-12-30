@@ -68,38 +68,46 @@ export default async function messagingP3Suite({ world, browser: _browser, t }) 
     });
 
     await t.check('[AS] forward message to a user resolves/creates a DM and forwards there', async () => {
-      const src = await postMessage(world, owner.token, generalId, {
+      const fSender = await registerUser(world, 'asfs', 'P3 AS Sender');
+      const fTarget = await registerUser(world, 'asft', 'P3 AS Target');
+      const fGuild = await createGuild(world, fSender, 'P3 AS Forward');
+      const fChan = await createChannel(world, fSender.token, fGuild.id, {
+        name: `p3-as-${world.tag}`,
+        type: 0,
+      });
+      assert(fChan.status === 201, 'AS channel create');
+      const src = await postMessage(world, fSender.token, fChan.data.id, {
         content: `qa-fwd-user-${world.tag}`,
       });
       eq(src.status, 201, 'source message');
       const fwd = await api(world, `/api/messages/${src.data.id}/forward`, {
         method: 'POST',
-        token: member.token,
-        body: { targetUserId: owner.user.id },
+        token: fSender.token,
+        body: { targetUserId: fTarget.id },
       });
       eq(fwd.status, 201, 'forward to user');
-      eq(fwd.data.author.id, member.user.id, 'forwarder author');
+      eq(fwd.data.author.id, fSender.user.id, 'forwarder author');
       const meta = fwd.data.forwardedFrom;
       assert(meta && meta.messageId === src.data.id, 'forwardedFrom.metadata');
       const dmId = fwd.data.channelId;
       assert(dmId, 'forwarded into a DM channel');
-      const dms = await api(world, '/api/dms', { token: owner.token });
+      const dms = await api(world, '/api/dms', { token: fTarget.token });
       const dm = (Array.isArray(dms.data) ? dms.data : []).find((c) => c.id === dmId);
-      assert(dm, 'owner sees the resolved DM in their DM list');
+      assert(dm, 'target sees the resolved DM in their DM list');
       eq(dm.type, 1, 'target channel is a DM');
       const again = await api(world, `/api/messages/${src.data.id}/forward`, {
         method: 'POST',
-        token: member.token,
-        body: { targetUserId: owner.user.id },
+        token: fSender.token,
+        body: { targetUserId: fTarget.id },
       });
       eq(again.status, 201, 'second forward to same user');
       eq(again.data.channelId, dmId, 'reuses the existing DM');
-      const list = await api(world, `/api/channels/${dmId}/messages?limit=10`, { token: owner.token });
+      const list = await api(world, `/api/channels/${dmId}/messages?limit=10`, { token: fTarget.token });
       assert(list.data.some((m) => m.id === fwd.data.id), 'forward visible in DM history');
       const self = await api(world, `/api/messages/${src.data.id}/forward`, {
         method: 'POST',
-        token: member.token,
-        body: { targetUserId: member.user.id },
+        token: fSender.token,
+        body: { targetUserId: fSender.user.id },
       });
       eq(self.status, 400, 'cannot forward to self');
       return `forward to user created/reused DM ${dmId}`;

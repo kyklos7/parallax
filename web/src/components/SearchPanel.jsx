@@ -67,7 +67,7 @@ const HAS_ROWS = [
   { key: 'forward', label: 'Forward', desc: 'Messages that were forwarded' },
 ];
 
-function FiltersDropdown({ guild, onPick, onMore, onClose }) {
+function FiltersDropdown({ guild, onPick, onMore, onClose, promo }) {
   const rows = [];
   if (guild) {
     rows.push({ icon: 'user', title: 'From a specific user', sub: 'from: user', action: () => onPick('from: ') });
@@ -79,14 +79,22 @@ function FiltersDropdown({ guild, onPick, onMore, onClose }) {
   }
   rows.push({ icon: 'sliders', title: 'More filters', sub: 'dates, author type, and more', action: () => onMore() });
   return (
-    <div className="search-filters-dropdown" data-testid="search-filters-dropdown" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="search-filters-dropdown-title">Filters</div>
+    <div
+      className={`search-filters-dropdown ${promo ? 'search-filters-promo' : ''}`}
+      data-testid="search-filters-dropdown"
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <div className="search-filters-dropdown-title">
+        <span>Filters</span>
+        <span className="search-filters-dropdown-hint">Narrow your search</span>
+      </div>
       {rows.map((r) => (
         <button
           key={r.title}
           type="button"
           className="search-filters-row"
           data-testid={`search-filter-${r.sub.split(':')[0]}`}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             r.action();
             onClose?.();
@@ -403,6 +411,8 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
   const [hasDate, setHasDate] = useState(false);
   const [authorType, setAuthorType] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [promoDismissed, setPromoDismissed] = useState(false);
   const [filtersPanel, setFiltersPanel] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [state, setState] = useState({ loading: false, error: '', results: [], total: 0, query: '' });
@@ -638,6 +648,25 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
     else onJump?.(`/channels/@me/${channelId || message.channelId}/${message.id}`);
   }
 
+  const promoVisible = inputFocused && !String(text || '').trim() && !promoDismissed && !filtersPanel;
+  const showFilters = filtersOpen || promoVisible;
+
+  // Results arrive in match order; group them under one header per channel.
+  const groupedResults = useMemo(() => {
+    const groups = [];
+    const index = new Map();
+    for (const r of state.results) {
+      const m = r.message || r;
+      const cid = m.channelId || m.channel?.id || 'unknown';
+      if (!index.has(cid)) {
+        index.set(cid, { cid, messages: [] });
+        groups.push(index.get(cid));
+      }
+      index.get(cid).messages.push(m);
+    }
+    return groups;
+  }, [state.results]);
+
   const activeFilterCount = [fromId, inId, mentionsId, has, authorType].filter(Boolean).length + (pinned ? 1 : 0) + (after || before ? 1 : 0);
 
   return (
@@ -665,8 +694,19 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
               autoFocus
               placeholder="Search"
               value={text}
-              onFocus={() => setSuggestOpen(true)}
-              onBlur={() => setTimeout(() => setSuggestOpen(false), 150)}
+              onFocus={() => {
+                setSuggestOpen(true);
+                setInputFocused(true);
+                setPromoDismissed(false);
+              }}
+              onBlur={() =>
+                setTimeout(() => {
+                  setSuggestOpen(false);
+                  if (searchWrapRef.current && !searchWrapRef.current.contains(document.activeElement)) {
+                    setInputFocused(false);
+                  }
+                }, 150)
+              }
               onChange={(e) => {
                 setText(e.target.value);
                 setSuggestOpen(true);
@@ -675,25 +715,35 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
                 if (e.key === 'Escape') {
                   setSuggestOpen(false);
                   setFiltersOpen(false);
+                  setPromoDismissed(true);
                 }
               }}
             />
             <button
               type="button"
-              className={`search-filters-toggle ${filtersOpen || filtersPanel ? 'active' : ''}`}
+              className={`search-filters-toggle ${showFilters || filtersPanel ? 'active' : ''}`}
               data-testid="search-filters-toggle"
               aria-label="Filters"
               title="Filters"
-              onClick={() => setFiltersOpen((v) => !v)}
+              onClick={() => {
+                if (filtersOpen) {
+                  setFiltersOpen(false);
+                  setPromoDismissed(true);
+                } else {
+                  setFiltersOpen(true);
+                }
+              }}
             >
               <span className="sfa-sliders" aria-hidden="true" />
               {activeFilterCount ? <span className="search-filters-count">{activeFilterCount}</span> : null}
             </button>
           </div>
-          {filtersOpen ? (
+          {showFilters ? (
             <FiltersDropdown
               guild={guild}
+              promo={promoVisible && !filtersOpen}
               onPick={(token) => {
+                setPromoDismissed(true);
                 setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}${token}`);
                 requestAnimationFrame(() => {
                   if (inputRef.current) {
@@ -707,9 +757,13 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
               }}
               onMore={() => {
                 setFiltersOpen(false);
+                setPromoDismissed(true);
                 setFiltersPanel(true);
               }}
-              onClose={() => setFiltersOpen(false)}
+              onClose={() => {
+                setFiltersOpen(false);
+                setPromoDismissed(true);
+              }}
             />
           ) : null}
           {tokenState && tokenOptions.length && suggestOpen ? (
@@ -736,11 +790,15 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
             {guild && channel && channel.type !== 4 ? <option value="channel">This channel</option> : null}
             <option value="all">All messages</option>
           </select>
+          <select aria-label="Sort" className="search-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="">Best match</option>
+            <option value="recent">Recent</option>
+          </select>
           <button type="submit" className="btn btn-primary btn-small search-submit" disabled={state.loading}>
             {state.loading ? 'Searching…' : 'Search'}
           </button>
         </div>
-        {activeFilterCount || sort ? (
+        {activeFilterCount ? (
           <div className="search-active-filters">
             {fromId ? (
               <span className="search-chip">
@@ -798,10 +856,6 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
                 </button>
               </span>
             ) : null}
-            <select aria-label="Sort" className="search-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
-              <option value="">Best match</option>
-              <option value="recent">Recent</option>
-            </select>
           </div>
         ) : null}
       </form>
@@ -859,7 +913,44 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
         {state.loading ? (
           <div className="gs-empty">Searching…</div>
         ) : state.query === '' && state.results.length === 0 ? (
-          <div className="gs-empty">Search messages or use filters like from:, in:, mentions:, has:, before:, after:, pinned:.</div>
+          <div className="gs-empty search-empty">
+            <div className="search-empty-title">Search messages</div>
+            <div className="search-empty-sub">Start typing, or pick a filter to narrow results by user, channel, content or date.</div>
+            <div className="search-empty-rows">
+              {[
+                ['from:', 'specific user'],
+                ['in:', 'specific channel'],
+                ['has:', 'link, image or file'],
+                ['mentions:', 'user mention'],
+                ['before:', 'date'],
+                ['after:', 'date'],
+                ['pinned:', 'pinned message'],
+              ].map(([token, label]) => (
+                <button
+                  type="button"
+                  key={token}
+                  className="search-empty-row"
+                  onClick={() => {
+                    setText((prev) => `${prev}${prev && !/\s$/.test(prev) ? ' ' : ''}${token} `);
+                    setPromoDismissed(true);
+                    setInputFocused(true);
+                    requestAnimationFrame(() => {
+                      if (inputRef.current) {
+                        inputRef.current.focus();
+                        const len = inputRef.current.value.length;
+                        try {
+                          inputRef.current.setSelectionRange(len, len);
+                        } catch (err) {}
+                      }
+                    });
+                  }}
+                >
+                  <code>{token}</code>
+                  <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         ) : state.results.length === 0 && !state.error ? (
           <div className="gs-empty">No messages found. Try a different term or filter.</div>
         ) : (
@@ -867,30 +958,40 @@ export default function SearchPanel({ guild, channel, guilds, dms, user, onClose
             <div className="search-count">
               {state.total || state.results.length} result{(state.total || state.results.length) === 1 ? '' : 's'}
             </div>
-            {state.results.map((r) => {
-              const m = r.message || r;
-              const cid = m.channelId;
-              const author = m.author || {};
-              return (
-                <button
-                  type="button"
-                  key={m.id}
-                  className="search-result"
-                  onClick={() => jump(m, cid)}
-                  title="Jump to message"
-                >
-                  <Avatar user={author} size={26} />
-                  <span className="search-result-body">
-                    <span className="search-result-head">
-                      <strong>{author.displayName || author.username || 'Unknown'}</strong>
-                      <span className="search-result-channel">{channelName(cid)}</span>
-                      <span className="search-result-time">{new Date(m.createdAt).toLocaleString()}</span>
-                    </span>
-                    <span className="search-result-text">{String(m.content || '').slice(0, 240)}</span>
-                  </span>
-                </button>
-              );
-            })}
+            {groupedResults.map((group) => (
+              <section key={group.cid} className="search-group" data-testid="search-group">
+                <div className="search-group-head">
+                  <HashIcon size={14} />
+                  <span className="search-group-name">{channelName(group.cid)}</span>
+                  <span className="search-group-count">{group.messages.length}</span>
+                </div>
+                <div className="search-group-list">
+                  {group.messages.map((m) => {
+                    const cid = m.channelId || group.cid;
+                    const author = m.author || {};
+                    return (
+                      <button
+                        type="button"
+                        key={m.id}
+                        className="search-result"
+                        onClick={() => jump(m, cid)}
+                        title="Jump to message"
+                      >
+                        <Avatar user={author} size={26} />
+                        <span className="search-result-body">
+                          <span className="search-result-head">
+                            <strong>{author.displayName || author.username || 'Unknown'}</strong>
+                            <span className="search-result-channel">{channelName(cid)}</span>
+                            <span className="search-result-time">{new Date(m.createdAt).toLocaleString()}</span>
+                          </span>
+                          <span className="search-result-text">{String(m.content || '').slice(0, 240)}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </>
         )}
       </div>

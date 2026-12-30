@@ -76,7 +76,7 @@ import {
 } from './voice/index.js';
 import { ShieldIcon } from './voice/voice-ui.jsx';
 import { Markdown } from './lib/markdown.jsx';
-import { autocompleteEmojis } from './lib/emoji.js';
+import { autocompleteEmojis, emojiItemForChar, loadRecents, saveRecent } from './lib/emoji.js';
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import { storageGet, storageRemove, storageSet } from './lib/storage.js';
 import { useLongPress } from './lib/touch.js';

@@ -874,4 +874,68 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.ctx.close();
     }
   });
+
+  await t.check('[F10] AT: Discord-style SearchPanel — compact input, focused-empty Filters promo, scope under input, channel-grouped results', async () => {
+    const owner = await registerUser(world, 'atui', 'AT Owner');
+    const guild = await createGuild(world, owner, 'AT Search Guild');
+    const alpha = await createChannel(world, owner.token, guild.id, { name: 'at-alpha', type: 0 });
+    const beta = await createChannel(world, owner.token, guild.id, { name: 'at-beta', type: 0 });
+    assert(alpha.status === 201 && beta.status === 201, 'channels created');
+    const token = `atsearch${world.tag}`;
+    await postMessage(world, owner.token, alpha.data.id, { content: `${token} alpha hit` });
+    await postMessage(world, owner.token, beta.data.id, { content: `${token} beta hit` });
+    const p = await openGuildChannel(browser, world, owner.token, guild, alpha.data);
+    try {
+      await p.page.locator('.chat-header button[aria-label="Search"]').first().click();
+      await p.page.waitForSelector('.search-panel', { timeout: 10000 });
+      const input = p.page.locator('.search-panel input[aria-label="Search messages"]');
+      await input.waitFor({ timeout: 8000 });
+      // compact input: the search row should be a tight, single-line control
+      const inputBox = await p.page.evaluate(() => {
+        const row = document.querySelector('.search-panel .search-input-row');
+        const r = row.getBoundingClientRect();
+        const scope = document.querySelector('.search-panel .search-scope').getBoundingClientRect();
+        const input = document.querySelector('.search-panel input[aria-label="Search messages"]').getBoundingClientRect();
+        return { rowH: Math.round(r.height), scopeBelow: Math.round(scope.top - input.bottom), rowW: Math.round(r.width) };
+      });
+      assert(inputBox.rowH <= 38, `search input row not compact: ${inputBox.rowH}px`);
+      assert(inputBox.scopeBelow >= -2 && inputBox.scopeBelow <= 24, `scope not under input: ${inputBox.scopeBelow}`);
+      // focusing the empty input shows the Filters promo card rows (no click needed)
+      await input.focus();
+      await p.page.waitForSelector('.search-panel [data-testid="search-filters-dropdown"]', { timeout: 5000 });
+      const promo = await p.page.evaluate(() => {
+        const card = document.querySelector('.search-filters-dropdown');
+        return {
+          rows: [...card.querySelectorAll('.search-filters-row')].map((r) => (r.querySelector('.search-filters-row-title')?.innerText || '').trim()),
+          promo: card.classList.contains('search-filters-promo'),
+          hasSub: !!card.querySelector('.search-filters-row-sub'),
+        };
+      });
+      assert(promo.promo, 'focused-empty dropdown is not marked as a promo card');
+      for (const want of ['From a specific user', 'Sent in a specific channel', 'Includes a specific type of data', 'Mentions a specific user', 'More filters']) {
+        assert(promo.rows.includes(want), `promo row missing "${want}" (${promo.rows.join(' | ')})`);
+      }
+      assert(promo.hasSub, 'promo rows missing token hints');
+      // typing hides the promo
+      await input.fill(token);
+      await p.page.waitForFunction(() => !document.querySelector('.search-filters-dropdown'), null, { timeout: 5000 });
+      // search → results grouped by channel
+      await input.press('Enter');
+      await p.page.waitForSelector('.search-group', { timeout: 10000 });
+      const groups = await p.page.evaluate(() =>
+        [...document.querySelectorAll('.search-group')].map((g) => ({
+          name: (g.querySelector('.search-group-name')?.innerText || '').trim(),
+          count: (g.querySelector('.search-group-count')?.innerText || '').trim(),
+          rows: g.querySelectorAll('.search-result').length,
+        }))
+      );
+      const names = groups.map((g) => g.name);
+      assert(names.some((n) => n.includes('at-alpha')), `alpha group missing: ${names.join(', ')}`);
+      assert(names.some((n) => n.includes('at-beta')), `beta group missing: ${names.join(', ')}`);
+      assert(groups.every((g) => g.rows === Number(g.count)), `group counts mismatch: ${JSON.stringify(groups)}`);
+      return `promo rows ${promo.rows.length}; scope ${inputBox.scopeBelow}px under input; ${groups.length} channel groups (${names.join(' / ')})`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
 }

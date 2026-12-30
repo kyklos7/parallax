@@ -294,7 +294,7 @@ export default async function frontend7UiSuite({ world, browser, t }) {
       assert(await p.page.locator('.gs-role-preview-strip .role-style-holographic').count() >= 1, 'preview applies the role style');
       const memberRow = p.page.locator('.member-row', { hasText: member.displayName });
       await memberRow.waitFor({ timeout: 12000 });
-      const styled = await memberRow.locator('.member-name .role-style-holographic').count();
+      const styled = await memberRow.locator('.member-name.role-style-holographic').count();
       eq(styled, 1, 'member list applies sequential role style class');
       return `role editor: no emoji input, single preview with ${owner.displayName} + avatar + holographic styling; member list styled`;
     } finally {

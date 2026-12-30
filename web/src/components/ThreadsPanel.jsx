@@ -533,6 +533,7 @@ function ThreadChat({
 
   useEffect(() => {
     if (openMembers) {
+      setMembersStartPicker(true);
       setMembersOpen(true);
       onMembersOpened?.();
     }

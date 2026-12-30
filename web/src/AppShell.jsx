@@ -5335,8 +5335,6 @@ function CreateChannelModal({
   const [emojiOpen, setEmojiOpen] = useState(false);
 
   const parentCategory = categories.find((c) => String(c.id) === String(parentId)) || null;
-  const inCategory = parentCategory ? ` in ${parentCategory.name}` : '';
-  const currentType = CREATE_CHANNEL_TYPES.find((t) => t.type === Number(type)) || CREATE_CHANNEL_TYPES[0];
 
   async function submitStepOne(e) {
     e.preventDefault();
@@ -5351,23 +5349,6 @@ function CreateChannelModal({
       setBusy(false);
     }
   }
-
-  const filteredMembers = useMemo(() => {
-    const q = memberQuery.trim().toLowerCase();
-    return (members || [])
-      .filter((m) => m && m.user)
-      .filter((m) => {
-        if (!q) return true;
-        const hay = `${m.user.username || ''} ${m.user.displayName || ''} ${m.nickname || ''}`.toLowerCase();
-        return hay.includes(q);
-      })
-      .slice(0, 50);
-  }, [members, memberQuery]);
-
-  const roleOptions = useMemo(
-    () => (roles || []).filter((r) => r && r.id !== undefined && r.name),
-    [roles]
-  );
 
   return (
     <Modal title={null} hideClose onClose={onClose} className="create-channel-modal">

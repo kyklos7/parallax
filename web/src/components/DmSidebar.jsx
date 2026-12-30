@@ -1,4 +1,4 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import { MembersIcon, PinIcon, PlusIcon, SearchIcon, CloseIcon, ThreadIcon, PhoneIcon } from '../icons.jsx';
 import UserPanel from './UserPanel.jsx';
@@ -91,6 +91,7 @@ export default function DmSidebar({
   unreadLocal,
   onSelectDm,
   onOpenFriends,
+  onAddFriend,
   onNewGroup,
   onDmContextMenu,
   voice,
@@ -111,9 +112,19 @@ export default function DmSidebar({
   // Discord shows "In a call" in the DM sidebar header while the active DM call runs.
   const inCall = !!(voiceSnap && voiceSnap.joined && activeDmId && String(voiceSnap.channelId) === String(activeDmId));
 
-  const pinnedRows = pinnedDms.map((id) => dms.find((d) => String(d.id) === String(id))).filter(Boolean);
+  const [mobileQuery, setMobileQuery] = useState('');
+  const q = mobileQuery.trim().toLowerCase();
+  const matchesQuery = (channel) => {
+    if (!q) return true;
+    const name = dmChannelName(channel, user).toLowerCase();
+    return name.includes(q);
+  };
+  const pinnedRows = pinnedDms
+    .map((id) => dms.find((d) => String(d.id) === String(id)))
+    .filter(Boolean)
+    .filter(matchesQuery);
   const pinnedSet = new Set(pinnedRows.map((d) => d.id));
-  const unpinned = dms.filter((d) => !pinnedSet.has(d.id));
+  const unpinned = dms.filter((d) => !pinnedSet.has(d.id)).filter(matchesQuery);
   const hasGroups = dms.some((d) => d.type === 3);
 
   return (
@@ -145,6 +156,33 @@ export default function DmSidebar({
         ) : null}
       </div>
 
+      <div className="dm-mobile-head">
+        <h2 className="dm-mobile-title">Messages</h2>
+        <div className="dm-mobile-row">
+          <label className="dm-mobile-search">
+            <SearchIcon size={18} />
+            <input
+              value={mobileQuery}
+              onChange={(e) => setMobileQuery(e.target.value)}
+              placeholder="Search"
+              aria-label="Search direct messages"
+            />
+          </label>
+          <button type="button" className="dm-mobile-addfriends" onClick={onAddFriend || onOpenFriends}>
+            <MembersIcon size={18} />
+            <span>Add Friends</span>
+          </button>
+          <button
+            type="button"
+            className="dm-mobile-new"
+            aria-label="New group DM"
+            title="New Group DM"
+            onClick={onNewGroup}
+          >
+            <PlusIcon size={20} />
+          </button>
+        </div>
+      </div>
       <div className="dm-tabs" role="tablist" aria-label="Direct messages tabs">
         <button type="button" role="tab" className={`dm-tab ${friendsActive ? 'active' : ''}`} onClick={onOpenFriends}>
           <MembersIcon size={20} />
@@ -191,6 +229,10 @@ export default function DmSidebar({
         {dms.length === 0 ? (
           <div className="dm-empty">
             <p>No conversations yet. Start one from Friends.</p>
+          </div>
+        ) : unpinned.length === 0 && pinnedRows.length === 0 ? (
+          <div className="dm-empty">
+            <p>No conversations match that search.</p>
           </div>
         ) : (
           unpinned.map((channel) => (

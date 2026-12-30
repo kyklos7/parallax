@@ -79,7 +79,7 @@ import { autocompleteEmojis, emojiItemForChar, loadRecents, saveRecent } from '.
 import { loadMessageDisplay, saveMessageDisplay } from './lib/theme.js';
 import { storageGet, storageRemove, storageSet } from './lib/storage.js';
 import { useLongPress } from './lib/touch.js';
-import { dmChannelName, dmOthers, dmUnreadCount, isDmChannel, presenceLabel } from './lib/dms.js';
+import { dmAvatarUser, dmChannelName, dmOthers, dmUnreadCount, isDmChannel, presenceLabel } from './lib/dms.js';
 import DmSidebar from './components/DmSidebar.jsx';
 import GroupDmModal from './components/GroupDmModal.jsx';
 import DmSettingsModal from './components/DmSettingsModal.jsx';
@@ -549,6 +549,7 @@ function GuildMenuList({ items, onClose, depth = 0, parentClose = null }) {
 
 function ChannelSidebar({
   guild,
+  memberCount = null,
   channels,
   activeChannelId,
   user,
@@ -1321,6 +1322,11 @@ function ChannelSidebar({
           }}
         >
           <span className="sidebar-guild-name">{guild.name}</span>
+          {memberCount ? (
+            <span className="sidebar-guild-sub">
+              {memberCount} Member{memberCount === 1 ? '' : 's'}
+            </span>
+          ) : null}
           <ChevronIcon size={16} className={menuOpen ? 'sidebar-chevron-open' : ''} />
         </button>
         {onInvite ? (
@@ -1337,6 +1343,28 @@ function ChannelSidebar({
             <UserPlusIcon size={18} />
           </button>
         ) : null}
+      </div>
+      <div className="sidebar-mobile-tools">
+        <button
+          type="button"
+          className="sidebar-mobile-search"
+          aria-label="Search"
+          onClick={() => {
+            setDrawerOpen(false);
+            onOpenSearch && onOpenSearch();
+          }}
+        >
+          <SearchIcon size={16} />
+          <span>Search</span>
+        </button>
+        {onInvite ? (
+          <button type="button" className="sidebar-mobile-tool-btn" aria-label="Invite to Server" onClick={() => onInvite()}>
+            <UserPlusIcon size={18} />
+          </button>
+        ) : null}
+        <button type="button" className="sidebar-mobile-tool-btn" aria-label="View server" onClick={() => onOpenSettings && onOpenSettings()}>
+          <GearIcon size={18} />
+        </button>
       </div>
       {menuOpen ? (
         <div className="guild-menu" role="menu" onClick={(e) => e.stopPropagation()}>
@@ -6107,6 +6135,13 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [mobileMembersOpen, setMobileMembersOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState(view === 'friends' ? 'friends' : 'messages');
+  const [friendsStartAdd, setFriendsStartAdd] = useState(false);
+  const openMobileAddFriend = useCallback(() => {
+    setDrawerOpen(false);
+    setMobileTab('friends');
+    setFriendsStartAdd(true);
+    if (view !== 'friends') navigate('/friends');
+  }, [navigate, view]);
   const jumpTriedRef = useRef(null);
   const lastChannelPathRef = useRef(null);
   const conversationId = dmId || channelId;
@@ -10069,6 +10104,15 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onMenu={() => setDrawerOpen((v) => !v)}
           onBack={activeMobileTab === 'you' ? goBackToMessages : undefined}
           showMenu={activeMobileTab === 'messages' || activeMobileTab === 'friends'}
+          avatar={
+            activeMobileTab === 'messages' && activeDm ? (
+              <Avatar
+                user={dmAvatarUser(activeDm, user)}
+                size={26}
+                status={activeDm.type === 1 ? dmOtherUser?.presence || 'offline' : null}
+              />
+            ) : null
+          }
           right={
             activeMobileTab === 'messages' && activeDm ? (
               <>
@@ -10149,8 +10193,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 }}
                 onOpenFriends={() => {
                   setDrawerOpen(false);
+                  setMobileTab('friends');
                   navigate('/friends');
                 }}
+                onAddFriend={openMobileAddFriend}
                 onNewGroup={() => setDmModal({ type: 'createGroup' })}
                 onDmContextMenu={openDmContextMenu}
                 onUserContextMenu={openVoiceUserMenu}
@@ -10166,6 +10212,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             ) : activeGuild ? (
               <ChannelSidebar
                 guild={activeGuild}
+                memberCount={guildDetail?.memberCount || (guildDetail?.members ? guildDetail.members.length : null)}
                 channels={channels}
                 activeChannelId={channelId}
                 user={user}
@@ -10200,6 +10247,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onEditChannel={(c) => setChannelSettings({ channel: c, guildId })}
                 upcomingEvents={upcomingEvents.filter((e) => e && e.guildId === guildId).sort((a, b) => (a.scheduledStartTime || 0) - (b.scheduledStartTime || 0))}
                 onOpenEvents={() => setEventsOpen(true)}
+                onOpenSearch={() => {
+                  setDrawerOpen(false);
+                  setSearchOpen(true);
+                }}
                 onUserMenu={() => openSettings('account')}
                 onUserStatusMenu={openUserStatusMenu}
                 onVoiceUserContextMenu={openVoiceUserMenu}
@@ -10263,6 +10314,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             user={user}
             onStatus={setPresence}
             onSettings={() => openSettings('account')}
+            onEditProfile={() => setEditProfileOpen(true)}
             onLogout={() => onLogout?.()}
             onLogoutAll={handleLogoutAll}
             onCopyId={copyToClipboard}
@@ -10273,6 +10325,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
             blocks={blocks}
             loading={friendsLoading}
             initialTab={friendsTab}
+            startAddOpen={friendsStartAdd}
+            onStartAddConsumed={() => setFriendsStartAdd(false)}
             onOpenDm={openDmWithUser}
             onRefresh={() => setFriendsNonce((n) => n + 1)}
             onToast={showToast}

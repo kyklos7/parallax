@@ -648,6 +648,12 @@ export default function SettingsModal({
   return (
     <div className="settings-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="settings-card" role="dialog" aria-modal="true" aria-label="User settings">
+        <div className="settings-mobile-head">
+          <button className="settings-mobile-close" aria-label="Close settings" onClick={requestClose}>
+            <CloseIcon size={20} />
+          </button>
+          <span className="settings-mobile-title">{current.label}</span>
+        </div>
         <nav className="settings-nav" aria-label="Settings sections">
           <div className="settings-nav-search">
             <SearchIcon size={14} />

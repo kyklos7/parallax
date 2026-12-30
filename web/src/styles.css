@@ -159,6 +159,14 @@ body,
   height: 100%;
 }
 
+html {
+  /* App shell: keep pinch-zoom off (same call as Discord) while honoring the
+     browser's text-size preference. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
+}
+
 body {
   margin: 0;
   background: var(--lowest);
@@ -169,6 +177,8 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
+  touch-action: pan-x pan-y;
+  overscroll-behavior: none;
 }
 
 button {

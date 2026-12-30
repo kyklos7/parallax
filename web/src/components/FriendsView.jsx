@@ -210,9 +210,11 @@ export default function FriendsView({
   initialTab = 'friends',
   onToast,
   navigateDiscover,
+  startAddOpen = false,
+  onStartAddConsumed,
 }) {
   const [tab, setTab] = useState(() => (TABS.some((t) => t.id === initialTab) ? initialTab : 'friends'));
-  const [addOpen, setAddOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(!!startAddOpen);
   const [menu, setMenu] = useState(null);
   const [friendsMenu, setFriendsMenu] = useState(null);
   const [query, setQuery] = useState('');
@@ -225,6 +227,13 @@ export default function FriendsView({
   useEffect(() => {
     if (TABS.some((t) => t.id === initialTab)) setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!startAddOpen) return;
+    setTab('friends');
+    setAddOpen(true);
+    onStartAddConsumed?.();
+  }, [startAddOpen, onStartAddConsumed]);
 
   const friends = data.friends || [];
   const incoming = data.incoming || [];

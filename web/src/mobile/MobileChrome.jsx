@@ -4,11 +4,13 @@ import {
   ChevronIcon,
   CloseIcon,
   CopyIcon,
+  EditIcon,
   GearIcon,
   HashIcon,
   MembersIcon,
   ParallaxMark,
 } from '../icons.jsx';
+import { mediaUrl } from '../api.js';
 
 const MOBILE_QUERY = '(max-width: 767px)';
 
@@ -70,7 +72,7 @@ export function useVisualViewport(mobile) {
   return keyboardOpen;
 }
 
-export function MobileTopBar({ title, subtitle, onMenu, onBack, right, showMenu = true }) {
+export function MobileTopBar({ title, subtitle, onMenu, onBack, right, showMenu = true, avatar = null }) {
   return (
     <header className="mobile-topbar" data-testid="mobile-topbar">
       {onBack ? (
@@ -88,6 +90,7 @@ export function MobileTopBar({ title, subtitle, onMenu, onBack, right, showMenu 
       ) : (
         <span className="mobile-topbar-spacer" />
       )}
+      {avatar ? <span className="mobile-topbar-avatar">{avatar}</span> : null}
       <div className="mobile-topbar-titles">
         <span className="mobile-topbar-title">{title}</span>
         {subtitle ? <span className="mobile-topbar-sub">{subtitle}</span> : null}
@@ -137,23 +140,55 @@ const STATUS_OPTIONS = [
   { id: 'invisible', label: 'Invisible' },
 ];
 
-export function MobileYouPanel({ user, onStatus, onSettings, onLogout, onLogoutAll, onCopyId }) {
+export function MobileYouPanel({ user, onStatus, onSettings, onEditProfile, onLogout, onLogoutAll, onCopyId }) {
   const [openStatus, setOpenStatus] = useState(false);
   const name = user.displayName || user.username;
+  const banner = user.banner ? mediaUrl(user.banner) : null;
+  const accent = user.accentColor || '#5865f2';
+  const custom = user.customStatus && (user.customStatus.text || user.customStatus.emoji) ? user.customStatus : null;
+  const badges = Array.isArray(user.badges) ? user.badges : [];
   return (
     <div className="mobile-you" data-testid="mobile-you">
-      <div className="mobile-you-hero">
-        <Avatar user={user} size={88} status="online" />
-        <h2>{name}</h2>
-        <p className="mobile-you-handle">@{user.username}</p>
-        {user.customStatus && (user.customStatus.text || user.customStatus.emoji) ? (
-          <p className="mobile-you-status">
-            {user.customStatus.emoji ? `${user.customStatus.emoji} ` : ''}
-            {user.customStatus.text || ''}
-          </p>
-        ) : null}
-        {user.bio ? <p className="mobile-you-bio">{user.bio}</p> : null}
+      <div className="mobile-you-header">
+        <div
+          className="mobile-you-banner"
+          style={banner ? { backgroundImage: `url(${banner})` } : { background: `linear-gradient(135deg, ${accent}, #5865f2)` }}
+        />
+        <div className="mobile-you-avatar-row">
+          <div className="mobile-you-avatar">
+            <Avatar user={user} size={88} status={user.presence || 'online'} />
+          </div>
+          {custom ? (
+            <span className="mobile-you-custom">
+              {custom.emoji ? <span>{custom.emoji}</span> : null}
+              {custom.text ? <span>{custom.text}</span> : null}
+            </span>
+          ) : null}
+        </div>
+        <div className="mobile-you-ident">
+          <h2>{name}</h2>
+          <div className="mobile-you-tags">
+            <span className="mobile-you-handle">@{user.username}</span>
+            {user.pronouns ? <span className="mobile-you-pronouns">{user.pronouns}</span> : null}
+          </div>
+        </div>
+        <button type="button" className="mobile-you-edit" onClick={onEditProfile || onSettings}>
+          <EditIcon size={16} />
+          <span>Edit Profile</span>
+        </button>
       </div>
+
+      {badges.length ? (
+        <div className="mobile-you-badges">
+          {badges.slice(0, 6).map((b, i) => (
+            <span key={b.id || b.name || i} className="mobile-badge-chip">
+              {b.name}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {user.bio ? <p className="mobile-you-bio">{user.bio}</p> : null}
 
       <div className="mobile-you-section">
         <button
@@ -187,7 +222,7 @@ export function MobileYouPanel({ user, onStatus, onSettings, onLogout, onLogoutA
           </div>
         ) : null}
         <button type="button" className="mobile-you-row" onClick={onSettings}>
-          <span>Edit Profile &amp; Settings</span>
+          <span>Settings</span>
           <GearIcon size={18} />
         </button>
         <button type="button" className="mobile-you-row" onClick={() => onCopyId?.(user.id)}>

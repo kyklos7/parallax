@@ -201,6 +201,32 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] settings: Share-when-I-update-profile toggle removed; profile privacy has two options', async () => {
+    const u = await registerUser(world, 'ui4shr', 'UI4 Share');
+    const p = await newPage(browser, { token: u.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Privacy & Safety")');
+      await p.page.waitForTimeout(600);
+      const privacy = await p.page.locator('.settings-content').innerText();
+      if (/Share when I update my profile|receive a push notification when you update your profile/i.test(privacy)) {
+        throw new Error('Share-when-I-update-profile still present in Privacy & Safety');
+      }
+      const radios = await p.page.$$eval('[data-testid="profile-privacy-group"] label strong', (els) =>
+        els.map((e) => (e.textContent || '').trim())
+      );
+      eq(radios.join(' | '), 'Everyone | People in my servers', 'profile privacy is two options');
+      if (/Friends &|Friends Only|Small Servers|All Servers/i.test(radios.join(' '))) {
+        throw new Error('legacy profile privacy wording still present');
+      }
+      return `no share-profile toggle; profile privacy radios: ${radios.join(' / ')}`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] settings: one email instance with in-place Reveal toggle', async () => {
     const u = await registerUser(world, 'ui4mail', 'UI4 Email');
     const p = await newPage(browser, { token: u.token });

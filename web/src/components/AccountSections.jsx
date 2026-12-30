@@ -726,23 +726,12 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
   const [profilePrivacy, setProfilePrivacy] = useState(() =>
     user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone'
   );
-  const [shareProfileUpdates, setShareProfileUpdates] = useState(() => storageGet('share_profile_updates') !== '0');
 
   function saveProfilePrivacy(value) {
     const visibility = value === 'small_servers' ? 'small_servers' : 'everyone';
     setProfilePrivacy(visibility);
     updateProfile({ profileVisibility: visibility }).catch(() => {});
     toast?.('Profile privacy updated', 'success');
-  }
-
-  function saveShareProfileUpdates(value) {
-    setShareProfileUpdates(value);
-    try {
-      storageSet('share_profile_updates', value ? '1' : '0');
-    } catch {
-      /* ignore */
-    }
-    toast?.(value ? 'Profile update sharing on' : 'Profile update sharing off', 'success');
   }
 
   const [dataPrefs, setDataPrefs] = useState(() => {
@@ -833,26 +822,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
             </span>
           </label>
         ))}
-      </div>
-      <div className="gs-toggle-line">
-        <div>
-          <div className="gs-row-title">Share when I update my profile</div>
-          <div className="settings-row-hint">
-            Allow friends to receive a push notification when you update your profile.
-          </div>
-        </div>
-        <label className="gs-toggle">
-          <input
-            type="checkbox"
-            aria-label="Share when I update my profile"
-            data-testid="share-profile-updates"
-            checked={shareProfileUpdates}
-            onChange={(e) => saveShareProfileUpdates(e.target.checked)}
-          />
-          <span className="gs-switch">
-            <span />
-          </span>
-        </label>
       </div>
 
       <div className="settings-subhead">Voice End-to-end Encryption</div>

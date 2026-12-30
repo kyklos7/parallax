@@ -323,7 +323,6 @@ export function DataPrivacyPage({ user, toast }) {
   const [profilePrivacy, setProfilePrivacy] = useState(() =>
     user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone'
   );
-  const [shareProfile, setShareProfile] = useLocalPref('share_profile_updates', true);
 
   const TABS = [
     { id: 'sponsored', label: 'Sponsored Content' },
@@ -391,13 +390,6 @@ export function DataPrivacyPage({ user, toast }) {
             checked={profilePrivacy === 'small_servers'}
             onChange={() => saveProfilePrivacy('small_servers')}
             testId="profile-privacy-small_servers"
-          />
-          <Toggle
-            label="Share when I update my profile"
-            hint="Allow friends to receive a push notification when you update your profile."
-            checked={shareProfile !== false}
-            onChange={(v) => setShareProfile(v)}
-            testId="share-profile-updates"
           />
         </div>
       ) : null}

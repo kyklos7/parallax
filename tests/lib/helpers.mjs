@@ -178,7 +178,7 @@ export async function fillRegisterAndVerify(page, world, user) {
   return token;
 }
 
-export async function waitForNoGuild(page, timeout = 20000) {
+export async function waitForNoGuild(page, timeout = 40000) {
   // Branding-neutral: the no-guild empty state renders when booted.
   await page.waitForSelector('.no-guild button:has-text("Create a server")', { timeout });
   await page.waitForSelector('.no-guild h2', { timeout });
@@ -246,6 +246,46 @@ export async function waitPresence(page, displayName, online, timeout = 12000) {
     { name: displayName, expectOnline: online },
     { timeout }
   );
+}
+
+/**
+ * Gateway readiness is marked on the app root once the WS READY frame has been
+ * processed (`data-ws-ready="1"`). Waiting on this instead of a banner probe
+ * or fixed sleep makes presence/unread assertions deterministic.
+ */
+export async function waitGatewayReady(page, timeout = 20000) {
+  await page.waitForFunction(
+    () => {
+      const app = document.querySelector('.app');
+      return !!app && app.dataset.wsStatus === 'connected' && app.dataset.wsReady === '1';
+    },
+    undefined,
+    { timeout }
+  );
+}
+
+/** Wait for the guild member list to contain a member row, then optionally a group header. */
+export async function waitMemberRow(page, displayName, timeout = 20000) {
+  await page.waitForFunction(
+    (name) => {
+      const rows = [...document.querySelectorAll('.member-row')];
+      return rows.some((r) => (r.textContent || '').includes(name));
+    },
+    displayName,
+    { timeout }
+  );
+}
+
+/** Poll a predicate against the DOM until true (bounded, no fixed sleeps). */
+export async function waitForCondition(page, fn, arg, { timeout = 20000, interval = 100 } = {}) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    last = await page.evaluate(fn, arg);
+    if (last) return last;
+    await new Promise((r) => setTimeout(r, interval));
+  }
+  throw new Error(`waitForCondition timed out after ${timeout}ms (last=${JSON.stringify(last)})`);
 }
 
 export async function waitForFonts(page) {

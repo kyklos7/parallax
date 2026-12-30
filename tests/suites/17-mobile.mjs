@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { newPage, waitForChannelHeader, waitForMessage } from '../lib/helpers.mjs';
+import { newPage, waitForChannelHeader, waitForMessage, waitGatewayReady, waitMemberRow } from '../lib/helpers.mjs';
 import {
   addMember,
   createChannel,
@@ -39,6 +39,7 @@ export default async function mobileSuite({ world, browser, t }) {
     await waitForChannelHeader(page, 'general', 20000);
     await waitForMessage(page, msgText, 15000);
     await page.waitForSelector('[data-testid="mobile-nav"]', { timeout: 10000 });
+    await waitGatewayReady(page, 25000);
 
     await t.check('[I18][K5] mobile shell at 390x844: full-screen chat, topbar, bottom tabs', async () => {
       const probe = await page.evaluate(() => {
@@ -142,6 +143,7 @@ export default async function mobileSuite({ world, browser, t }) {
       const sheetBtn = page.locator('[data-testid="mobile-topbar"] button[aria-label="Show member list"]');
       await sheetBtn.click();
       await page.waitForSelector('.mobile-members-sheet[role="dialog"]', { timeout: 8000 });
+      await waitMemberRow(page, member.displayName, 20000);
       const sheetText = await page.locator('.mobile-members-sheet').innerText();
       includes(sheetText, member.displayName, 'member sheet contents');
       await page.click('.mobile-members-sheet button[aria-label="Close members"]');

@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api, newPage, waitForMessage } from '../lib/helpers.mjs';
+import { api, newPage, waitForMessage, waitGatewayReady } from '../lib/helpers.mjs';
 import {
   jwtPayload,
   registerUser,
@@ -140,6 +140,16 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
         B.displayName,
         { timeout: 10000 }
       );
+      // Presence is a server-pushed fact: wait for B's gateway to be ready and
+      // for the header to reflect Online rather than sampling immediately.
+      await pageA.waitForFunction(
+        () => {
+          const el = document.querySelector('.dm-header-status');
+          return !!el && /Online/i.test(el.textContent || '');
+        },
+        undefined,
+        { timeout: 15000 }
+      );
       const status = (await pageA.locator('.dm-header-status').innerText()).trim();
       includes(status, 'Online', 'DM header presence');
 
@@ -169,9 +179,9 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
       await pageB.waitForSelector('[data-testid="friends-page"]', { timeout: 15000 });
       const dmRow = pageB.locator('.dm-row', { hasText: A.displayName });
       await dmRow.waitFor({ timeout: 15000 });
-      // Wait until B's gateway is actually connected; otherwise the realtime
-      // MESSAGE_CREATE can be sent before B is subscribed and the badge never appears.
-      await pageB.waitForFunction(() => !document.querySelector('.ws-banner'), null, { timeout: 15000 });
+      // Wait for B's gateway READY frame so the realtime MESSAGE_CREATE is
+      // guaranteed to be delivered while B is subscribed.
+      await waitGatewayReady(pageB, 20000);
 
       dmMsg4 = `qa-dm-unread-${world.tag}`;
       await sendViaComposer(pageA, dmMsg4);

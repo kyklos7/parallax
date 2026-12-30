@@ -5963,6 +5963,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     storageSet('membersWidth', String(membersWidth));
   }, [membersWidth]);
   const [wsStatus, setWsStatus] = useState('connecting');
+  const [wsReady, setWsReady] = useState(false);
   const [titleFlash, setTitleFlash] = useState(false);
   const [flashOn, setFlashOn] = useState(false);
   const [highlightWords, setHighlightWords] = useState([]);
@@ -6845,6 +6846,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     setLastEvent(msg);
     switch (type) {
       case 'READY': {
+        setWsReady(true);
         if (Array.isArray(data?.pinnedDms)) setPinnedDms(data.pinnedDms);
         if (Array.isArray(data?.pinnedChannels)) setPinnedChannels(data.pinnedChannels);
         if (Array.isArray(data?.upcomingEvents)) setUpcomingEvents(data.upcomingEvents);
@@ -7362,6 +7364,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     function connect() {
       if (stopped) return;
       setWsStatus('connecting');
+      setWsReady(false);
       try {
         ws = new WebSocket(wsUrl(token));
       } catch {
@@ -7406,6 +7409,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           return;
         }
         setWsStatus('disconnected');
+        setWsReady(false);
         disconnectedAtRef.current = Date.now();
         try {
           voiceRef.current?.handleSocketClose?.();
@@ -10031,6 +10035,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       } ${guildTheme ? 'has-guild-theme' : ''}`}
       style={guildThemeStyle}
       data-guild-theme={guildTheme ? '1' : '0'}
+      data-ws-status={wsStatus}
+      data-ws-ready={wsReady ? '1' : '0'}
+      data-booted={booted ? '1' : '0'}
     >
       {isMobile ? (
         <MobileTopBar

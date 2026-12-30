@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api, newPage, waitForMessage } from '../lib/helpers.mjs';
+import { api, newPage, waitForMessage, waitGatewayReady, waitMemberRow } from '../lib/helpers.mjs';
 import { addMember, createChannel, createGuild, registerUser, sleep } from '../lib/p2.mjs';
 
 export default async function mobileDeeperSuite({ world, browser, t }) {
@@ -81,6 +81,7 @@ export default async function mobileDeeperSuite({ world, browser, t }) {
     await t.check('[I18] 360x800 member sheet + bottom tabs', async () => {
       await small.page.click('[data-testid="mobile-topbar"] button[aria-label="Show member list"]');
       await small.page.waitForSelector('.mobile-members-sheet[role="dialog"]', { timeout: 8000 });
+      await waitMemberRow(small.page, member.displayName, 20000);
       includes(await small.page.locator('.mobile-members-sheet').innerText(), member.displayName, 'member sheet');
       await small.page.click('.mobile-members-sheet button[aria-label="Close members"]');
       await small.page.waitForSelector('.mobile-members-sheet', { state: 'detached', timeout: 5000 });

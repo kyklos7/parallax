@@ -9,6 +9,8 @@ import {
   waitForChannelHeader,
   waitForMessage,
   waitForNoGuild,
+  waitGatewayReady,
+  waitMemberRow,
 } from '../lib/helpers.mjs';
 
 export default async function guildInviteSuite({ world, browser, t }) {
@@ -17,7 +19,7 @@ export default async function guildInviteSuite({ world, browser, t }) {
 
   try {
     await a.page.goto(`${world.web}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await waitForNoGuild(a.page, 20000);
+    await waitForNoGuild(a.page, 40000);
 
     await t.check('A creates server via UI and lands in #general', async () => {
       await a.page.click('.no-guild button:has-text("Create a server")');
@@ -98,12 +100,8 @@ export default async function guildInviteSuite({ world, browser, t }) {
     });
 
     await t.check('XSS display-name member rendered inert in A member list', async () => {
+      await waitGatewayReady(a.page, 20000);
       await a.page.waitForSelector('.member-row', { timeout: 10000 });
-      const wsDeadline = Date.now() + 10000;
-      while (!a.errors.ws.some((u) => u.includes('/ws?token=')) && Date.now() < wsDeadline) {
-        await a.page.waitForTimeout(100);
-      }
-      await a.page.waitForTimeout(400);
       const res = await api(world, `/api/invites/${world.guild.inviteCode}`, {
         method: 'POST',
         token: world.tokens.X,
@@ -175,6 +173,9 @@ export default async function guildInviteSuite({ world, browser, t }) {
     });
 
     await t.check('member list shows A and B on B page', async () => {
+      await waitGatewayReady(pageB, 20000);
+      await waitMemberRow(pageB, world.users.A.displayName, 20000);
+      await waitMemberRow(pageB, world.users.B.displayName, 20000);
       const rowA = pageB.locator('.member-row', { hasText: world.users.A.displayName });
       const rowB = pageB.locator('.member-row', { hasText: world.users.B.displayName });
       eq(await rowA.count(), 1, 'A member row count');

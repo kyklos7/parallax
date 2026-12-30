@@ -37,6 +37,35 @@ async function waitToast(page, text, timeout = 12000) {
   await page.waitForSelector(`.toast:has-text("${text}")`, { timeout });
 }
 
+/**
+ * Toasts auto-dismiss after 4s, so under load a post-click waitForSelector can
+ * miss one that already appeared. Record any toast text from before the click
+ * with a MutationObserver, then poll that log (same assertion, no sleeps).
+ */
+async function installToastRecorder(page) {
+  await page.evaluate(() => {
+    window.__qaToasts = [];
+    const push = () => {
+      document.querySelectorAll('.toast').forEach((el) => {
+        const t = (el.textContent || '').trim();
+        if (t && !window.__qaToasts.includes(t)) window.__qaToasts.push(t);
+      });
+    };
+    push();
+    const obs = new MutationObserver(push);
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.__qaToastObs = obs;
+  });
+}
+
+async function waitRecordedToast(page, text, timeout = 20000) {
+  await page.waitForFunction(
+    (needle) => (window.__qaToasts || []).some((t) => t.includes(needle)),
+    text,
+    { timeout }
+  );
+}
+
 export default async function frontend5UiSuite({ world, browser, t }) {
   const owner = await registerUser(world, 'f5o', 'F5 Owner');
   const member = await registerUser(world, 'f5m', 'F5 Member');
@@ -105,8 +134,9 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await p.page.fill('#forum-post-title', postTitle);
       await p.page.fill('#forum-post-body', postBody);
       await form.locator('.forum-tag', { hasText: 'Idea' }).click();
+      await installToastRecorder(p.page);
       await form.locator('button[type="submit"]').click();
-      await waitToast(p.page, 'Post created');
+      await waitRecordedToast(p.page, 'Post created');
       // The new post opens its thread panel; close it to inspect the list.
       const closeThread = p.page.locator('button[aria-label="Close thread panel"]');
       if (await closeThread.count()) await closeThread.click();
@@ -155,8 +185,15 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       const row = p.page.locator('.msg', { hasText: content });
       await row.waitFor({ timeout: 12000 });
       await row.click({ button: 'right' });
+      await installToastRecorder(p.page);
+      const publishResp = p.page.waitForResponse(
+        (r) => /\/crosspost$/.test(r.url()) && r.request().method() === 'POST',
+        { timeout: 20000 }
+      );
       await clickMenu(p.page, /^Publish$/);
-      await waitToast(p.page, 'Published');
+      const publishRes = await publishResp;
+      eq(publishRes.status(), 200, 'crosspost API status');
+      await waitRecordedToast(p.page, 'Published');
 
       const targetMsgs = await api(world, `/api/channels/${target.id}/messages?limit=50`, { token: owner.token });
       const copy = targetMsgs.data.find((m) => m.content === content);

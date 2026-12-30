@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { assert, eq } from '../lib/harness.mjs';
-import { api, newPage, waitForMessage, waitPresence } from '../lib/helpers.mjs';
+import { api, newPage, waitGatewayReady, waitPresence, waitMemberRow } from '../lib/helpers.mjs';
 import { addMember, createGuild, registerUser } from '../lib/p2.mjs';
 
 const SAMPLE_COUNT = 15;
@@ -63,7 +63,11 @@ export default async function latencySuite({ world, browser, t }) {
       a.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 }),
       b.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 }),
     ]);
-    await waitPresence(a.page, member.displayName, true, 15000);
+    // Deterministic presence: both gateways must have processed READY (so B's
+    // cameOnline broadcast is subscribed on A) before asserting the member row.
+    await Promise.all([waitGatewayReady(a.page, 25000), waitGatewayReady(b.page, 25000)]);
+    await waitMemberRow(a.page, member.displayName, 25000);
+    await waitPresence(a.page, member.displayName, true, 25000);
 
     // Install a DOM observer in B for message render completion.
     await b.page.evaluate(() => {

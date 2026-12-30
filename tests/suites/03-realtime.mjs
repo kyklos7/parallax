@@ -6,6 +6,7 @@ import {
   pageErrors,
   sendMessage,
   waitForMessage,
+  waitGatewayReady,
   waitPresence,
 } from '../lib/helpers.mjs';
 
@@ -19,9 +20,10 @@ export default async function realtimeSuite({ world, browser, t }) {
     // Open A first so its guild detail + WS are ready before B connects; this
     // makes A's view of B coming online a deterministic realtime presence event.
     await openChannel(pageA, world, { expectText: world.messages.a1 });
+    await waitGatewayReady(pageA, 20000);
     await pageA.waitForSelector('.member-row', { timeout: 15000 });
-    await pageA.waitForTimeout(600);
     await openChannel(pageB, world, { expectText: world.messages.a1 });
+    await waitGatewayReady(pageB, 20000);
     await pageB.waitForSelector('.member-row', { timeout: 15000 });
 
     await t.check('presence: A sees B come online in realtime', async () => {

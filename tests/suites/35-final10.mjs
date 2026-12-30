@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api, newPage } from '../lib/helpers.mjs';
+import { api, newPage, waitGatewayReady } from '../lib/helpers.mjs';
 import { createChannel, createGuild, jwtPayload, registerUser, sleep, tinyPng, uploadFile, wsClient } from '../lib/p2.mjs';
 
 const TINY_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
@@ -254,7 +254,7 @@ export default async function final10Suite({ world, browser, t }) {
       });
       await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
       await p.page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 20000 });
-      await p.page.waitForSelector('.ws-banner', { state: 'detached', timeout: 15000 }).catch(() => {});
+      await waitGatewayReady(p.page, 25000);
       await p.page.evaluate(() => {
         window.__qaBlockSockets = true;
         window.__qaCloseSockets();
@@ -274,6 +274,7 @@ export default async function final10Suite({ world, browser, t }) {
         window.__qaBlockSockets = false;
       });
       await p.page.waitForSelector('.ws-banner', { state: 'detached', timeout: 25000 });
+      await waitGatewayReady(p.page, 25000);
       await p.page.waitForFunction(
         (needle) =>
           ![...document.querySelectorAll('[data-testid="msg-send-state"]')].some((el) =>

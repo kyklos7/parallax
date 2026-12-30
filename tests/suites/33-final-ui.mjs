@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api, newPage } from '../lib/helpers.mjs';
+import { api, newPage, waitGatewayReady } from '../lib/helpers.mjs';
 import {
   addMember,
   createChannel,
@@ -260,7 +260,8 @@ export default async function finalUiSuite({ world, browser, t }) {
     const p = await newPage(browser, { token: owner.token });
     try {
       await friendPage.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-      await friendPage.page.waitForFunction(() => !document.querySelector('.ws-banner'), null, { timeout: 20000 });
+      await friendPage.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await waitGatewayReady(friendPage.page, 25000);
       await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
       await p.page.locator('.friends-tab', { hasText: 'Online' }).click();

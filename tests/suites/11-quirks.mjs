@@ -1,5 +1,5 @@
 import { assert, eq } from '../lib/harness.mjs';
-import { newPage, waitForChannelHeader, waitForMessage, waitPresence } from '../lib/helpers.mjs';
+import { newPage, waitForChannelHeader, waitForMessage, waitGatewayReady, waitPresence } from '../lib/helpers.mjs';
 import {
   addMember,
   createGuild,
@@ -26,6 +26,7 @@ export default async function quirksSuite({ world, browser, t }) {
       });
       await waitForChannelHeader(page, 'general', 15000);
       await page.waitForSelector('textarea[aria-label^="Message #"]', { timeout: 15000 });
+      await waitGatewayReady(page, 20000);
       await page.waitForSelector('.member-row', { timeout: 15000 });
     }
     await waitPresence(pageA, q2.displayName, true, 15000);
@@ -73,8 +74,8 @@ export default async function quirksSuite({ world, browser, t }) {
             `${world.web}/channels/${guild.id}/${guild.generalId}`,
             { waitUntil: 'domcontentloaded', timeout: 30000 }
           );
+          await waitGatewayReady(fresh.page, 20000);
           await fresh.page.waitForSelector('.member-row', { timeout: 15000 });
-          await sleep(900);
           const rows = await fresh.page.evaluate(() =>
             [...document.querySelectorAll('.member-row')].map((r) => ({
               name: (r.querySelector('.member-name')?.textContent || '').trim(),

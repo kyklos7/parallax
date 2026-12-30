@@ -1045,12 +1045,6 @@ button.voice-tile:hover {
 .voice-pane-wrap { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .voice-pane-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .voice-side-panels { width: 320px; flex: 0 0 320px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border, #2b2d31); background: var(--lowest, #1a1a1e); }
-.voice-status-line { display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-size: 13px; color: var(--muted, #96979e); border-bottom: 1px solid var(--border, #2b2d31); background: var(--lower, #1a1a1e); flex: 0 0 auto; }
-.voice-status-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.voice-status-edit { background: none; border: 0; color: var(--muted, #96979e); cursor: pointer; font-size: 12px; text-decoration: underline; }
-.voice-status-edit:hover { color: var(--text, #efeff1); }
-.voice-status-form { display: flex; gap: 6px; flex: 1; align-items: center; }
-.voice-status-form input { flex: 1; min-width: 0; background: var(--composer, #383a43); border: 0; border-radius: 4px; color: var(--text, #efeff1); padding: 5px 8px; font: inherit; }
 .voice-call-timer { font-size: 12px; color: var(--muted, #96979e); font-variant-numeric: tabular-nums; margin-left: 6px; }
 .voice-lobby-actions { display: flex; gap: 8px; }
 .voice-move-list { display: flex; flex-direction: column; gap: 4px; }

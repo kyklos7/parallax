@@ -67,7 +67,6 @@ import {
   VoiceCallView,
   VoiceConnectedPanel,
   VoiceStrip,
-  VoiceStatusLine,
   StageView,
   VoiceTextPanel,
   IncomingCallModal,
@@ -6057,14 +6056,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   });
   const [pinnedChannels, setPinnedChannels] = useState(() => (Array.isArray(user.pinnedChannels) ? user.pinnedChannels : []));
-  const [favouriteChannels, setFavouriteChannels] = useState(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem('parallax_favourite_channels') || '[]');
-      return Array.isArray(raw) ? raw.map(String) : [];
-    } catch {
-      return [];
-    }
-  });
   const [mutedChannelIds, setMutedChannelIds] = useState([]);
   const [channelNotif, setChannelNotif] = useState({});
   const [bulkLeaveOpen, setBulkLeaveOpen] = useState(false);
@@ -8093,23 +8084,14 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       return;
     }
 
-    // Discord's channel context menu (text, voice and forum):
-    // Add to Favorites · Invite to Channel/Voice, Invite to
+    // Channel context menu (text, voice and forum): Invite to Channel/Voice,
     // Pin, Copy Link · Mute ▸ · Notification Settings ▸ ·
     // Move to… ▸ · Edit, Duplicate, Create <type> Channel, Delete ·
     // Copy Channel ID.
     const isVoice = c.type === 2;
-    const isFavourite = favouriteChannels.includes(String(c.id));
     const pinned = pinnedChannels.includes(String(c.id));
     const chLevel = channelNotifLevel(String(c.id));
-    const items = [
-      {
-        label: isFavourite ? 'Remove from Favorites' : 'Add to Favorites',
-        icon: <StarIcon size={16} />,
-        onClick: () => toggleFavouriteChannel(c),
-      },
-      { divider: true },
-    ];
+    const items = [];
 
     if (isVoice) {
       items.push(
@@ -8133,22 +8115,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onClick: () => toggleHideVoiceNames(),
         }
       );
-      if (c.status) {
-        items.push({
-          label: 'Set Channel Status',
-          onClick: async () => {
-            const next = window.prompt('Set a status for this voice channel', c.status || '');
-            if (next === null) return;
-            try {
-              const updated = await updateChannel(c.id, { status: next.trim() || null });
-              applyChannelUpdate(updated || { id: c.id, status: next.trim() || null });
-              showToast(next.trim() ? 'Channel status set' : 'Channel status cleared', 'success');
-            } catch (err) {
-              showToast(err.message || 'Could not set that channel status');
-            }
-          },
-        });
-      }
       items.push({ divider: true });
     } else {
       items.push({ divider: true });
@@ -8738,19 +8704,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
   }
 
-  function toggleFavouriteChannel(c) {
-    const id = String(c.id);
-    const has = favouriteChannels.includes(id);
-    const next = has ? favouriteChannels.filter((x) => x !== id) : [...favouriteChannels, id];
-    setFavouriteChannels(next);
-    try {
-      localStorage.setItem('parallax_favourite_channels', JSON.stringify(next));
-    } catch {
-      /* ignore */
-    }
-    showToast(has ? `Removed #${c.name} from Favourites` : `Added #${c.name} to Favourites`, 'success');
-  }
-
   async function toggleMuteChannel(c) {
     const id = String(c.id);
     const muting = !mutedChannelIds.includes(id);
@@ -9125,12 +9078,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     } catch (err) {
       showToast(err.message || 'Could not move that speaker to the audience');
     }
-  }
-
-  async function handleSaveVoiceStatus(next) {
-    if (!activeChannel) return;
-    const updated = await updateChannel(activeChannel.id, { status: next });
-    applyChannelUpdate(updated);
   }
 
   async function submitVoiceMove(targetChannelId) {
@@ -10491,12 +10438,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   return (
                     <div className={`voice-pane-wrap ${voiceTextOpen ? 'with-side' : ''}`}>
                       <div className="voice-pane-main">
-                        <VoiceStatusLine
-                          channel={activeChannel}
-                          canEdit={canManageChannels || joinedHere}
-                          onSave={handleSaveVoiceStatus}
-                          onToast={showToast}
-                        />
                         {isStage ? (
                           <StageView
                             client={voice}

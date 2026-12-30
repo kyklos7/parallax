@@ -216,7 +216,6 @@ export function channelPublic(row) {
     parentId: row.parent_id || null,
     topic: row.topic || '',
     slowmode: row.slowmode || 0,
-    status: row.status || null,
     accent: row.accent || null,
     createdAt: row.created_at ?? null,
     recipients,

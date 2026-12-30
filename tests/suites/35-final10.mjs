@@ -1,6 +1,6 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
 import { api, newPage } from '../lib/helpers.mjs';
-import { createGuild, jwtPayload, registerUser, sleep, tinyPng, wsClient } from '../lib/p2.mjs';
+import { createChannel, createGuild, jwtPayload, registerUser, sleep, tinyPng, uploadFile, wsClient } from '../lib/p2.mjs';
 
 const TINY_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
 
@@ -710,5 +710,98 @@ export default async function final10Suite({ world, browser, t }) {
     });
     eq(botRefresh.status, 403, 'bot refresh should be forbidden');
     return `refresh issued fresh JWT same sid ${newClaims.sid}; new+old tokens work; bad token 401; bot 403`;
+  });
+
+  await t.check('[F10b] emoji picker defaults to server emojis only; unicode appears via search (composer + reaction)', async () => {
+    const owner = await registerUser(world, 'f10b_em', 'F10b Emoji');
+    const guild = await createGuild(world, owner, 'F10b Emoji');
+    const emojiName = `qa_${world.tag.replace(/[^a-z0-9]/gi, '').slice(0, 12)}`.slice(0, 32);
+    const up = await uploadFile(world, `/api/guilds/${guild.id}/emojis`, {
+      token: owner.token,
+      fields: { name: emojiName },
+      file: { field: 'file', filename: 'emoji.png', contentType: 'image/png', data: tinyPng() },
+    });
+    eq(up.status, 201, `custom emoji upload ${up.status} ${String(up.text || '').slice(0, 160)}`);
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      await p.page.locator('button[aria-label="Add emoji"], button[aria-label="Emoji"]').first().click();
+      await p.page.waitForSelector('.emoji-picker', { timeout: 8000 });
+      // Default view: server emojis only, no unicode catalogs / category rail.
+      await p.page.waitForSelector('[data-testid="emoji-server-pack-head"]', { timeout: 8000 });
+      eq(await p.page.locator('.emoji-rail').count(), 0, 'unicode category rail hidden in default view');
+      eq(await p.page.locator('.emoji-picker .emoji-cell:not(.emoji-cell-custom)').count(), 0, 'no unicode emoji cells in default view');
+      eq(await p.page.locator('.emoji-picker [data-custom-emoji]').count(), 1, 'server emoji shown in default view');
+      const defText = await p.page.locator('.emoji-picker').innerText();
+      assert(!/Frequently Used/.test(defText), 'default view still shows Frequently Used');
+      // Typing a query finds unicode emoji.
+      await p.page.fill('.emoji-search input', 'smile');
+      await p.page.waitForFunction(() => document.querySelectorAll('.emoji-picker .emoji-cell:not(.emoji-cell-custom)').length > 0, null, { timeout: 6000 });
+      const smileCount = await p.page.locator('.emoji-picker .emoji-cell:not(.emoji-cell-custom)').count();
+      assert(smileCount > 0, `unicode search returned no results: ${smileCount}`);
+      await p.page.fill('.emoji-search input', '');
+      await p.page.waitForSelector('[data-testid="emoji-server-pack-head"]', { timeout: 6000 });
+      await p.page.keyboard.press('Escape');
+      await sleep(200);
+      // Reaction picker: same contract.
+      await sendComposer(p.page, `emoji-check-${world.tag}`);
+      const row = p.page.locator('.msg', { hasText: `emoji-check-${world.tag}` }).first();
+      await row.waitFor({ timeout: 12000 });
+      await row.hover();
+      await row.locator('.msg-actions button[aria-label="Add Reaction"]').waitFor({ timeout: 5000 });
+      await row.locator('.msg-actions button[aria-label="Add Reaction"]').click();
+      await p.page.waitForSelector('.reaction-popout .emoji-picker', { timeout: 8000 });
+      eq(await p.page.locator('.reaction-popout .emoji-rail').count(), 0, 'reaction picker has no unicode rail');
+      eq(await p.page.locator('.reaction-popout .emoji-cell:not(.emoji-cell-custom)').count(), 0, 'reaction picker default has no unicode cells');
+      eq(await p.page.locator('.reaction-popout [data-custom-emoji]').count(), 1, 'reaction picker shows server emoji by default');
+      await p.page.fill('.reaction-popout .emoji-search input', 'smile');
+      await p.page.waitForFunction(() => document.querySelectorAll('.reaction-popout .emoji-cell:not(.emoji-cell-custom)').length > 0, null, { timeout: 6000 });
+      return `default: 1 server emoji, 0 unicode cells, no rail; search "smile" → ${smileCount} unicode; reaction picker same`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
+  await t.check('[F10b] channel menu: no favorites / Set Channel Status; no voice status line; status API dropped', async () => {
+    const owner = await registerUser(world, 'f10b_cf', 'F10b Channel');
+    const guild = await createGuild(world, owner, 'F10b Channel');
+    const vc = await createChannel(world, owner.token, guild.id, { name: `vc-${world.tag}`, type: 2 });
+    eq(vc.status, 201, `voice channel create ${vc.status}`);
+    eq(vc.data && Object.prototype.hasOwnProperty.call(vc.data, 'status'), false, 'voice channel payload has no status field');
+    const patch = await api(world, `/api/channels/${vc.data.id}`, {
+      method: 'PATCH',
+      token: owner.token,
+      body: { status: 'old status' },
+    });
+    eq(patch.status, 200, `status patch ${patch.status}`);
+    eq(Object.prototype.hasOwnProperty.call(patch.data || {}, 'status'), false, 'channel PATCH no longer exposes status');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const chRow = p.page.locator('.channel-row', { hasText: 'general' }).first();
+      await chRow.click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      const menu = (await p.page.locator('.context-menu-item').allInnerTexts()).join(' | ');
+      assert(!/Favorites|Favourites/i.test(menu), `channel menu still has favorites: ${menu}`);
+      assert(!/Set Channel Status/i.test(menu), `channel menu still has Set Channel Status: ${menu}`);
+      assert(/Pin Channel to Top|Unpin Channel/.test(menu), `channel menu lost pin item: ${menu}`);
+      await p.page.keyboard.press('Escape');
+      // Voice channel: no status line in the pane.
+      await p.page.goto(`${world.web}/channels/${guild.id}/${vc.data.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.voice-lobby, .voice-pane-main', { timeout: 15000 });
+      eq(await p.page.locator('[data-testid="voice-status-line"], .voice-status-line').count(), 0, 'voice status line removed');
+      const vText = await p.page.locator('.chat').innerText();
+      assert(!/Set a status/i.test(vText), 'voice pane still has status copy');
+      // Channel settings Permissions no longer lists Set Voice Channel Status.
+      await p.page.locator('.channel-row', { hasText: `vc-${world.tag}` }).first().click({ button: 'right' });
+      await p.page.waitForSelector('.context-menu', { timeout: 8000 });
+      await p.page.locator('.context-menu-item', { hasText: 'Edit Channel' }).click();
+      await p.page.waitForSelector('.cs-rail', { timeout: 8000 });
+      await p.page.locator('.cs-rail-item', { hasText: 'Permissions' }).click();
+      await p.page.waitForSelector('.cs-perm-page', { timeout: 8000 });
+      const permText = await p.page.locator('.cs-perm-page').innerText();
+      assert(!/Set Voice Channel Status/i.test(permText), 'permission list still has Set Voice Channel Status');
+      return `channel menu [${menu}] no favorites/status; no voice status line; PATCH status field dropped; perm label gone`;
+    } finally {
+      await p.ctx.close();
+    }
   });
 }

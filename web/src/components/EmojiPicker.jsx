@@ -1,14 +1,6 @@
 import { StickerRailIcon } from '../lib/stickerRailIcons.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CATEGORY_ICONS,
-  EMOJI_CATEGORIES,
-  emojiCategories,
-  emojiItemForChar,
-  loadRecents,
-  saveRecent,
-  searchEmojis,
-} from '../lib/emoji.js';
+import { loadRecents, saveRecent, searchEmojis } from '../lib/emoji.js';
 import { CloseIcon, GIFIcon, SearchIcon, StickerIcon } from '../icons.jsx';
 import { gifMediaUrl, mediaUrl } from '../api.js';
 import { fetchGifConfig, fetchTrendingGifs, searchGifs, shareGif } from '../lib/klipy.js';
@@ -153,10 +145,7 @@ export default function EmojiPicker({
   reactionMode = false,
 }) {
   const [query, setQuery] = useState(() => initialQuery || '');
-  const [tab, setTab] = useState(() => {
-    if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') return initialTab;
-    return 0;
-  });
+  const [tab, setTab] = useState(() => (initialTab === 'stickers' || initialTab === 'gif' ? initialTab : 0));
   const [recents, setRecents] = useState(() => loadRecents());
   const [hoverItem, setHoverItem] = useState(null);
   const ref = useRef(null);
@@ -183,7 +172,7 @@ export default function EmojiPicker({
   const gifReqRef = useRef(0);
 
   useEffect(() => {
-    if (initialTab === 'stickers' || initialTab === 'gif' || initialTab === 'custom') setTab(initialTab);
+    if (initialTab === 'stickers' || initialTab === 'gif') setTab(initialTab);
   }, [initialTab]);
 
   useEffect(() => {
@@ -312,13 +301,13 @@ export default function EmojiPicker({
     onPickGif?.(url, { insertOnly: false });
   }
 
-  const categories = useMemo(() => emojiCategories(), []);
+  // Unicode emoji only appear once the user searches; the default view is
+  // server emojis only.
   const results = useMemo(() => {
-    if (tab === 'custom' || tab === 'stickers' || tab === 'gif') return [];
+    if (tab === 'stickers' || tab === 'gif') return [];
     if (query.trim()) return searchEmojis(query, 160);
-    // Tab 0 is always "Frequently Used"; the category tabs start at 1.
-    return tab > 0 && categories[tab - 1] ? categories[tab - 1].items : [];
-  }, [query, tab, categories, reactionMode]);
+    return [];
+  }, [query, tab]);
 
   const customResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -440,26 +429,20 @@ export default function EmojiPicker({
   );
 
   const searching = !!query.trim();
-  const isCategory = typeof tab === 'number';
   const kindTab = tab === 'stickers' ? 'stickers' : tab === 'gif' ? 'gif' : 'emoji';
   const focusKindTab = (id) => {
     setQuery('');
     if (id === 'emoji') setTab(0);
     else setTab(id);
   };
-  const reactionResults = reactionMode && searching ? searchEmojis(query, 180) : [];
-  const reactionFrequent = recents.length
-    ? recents
-    : ['👍', '❤️', '😂', '🎉', '😮', '😢', '🔥', '🥳']
-        .map((ch) => emojiItemForChar(ch))
-        .filter(Boolean);
+  const reactionResults = reactionMode && searching ? searchEmojis(query, 160) : [];
   const reactionPreview =
     hoverItem ||
     (searching
       ? reactionResults[0] || null
-      : tab === 0
-        ? reactionFrequent[0] || null
-        : results[0] || null);
+      : customResults[0]
+        ? { ...customResults[0], custom: true, e: `:${customResults[0].name}:` }
+        : null);
 
   return (
     <div
@@ -530,6 +513,7 @@ export default function EmojiPicker({
 
 
       <div className={`emoji-body ${reactionMode ? 'emoji-body-reaction' : ''} ${kindTab === 'gif' || kindTab === 'stickers' ? 'emoji-body-media' : ''}`}>
+        {kindTab !== 'emoji' ? (
         <div className="emoji-rail" role="tablist" aria-label="Picker categories">
           <button
             type="button"
@@ -549,65 +533,27 @@ export default function EmojiPicker({
           >
             <span aria-hidden="true">🕘</span>
           </button>
-          {(kindTab === 'stickers'
-            ? STICKER_CATEGORIES.map((c, idx) => ({ key: c.key, label: c.label, glyph: c.glyph, kind: 'sticker-cat', cat: c.key, idx }))
-            : kindTab === 'gif'
-              ? []
-              : CATEGORY_ICONS.map((icon, idx) => ({ key: EMOJI_CATEGORIES[idx], label: EMOJI_CATEGORIES[idx], icon, idx }))
-          ).map((entry) =>
-            entry.kind === 'sticker-cat' ? (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                aria-selected={!searching && stickerCategory === entry.cat}
-                className={`emoji-rail-btn emoji-rail-cat emoji-rail-cat-${entry.cat} ${!searching && stickerCategory === entry.cat ? 'active' : ''}`}
-                title={entry.label}
-                aria-label={entry.label}
-                data-testid={`sticker-cat-${entry.cat}`}
-                onClick={() => {
-                  setQuery('');
-                  setStickerPack('all');
-                  setStickerCategory(entry.cat);
-                }}
-              >
-                <StickerRailIcon cat={entry.cat} />
-              </button>
-            ) : (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                aria-selected={!searching && tab === entry.idx + 1}
-                className={`emoji-rail-btn ${!searching && tab === entry.idx + 1 ? 'active' : ''}`}
-                title={entry.label}
-                aria-label={entry.label}
-                onClick={() => {
-                  setQuery('');
-                  setTab(entry.idx + 1);
-                }}
-              >
-                <span aria-hidden="true">{entry.icon}</span>
-              </button>
-            )
-          )}
-          {kindTab === 'emoji' || reactionMode ? (
+          {STICKER_CATEGORIES.map((entry) => (
             <button
+              key={entry.key}
               type="button"
               role="tab"
-              aria-selected={!searching && tab === 'custom'}
-              className={`emoji-rail-btn ${!searching && tab === 'custom' ? 'active' : ''}`}
-              title="Custom emoji"
-              aria-label="Custom emoji"
+              aria-selected={!searching && stickerCategory === entry.key}
+              className={`emoji-rail-btn emoji-rail-cat emoji-rail-cat-${entry.key} ${!searching && stickerCategory === entry.key ? 'active' : ''}`}
+              title={entry.label}
+              aria-label={entry.label}
+              data-testid={`sticker-cat-${entry.key}`}
               onClick={() => {
                 setQuery('');
-                setTab('custom');
+                setStickerPack('all');
+                setStickerCategory(entry.key);
               }}
             >
-              <span aria-hidden="true">＋</span>
+              <StickerRailIcon cat={entry.key} />
             </button>
-          ) : null}
+          ))}
         </div>
+        ) : null}
         <div
           className="emoji-scroll"
           id="emoji-picker-panel"
@@ -634,35 +580,15 @@ export default function EmojiPicker({
             ) : (
               <div className="emoji-empty">No emoji matched “{query}”.</div>
             )
-          ) : tab === 'custom' ? (
-            customResults.length ? (
-              <>
-                <div className="emoji-section-title">Custom emoji</div>
-                {customGrid(customResults)}
-              </>
-            ) : (
-              <div className="emoji-empty">No custom emoji in this server yet.</div>
-            )
-          ) : (
+          ) : customResults.length ? (
             <>
-              {tab === 0 ? (
-                <>
-                  <div className="emoji-section-title">Frequently Used</div>
-                  {grid(reactionFrequent)}
-                  {categories.map((cat) => (
-                    <React.Fragment key={cat.name}>
-                      <div className="emoji-section-title">{cat.name}</div>
-                      {grid(cat.items)}
-                    </React.Fragment>
-                  ))}
-                </>
-              ) : (
-                <>
-                  <div className="emoji-section-title">{EMOJI_CATEGORIES[tab - 1]}</div>
-                  {grid(results)}
-                </>
-              )}
+              <div className="emoji-section-title">Server Emoji</div>
+              {customGrid(customResults)}
             </>
+          ) : (
+            <div className="emoji-empty" data-testid="emoji-server-empty">
+              No server emoji yet. Search to find emoji.
+            </div>
           )
         ) : tab === 'stickers' ? (
           builtinStickers.length || stickers.length ? (
@@ -990,21 +916,6 @@ export default function EmojiPicker({
               </div>
             )}
           </div>
-        ) : tab === 'custom' ? (
-          customResults.length ? (
-            <>
-              <div className="emoji-pack-head" data-testid="emoji-server-pack-head">
-                <span className="emoji-pack-icon" aria-hidden="true">😀</span>
-                <span className="emoji-pack-name">Server Emoji</span>
-                <span className="emoji-pack-count">{customResults.length}</span>
-              </div>
-              {customGrid(customResults)}
-            </>
-          ) : (
-            <div className="emoji-empty">
-              No custom emoji yet. Upload some in Server Settings → Expressions and they'll show up here.
-            </div>
-          )
         ) : searching ? (
           results.length || customResults.length ? (
             <>
@@ -1024,22 +935,19 @@ export default function EmojiPicker({
           ) : (
             <div className="emoji-empty">No emoji matched “{query}”.</div>
           )
-        ) : isCategory && tab === 0 ? (
+        ) : customResults.length ? (
           <>
-            <div className="emoji-section-title">Frequently Used</div>
-            {grid(reactionFrequent)}
-            {categories.map((cat) => (
-              <React.Fragment key={cat.name}>
-                <div className="emoji-section-title">{cat.name}</div>
-                {grid(cat.items)}
-              </React.Fragment>
-            ))}
+            <div className="emoji-pack-head" data-testid="emoji-server-pack-head">
+              <span className="emoji-pack-icon" aria-hidden="true">😀</span>
+              <span className="emoji-pack-name">Server Emoji</span>
+              <span className="emoji-pack-count">{customResults.length}</span>
+            </div>
+            {customGrid(customResults)}
           </>
         ) : (
-          <>
-            <div className="emoji-section-title">{EMOJI_CATEGORIES[tab - 1]}</div>
-            {grid(results)}
-          </>
+          <div className="emoji-empty" data-testid="emoji-server-empty">
+            No server emoji yet. Search to find emoji, or upload some in Server Settings → Expressions.
+          </div>
         )}
         </div>
       </div>
@@ -1053,7 +961,7 @@ export default function EmojiPicker({
                 <span className="emoji-foot-meta">
                   <span className="emoji-foot-name">:{reactionPreview.n}:</span>
                   <span className="emoji-foot-sub">
-                    {reactionPreview.custom ? 'Custom emoji' : 'From Frequently Used'}
+                    {reactionPreview.custom ? 'Custom emoji' : searching ? 'Search result' : 'Pick a reaction'}
                   </span>
                 </span>
               </>
@@ -1110,20 +1018,6 @@ export default function EmojiPicker({
               Open Ko-fi
             </a>
           </div>
-        ) : null}
-        {reactionMode ? (
-          <button
-            type="button"
-            className="emoji-foot-add"
-            aria-label="Add custom emoji"
-            title="Custom emoji"
-            onClick={() => {
-              setQuery('');
-              setTab('custom');
-            }}
-          >
-            ＋
-          </button>
         ) : null}
         {tab === 'gif' ? (
           <a

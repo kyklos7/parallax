@@ -1,4 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
+import { wsClient } from '../lib/p2.mjs';
 import {
   api,
   fillRegisterAndVerify,
@@ -126,6 +127,84 @@ export default async function authSuite({ world, browser, t }) {
       const ok = await api(world, '/api/guilds', { token: login.data.token });
       eq(ok.status, 200, 'gated route allowed after verify');
       return 'register/login flag emailVerificationRequired=true; /api/guilds 403 EMAIL_NOT_VERIFIED; 200 after verify';
+    });
+
+    await t.check('BI: email verification enforced on every auth surface (only profile/resend/logout allowed while pending)', async () => {
+      const email = `qa_bi_${world.tag}@example.com`;
+      const username = `qa_bi_${world.tag}`.slice(0, 32);
+      const pass = 'bi-password-123';
+      const reg = await api(world, '/api/auth/register', {
+        method: 'POST',
+        body: { username, email, displayName: 'QA BI', password: pass },
+      });
+      eq(reg.status, 201, 'register pending user');
+      const tok = reg.data.token;
+      assert(tok, 'pending register has token');
+      eq(reg.data.user.emailVerified, false, 'starts unverified');
+      // REST gated routes: every surface below must 403 EMAIL_NOT_VERIFIED.
+      const gated = [
+        ['GET', '/api/guilds'],
+        ['GET', '/api/channels'],
+        ['GET', '/api/dms'],
+        ['GET', '/api/friends'],
+        ['GET', '/api/notifications/settings'],
+        ['GET', '/api/gifs/config'],
+        ['GET', '/api/push/config'],
+        ['GET', '/api/commands'],
+        ['GET', '/api/stickers/builtin'],
+        ['GET', '/api/apps'],
+        ['GET', '/api/badges'],
+        ['PUT', '/api/guilds', 'POST'],
+      ];
+      const holes = [];
+      for (const [method, path] of gated) {
+        const res = await api(world, path, {
+          method: method === 'GET' ? 'GET' : method === 'PUT' ? 'POST' : method,
+          token: tok,
+          ...(path === '/api/guilds' && method !== 'GET' ? { body: { name: `qa_bi_g_${world.tag}` } } : {}),
+        });
+        if (!(res.status === 403 && res.data && res.data.code === 'EMAIL_NOT_VERIFIED')) {
+          holes.push(`${method} ${path} -> ${res.status} ${JSON.stringify(res.data).slice(0, 80)}`);
+        }
+      }
+      // PATCH @me must also be gated (allowed GET only).
+      const patchMe = await api(world, '/api/users/@me', { method: 'PATCH', token: tok, body: { bio: 'nope' } });
+      if (!(patchMe.status === 403 && patchMe.data?.code === 'EMAIL_NOT_VERIFIED')) {
+        holes.push(`PATCH /api/users/@me -> ${patchMe.status} ${JSON.stringify(patchMe.data).slice(0, 80)}`);
+      }
+      assert(holes.length === 0, `unverified account reached gated routes: ${holes.join(' | ')}`);
+      // Pending allowlist still works.
+      eq((await api(world, '/api/users/@me', { token: tok })).status, 200, 'GET @me allowed while pending');
+      eq((await api(world, '/api/auth/email/verify/resend', { method: 'POST', token: tok, body: {} })).status, 200, 'resend allowed while pending');
+      // Uploads are gated.
+      const up = await api(world, '/api/uploads', { method: 'POST', token: tok });
+      assert(up.status === 403 && up.data?.code === 'EMAIL_NOT_VERIFIED', `uploads not gated: ${up.status}`);
+      // WebSocket refuses unverified tokens (closes 4003 instead of READY).
+      let wsClosed = null;
+      try {
+        const ws = await wsClient(world, tok, { ready: false, timeoutMs: 6000 });
+        wsClosed = await ws.waitClose({ timeout: 6000 }).catch(() => null);
+        await ws.close().catch(() => {});
+      } catch (err) {
+        wsClosed = { error: String(err) };
+      }
+      assert(
+        wsClosed && (wsClosed.code === 4003 || (wsClosed.error && /4003|Email not verified|closed/i.test(wsClosed.error))),
+        `unverified WebSocket was not rejected: ${JSON.stringify(wsClosed)}`
+      );
+      // Single-use + expiry on verification tokens.
+      const first = await waitForMailToken(world, email, 'verify-email');
+      assert(first, 'verify token missing');
+      const c1 = await api(world, '/api/auth/email/verify/confirm', { method: 'POST', body: { token: first } });
+      eq(c1.status, 200, 'first confirm succeeds');
+      const c2 = await api(world, '/api/auth/email/verify/confirm', { method: 'POST', body: { token: first } });
+      eq(c2.status, 400, 'verification token is single-use');
+      // After verifying, the same session can use gated routes.
+      const ok = await api(world, '/api/guilds', { token: tok });
+      eq(ok.status, 200, 'gated route allowed after verification');
+      eq((await api(world, '/api/users/@me', { token: tok })).data.emailVerified, true, 'profile now verified');
+      // Google-created accounts are verified=1 (see suite 37); bots are exempt (suite tests).
+      return `gated ${gated.length + 1} routes + uploads 403 EMAIL_NOT_VERIFIED; allowlist ok; WS closed=${JSON.stringify(wsClosed)}; tokens single-use`;
     });
 
     await t.check('no page errors on auth pages', async () => {

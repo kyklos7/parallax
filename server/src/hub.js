@@ -420,6 +420,18 @@ export function initHub(server) {
         const sess = db.prepare('SELECT revoked FROM sessions WHERE id = ? AND user_id = ?').get(payload.sid, user.id);
         if (!sess || sess.revoked) user = null;
       }
+      // Compulsory email verification: a pending (unverified) account may only
+      // use the REST allowlist (own profile, resend/verify email, logout).
+      // Bots are exempt.
+      if (user && !user.is_bot && !user.email_verified) {
+        try {
+          ws.send(JSON.stringify({ type: 'ERROR', data: { code: 4003, message: 'Email not verified', code2: 'EMAIL_NOT_VERIFIED' } }));
+        } catch {
+          /* ignore */
+        }
+        ws.close(4003, 'Email not verified');
+        return;
+      }
     }
     if (!user && token) {
       const hash = crypto.createHash('sha256').update(token).digest('hex');

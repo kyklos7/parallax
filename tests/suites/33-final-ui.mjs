@@ -144,8 +144,15 @@ export default async function finalUiSuite({ world, browser, t }) {
       await p.page.click('.settings-nav-item:has-text("Voice & Video")');
       await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 10000 });
       await p.page.waitForSelector('.vv-level-meter', { timeout: 10000 });
-      await p.page.waitForSelector('[data-testid="vv-profile-isolation"]', { timeout: 10000 });
-      return 'Region: Automatic + RTT/Jitter/Loss stats shown; Mic Test + level meter + Input Profile radios present';
+      eq(await p.page.locator('[data-testid="vv-profile-isolation"]').count(), 0, 'Input Profile removed');
+      eq(await p.page.locator('[data-testid="vv-advanced-voice-toggle"]').count(), 0, 'advanced voice block removed');
+      eq(await p.page.locator('[data-testid="vv-mic-select"]').count(), 0, 'mic device select removed');
+      eq(await p.page.locator('[data-testid="vv-speaker-select"]').count(), 0, 'speaker device select removed');
+      // PTT row exposes a keybind control.
+      await p.page.locator('[data-testid="vv-ptt-toggle"] input[type="checkbox"]').evaluate((el) => el.click());
+      await p.page.waitForSelector('[data-testid="vv-ptt-keybind"]', { timeout: 8000 });
+      assert(await p.page.locator('[data-testid="vv-ptt-keybind"]').isVisible(), 'PTT keybind visible when PTT on');
+      return 'Region: Automatic + RTT/Jitter/Loss stats shown; Mic Test + level meter; no Input Profile/device selects/advanced voice; PTT keybind shown';
     } finally {
       await p.ctx.close();
     }
@@ -511,7 +518,7 @@ export default async function finalUiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F10] markdown bio preview + badge progress + Video Background settings', async () => {
+  await t.check('[F10] markdown bio preview + badge progress; Video Background and device selects removed', async () => {
     const owner = await registerUser(world, 'f10bo', 'F10 Bios');
     const guild = await createGuild(world, owner, 'F10 Bios');
     const p = await openGuildChannel(browser, world, owner.token, guild);
@@ -526,11 +533,12 @@ export default async function finalUiSuite({ world, browser, t }) {
       const progress = p.page.locator('[data-testid="badge-progress"]');
       await progress.waitFor({ timeout: 8000 });
       includes(await progress.innerText(), '/5', 'badge progress slots');
-      // Video Background moved into the Voice & Video pane.
+      // Video Background and device selects are gone from the Voice & Video pane.
       await p.page.click('.settings-nav-item:has-text("Voice & Video")');
-      await p.page.waitForSelector('[data-testid="video-background-settings"]', { timeout: 8000 });
-      await p.page.waitForSelector('[data-testid="video-bg-mode"]', { timeout: 8000 });
-      return 'bio markdown preview rendered; badge progress shows x/5 slots; Video Background mode control present';
+      await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 8000 });
+      eq(await p.page.locator('[data-testid="video-background-settings"]').count(), 0, 'Video Background removed');
+      eq(await p.page.locator('[data-testid="vv-camera-select"]').count(), 0, 'camera device select removed');
+      return 'bio markdown preview rendered; badge progress shows x/5 slots; Video Background + camera select removed';
     } finally {
       await p.ctx.close();
     }

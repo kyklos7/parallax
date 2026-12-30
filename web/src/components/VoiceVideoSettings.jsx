@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useVoice, useVoiceDevices } from '../voice/useVoice.js';
 import { VideoSurface } from '../voice/voice-ui.jsx';
 import { fetchSoundboard } from '../api.js';
@@ -11,6 +11,7 @@ const PREF_KEY = 'voice_video_prefs';
 const DEFAULT_PREFS = {
   inputProfile: 'isolation',
   pushToTalk: false,
+  pttKey: 'Space',
   showAdvancedVoice: false,
   advanced: {
     deviceSuggestions: true,
@@ -142,18 +143,15 @@ export default function VoiceVideoSettings({
 }) {
   const {
     snapshot,
-    devices,
     audioInputId,
     audioOutputId,
     videoInputId,
-    canSelectOutput,
     refreshDevices,
     setAudioInput,
     setAudioOutput,
     setVideoInput,
   } = useVoiceDevices(client);
   const [prefs, setPrefs] = useState(loadPrefs);
-  const fileRef = useRef(null);
   const [micVol, setMicVol] = useState(() => Number(storageGet('voice_input_volume') ?? 100));
   const [speakerVol, setSpeakerVol] = useState(() => Number(storageGet('voice_output_volume') ?? 100));
 
@@ -188,8 +186,6 @@ export default function VoiceVideoSettings({
   }, [serverId]);
 
   // --- Camera --------------------------------------------------------------
-  const [bgMode, setBgMode] = useState('none');
-  const [bgImage, setBgImage] = useState('');
 
   const previewOn = !!snapshot.previewStream;
   const camStream = snapshot.previewStream || snapshot.localVideoStream || null;
@@ -229,49 +225,11 @@ export default function VoiceVideoSettings({
     toast?.('Voice & Video settings reset', 'success');
   }
 
-  const renderDeviceSelect = (value, list, onChange, emptyLabel, testId) => (
-    <select
-      className="vv-select"
-      data-testid={testId}
-      value={value || ''}
-      onChange={(e) => onChange(e.target.value || undefined)}
-    >
-      <option value="">{emptyLabel}</option>
-      {list.map((d) => (
-        <option key={d.deviceId || d.label} value={d.deviceId}>
-          {d.label}
-        </option>
-      ))}
-    </select>
-  );
-
   const tabContent = (() => {
     if (tab === 'voice') {
       return (
         <>
           <h2 className="vv-title">Voice</h2>
-          <div className="vv-field-grid">
-            <label className="vv-field">
-              <span className="vv-row-label">Microphone</span>
-              {renderDeviceSelect(
-                audioInputId,
-                devices.audioinput || [],
-                (v) => setAudioInput(v),
-                'Default microphone',
-                'vv-mic-select'
-              )}
-            </label>
-            <label className="vv-field">
-              <span className="vv-row-label">Speaker</span>
-              {renderDeviceSelect(
-                audioOutputId,
-                devices.audiooutput || [],
-                (v) => setAudioOutput(v),
-                'Default speaker',
-                'vv-speaker-select'
-              )}
-            </label>
-          </div>
           <div className="vv-field-grid">
             <VvSlider
               label="Microphone Volume"
@@ -314,41 +272,6 @@ export default function VoiceVideoSettings({
 
           <hr className="vv-rule" />
 
-          <div className="vv-section" role="radiogroup" aria-label="Input Profile">
-            <h3 className="vv-subhead">Input Profile</h3>
-            {[
-              {
-                id: 'isolation',
-                label: 'Voice Isolation',
-                hint: 'Just your beautiful voice: let Parallax cut through the noise',
-              },
-              {
-                id: 'studio',
-                label: 'Studio',
-                hint: 'Pure audio: open mic with no processing',
-              },
-              {
-                id: 'custom',
-                label: 'Custom',
-                hint: 'Advanced mode: give me all the buttons and dials!',
-              },
-            ].map((p) => (
-              <label key={p.id} className="vv-radio-row" data-testid={`vv-profile-${p.id}`}>
-                <input
-                  type="radio"
-                  name="vv-input-profile"
-                  value={p.id}
-                  checked={prefs.inputProfile === p.id}
-                  onChange={() => patch({ inputProfile: p.id })}
-                />
-                <span className="vv-radio-copy">
-                  <span className="vv-radio-label">{p.label}</span>
-                  <span className="vv-row-hint">{p.hint}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-
           <VvToggle
             label="Push to Talk"
             checked={prefs.pushToTalk}
@@ -358,67 +281,25 @@ export default function VoiceVideoSettings({
               client?.setInputMode?.(v ? 'ptt' : 'activity');
             }}
           />
-
-          <div className="vv-advanced-voice">
-            <VvExpand
-              label={prefs.showAdvancedVoice ? 'Hide Advanced Voice Settings' : 'Show Advanced Voice Settings'}
-              hint="Audio Device Suggestions, No Audio Detected Warning, and more"
-              expanded={prefs.showAdvancedVoice}
-              testId="vv-advanced-voice-toggle"
-              onToggle={() => patch({ showAdvancedVoice: !prefs.showAdvancedVoice })}
-            />
-            {prefs.showAdvancedVoice ? (
-              <div className="vv-advanced-body">
-                <VvToggle
-                  label="Audio Device Suggestions"
-                  hint="Show suggested devices based on your system defaults."
-                  checked={prefs.advanced.deviceSuggestions}
-                  onChange={(v) => patchNested('advanced', { deviceSuggestions: v })}
-                />
-                <VvToggle
-                  label="No Audio Detected Warning"
-                  hint="Warn me when no audio is detected from my microphone."
-                  checked={prefs.advanced.noAudioWarning}
-                  onChange={(v) => patchNested('advanced', { noAudioWarning: v })}
-                />
-                <VvToggle
-                  label="Echo Cancellation"
-                  checked={prefs.advanced.echoCancellation}
-                  onChange={(v) => {
-                    patchNested('advanced', { echoCancellation: v });
-                    client?.setProcessing?.({ echoCancellation: v });
-                  }}
-                />
-                <VvToggle
-                  label="Noise Suppression"
-                  checked={prefs.advanced.noiseSuppression}
-                  onChange={(v) => {
-                    patchNested('advanced', { noiseSuppression: v });
-                    client?.setProcessing?.({ noiseSuppression: v });
-                  }}
-                />
-                <VvToggle
-                  label="Advanced Voice Activity"
-                  hint="Automatically adjust your input sensitivity."
-                  checked={prefs.advanced.autoGainControl}
-                  onChange={(v) => {
-                    patchNested('advanced', { autoGainControl: v });
-                    client?.setProcessing?.({ autoGainControl: v });
-                  }}
-                />
-                <VvSlider
-                  label={`Input Sensitivity — ${snapshot.sensitivity ?? 50}`}
-                  ariaLabel="Input Sensitivity"
-                  value={snapshot.sensitivity ?? 50}
-                  onChange={(v) => client?.setSensitivity?.(v)}
-                  testId="vv-sensitivity"
-                />
-                {!canSelectOutput ? (
-                  <p className="vv-row-hint">Output device selection is not supported by this browser.</p>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          {prefs.pushToTalk ? (
+            <label className="vv-field vv-field-full">
+              <span className="vv-row-label">Push to Talk Keybind</span>
+              <select
+                className="vv-select"
+                data-testid="vv-ptt-keybind"
+                value={prefs.pttKey || 'Space'}
+                onChange={(e) => {
+                  patch({ pttKey: e.target.value });
+                  client?.setPttKey?.(e.target.value);
+                }}
+              >
+                {['Space', 'V', 'B', 'C', 'F', 'G', 'Mouse4'].map((k) => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+              <span className="vv-row-hint">Hold this key while connected to talk.</span>
+            </label>
+          ) : null}
 
           <hr className="vv-rule" />
 
@@ -447,75 +328,11 @@ export default function VoiceVideoSettings({
               testId="vv-always-preview"
               onChange={(v) => patchNested('camera', { alwaysPreview: v })}
             />
-            <label className="vv-field vv-field-full">
-              <span className="vv-row-label">Camera</span>
-              {renderDeviceSelect(
-                videoInputId,
-                devices.videoinput || [],
-                (v) => setVideoInput(v),
-                'Default camera',
-                'vv-camera-select'
-              )}
-            </label>
             <p className="vv-help">
               Looking for more camera options?{' '}
               <span className="vv-link">Check out your system camera settings</span>
             </p>
 
-            <div className="vv-video-bg" data-testid="video-background-settings">
-              <h3 className="vv-subhead">Video Background</h3>
-              <label className="vv-field vv-field-full">
-                <span className="vv-row-label">Background</span>
-                <select
-                  className="vv-select"
-                  data-testid="video-bg-mode"
-                  value={bgMode}
-                  onChange={(e) => {
-                    const mode = e.target.value;
-                    if (mode === 'image' && !bgImage) {
-                      fileRef.current?.click();
-                      return;
-                    }
-                    setBgMode(mode);
-                    client?.setVideoBackground?.(mode, bgImage || '');
-                  }}
-                >
-                  <option value="none">None</option>
-                  <option value="blur">Blur</option>
-                  <option value="image">Custom image</option>
-                </select>
-              </label>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                hidden
-                aria-label="Upload background image"
-                onChange={(e) => {
-                  const file = e.target.files && e.target.files[0];
-                  if (file) {
-                    const url = URL.createObjectURL(file);
-                    setBgImage(url);
-                    setBgMode('image');
-                    client?.setVideoBackground?.('image', url);
-                  }
-                  e.target.value = '';
-                }}
-              />
-              {bgMode === 'image' && bgImage ? (
-                <button
-                  type="button"
-                  className="vv-secondary-btn"
-                  onClick={() => {
-                    setBgMode('none');
-                    setBgImage('');
-                    client?.setVideoBackground?.('none', '');
-                  }}
-                >
-                  Remove background
-                </button>
-              ) : null}
-            </div>
           </div>
         </>
       );
@@ -525,40 +342,6 @@ export default function VoiceVideoSettings({
       return (
         <>
           <h2 className="vv-title">Camera</h2>
-          <label className="vv-field vv-field-full">
-            <span className="vv-row-label">Camera</span>
-            {renderDeviceSelect(videoInputId, devices.videoinput || [], (v) => setVideoInput(v), 'Default camera', 'vv-camera-select')}
-          </label>
-          <div className="vv-advanced-voice">
-            <VvExpand
-              label={prefs.camera.showAdvanced ? 'Hide Advanced Settings' : 'Show Advanced Settings'}
-              expanded={!!prefs.camera.showAdvanced}
-              testId="vv-camera-advanced-toggle"
-              onToggle={() => patchNested('camera', { showAdvanced: !prefs.camera.showAdvanced })}
-            />
-            {prefs.camera.showAdvanced ? (
-              <div className="vv-advanced-body">
-                <VvToggle
-                  label="Always preview video"
-                  hint="Pops up preview modal every time you turn on video"
-                  checked={prefs.camera.alwaysPreview}
-                  onChange={(v) => patchNested('camera', { alwaysPreview: v })}
-                />
-                <label className="vv-field vv-field-full">
-                  <span className="vv-row-label">Camera Quality</span>
-                  <select
-                    className="vv-select"
-                    data-testid="vv-camera-quality"
-                    value={snapshot.camQuality || '720'}
-                    onChange={(e) => client?.setVideoQuality?.(e.target.value)}
-                  >
-                    <option value="720">720p</option>
-                    <option value="1080">1080p</option>
-                  </select>
-                </label>
-              </div>
-            ) : null}
-          </div>
           <div className="vv-camera-box vv-camera-box-tall" data-testid="vv-camera-page-box">
             {camStream ? (
               <VideoSurface stream={camStream} muted mirror className="vv-camera-video" />
@@ -578,47 +361,6 @@ export default function VoiceVideoSettings({
           <p className="vv-help">
             Looking for more camera options? <span className="vv-link">Check out your system camera settings</span>
           </p>
-          <div className="vv-video-bg" data-testid="video-background-settings">
-            <h3 className="vv-subhead">Video Background</h3>
-            <label className="vv-field vv-field-full">
-              <span className="vv-row-label">Background</span>
-              <select
-                className="vv-select"
-                data-testid="video-bg-mode"
-                value={bgMode}
-                onChange={(e) => {
-                  const mode = e.target.value;
-                  if (mode === 'image' && !bgImage) {
-                    fileRef.current?.click();
-                    return;
-                  }
-                  setBgMode(mode);
-                  client?.setVideoBackground?.(mode, bgImage || '');
-                }}
-              >
-                <option value="none">None</option>
-                <option value="blur">Blur</option>
-                <option value="image">Custom image</option>
-              </select>
-            </label>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              hidden
-              aria-label="Upload background image"
-              onChange={(e) => {
-                const file = e.target.files && e.target.files[0];
-                if (file) {
-                  const url = URL.createObjectURL(file);
-                  setBgImage(url);
-                  setBgMode('image');
-                  client?.setVideoBackground?.('image', url);
-                }
-                e.target.value = '';
-              }}
-            />
-          </div>
         </>
       );
     }

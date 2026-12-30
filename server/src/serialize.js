@@ -35,9 +35,6 @@ export function canViewProfile(viewerId, targetRow) {
   if (viewerId === targetRow.id) return true;
   const vis = targetRow.profile_visibility || 'everyone';
   if (vis === 'everyone') return true;
-  if (vis === 'friends') {
-    return !!db.prepare('SELECT 1 AS ok FROM friends WHERE user_id = ? AND friend_id = ?').get(viewerId, targetRow.id);
-  }
   if (vis === 'small_servers') {
     return !!db
       .prepare(

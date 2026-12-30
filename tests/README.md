@@ -179,7 +179,8 @@ Node lookup table (`tests/lib/net.mjs`).
     endpoints 404, no `REMINDER_FIRE`), pinned DMs/channels roundtrip via
     PATCH/GET/READY +
     invalid types 400, private profile visibility (`everyone` /
-    `small_servers` / `friends`, hidden bio/connections + self always sees),
+    `small_servers` only; `friends` rejected 400; hidden bio/connections +
+    self always sees),
     friend request note (trim, 140 cap, DTO + `FRIEND_REQUEST` WS), and the
     20MB upload cap (`>20MB` → 413 `File too large`). Tags: P7.
 25. **25-audit2** — audit-2 locks: announcement follow/crosspost VIEW
@@ -249,8 +250,8 @@ Node lookup table (`tests/lib/net.mjs`).
 31. **31-phase11** — phase-11 API: super reactions (normal add, super upgrade
     via query/body, `superCount`/`meSuper`/`superUsers`, WS `super` flag,
     normal re-add no downgrade, DELETE removes), friend-request privacy rule
-    (`everyone`/`server_members`/`friends_of_friends`, mutual/shared-guild
-    checks, invalid 400, `READY.friendRequestRule`), priority speaker
+    (`everyone`/`server_members` only; `friends_of_friends` rejected 400;
+    shared-guild check, invalid 400, `READY.friendRequestRule`), priority speaker
     (permission-gated self toggle, WS broadcast, non-holder ERROR, reset on
     leave/rejoin). Tags: P11.
 32. **32-frontend8** — frontend-8 UI: voice-message record with fake mic →

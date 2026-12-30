@@ -624,7 +624,7 @@ export function SecuritySection({ user, onLogout, onRefreshUser, toast }) {
 
 export function PrivacySection({ user, toast, onRefreshDms }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
-  const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
+  const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone');
   const [friendRequestRule, setFriendRequestRule] = useState(user.friendRequestRule || 'everyone');
   const [analyticsOptOut, setAnalyticsOptOut] = useState(!!user.analyticsOptOut);
   const [blocks, setBlocks] = useState([]);
@@ -723,27 +723,14 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
     }
   }
 
-  const [profilePrivacy, setProfilePrivacy] = useState(() => {
-    try {
-      const stored = storageGet('profile_privacy');
-      if (stored) return stored;
-      if (user.profileVisibility === 'friends') return 'friends_only';
-      if (user.profileVisibility === 'small_servers') return 'friends_small';
-      return 'friends_all';
-    } catch {
-      return 'friends_all';
-    }
-  });
+  const [profilePrivacy, setProfilePrivacy] = useState(() =>
+    user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone'
+  );
   const [shareProfileUpdates, setShareProfileUpdates] = useState(() => storageGet('share_profile_updates') !== '0');
 
   function saveProfilePrivacy(value) {
-    setProfilePrivacy(value);
-    try {
-      storageSet('profile_privacy', value);
-    } catch {
-      /* ignore */
-    }
-    const visibility = value === 'friends_only' ? 'friends' : value === 'friends_small' ? 'small_servers' : 'everyone';
+    const visibility = value === 'small_servers' ? 'small_servers' : 'everyone';
+    setProfilePrivacy(visibility);
     updateProfile({ profileVisibility: visibility }).catch(() => {});
     toast?.('Profile privacy updated', 'success');
   }
@@ -829,9 +816,8 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
       </p>
       <div className="gs-privacy-radio-group" role="radiogroup" aria-label="Profile Privacy" data-testid="profile-privacy-group">
         {[
-          ['friends_all', 'Friends & All Servers', 'Your full profile is visible to friends and any server you join.'],
-          ['friends_small', 'Friends & Small Servers Only', 'Your full profile is visible to friends and servers with 200 or fewer members. Everyone else sees a limited version.'],
-          ['friends_only', 'Friends Only', 'Your full profile is visible to friends. Everyone else sees a limited version.'],
+          ['everyone', 'Everyone', 'Anyone can see your full profile.'],
+          ['small_servers', 'People in my servers', 'Only people who share a server with you can see your full profile.'],
         ].map(([id, label, hint]) => (
           <label className={`gs-privacy-radio ${profilePrivacy === id ? 'active' : ''}`} key={id}>
             <input
@@ -897,7 +883,6 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
         >
           <option value="everyone">Everyone</option>
           <option value="server_members">Users in my servers</option>
-          <option value="friends_of_friends">Friends of friends</option>
         </select>
         <div className="settings-row-hint">
           People outside this rule can't send you friend requests.
@@ -922,8 +907,7 @@ export function PrivacySection({ user, toast, onRefreshDms }) {
           onChange={(e) => saveProfileVisibility(e.target.value)}
         >
           <option value="everyone">Everyone</option>
-          <option value="small_servers">People who share a server with me</option>
-          <option value="friends">Friends only</option>
+          <option value="small_servers">People in my servers</option>
         </select>
       </div>
 

@@ -262,8 +262,8 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     args.push(JSON.stringify(body.guildOrder.map(String)));
   }
   if (Object.prototype.hasOwnProperty.call(body, 'profileVisibility')) {
-    if (!['everyone', 'small_servers', 'friends'].includes(body.profileVisibility)) {
-      throw httpError(400, 'profileVisibility must be everyone, small_servers or friends');
+    if (!['everyone', 'small_servers'].includes(body.profileVisibility)) {
+      throw httpError(400, 'profileVisibility must be everyone or small_servers');
     }
     sets.push('profile_visibility = ?');
     args.push(body.profileVisibility);
@@ -324,8 +324,8 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     args.push(body.analyticsOptOut ? 1 : 0);
   }
   if (Object.prototype.hasOwnProperty.call(body, 'friendRequestRule')) {
-    if (!['everyone', 'server_members', 'friends_of_friends'].includes(body.friendRequestRule)) {
-      throw httpError(400, 'friendRequestRule must be everyone, server_members or friends_of_friends');
+    if (!['everyone', 'server_members'].includes(body.friendRequestRule)) {
+      throw httpError(400, 'friendRequestRule must be everyone or server_members');
     }
     sets.push('friend_request_rule = ?');
     args.push(body.friendRequestRule);

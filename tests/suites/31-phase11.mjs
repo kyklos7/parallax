@@ -137,31 +137,13 @@ export default async function phase11Suite({ world, browser: _browser, t }) {
     }
   });
 
-  await t.check('[P11] friend request privacy rule: everyone/server_members/friends_of_friends + READY', async () => {
+  await t.check('[P11] friend request privacy rule: everyone/server_members only + READY', async () => {
     const target = await registerUser(world, 'p11ft', 'P11 F Target');
     const outsider = await registerUser(world, 'p11fo', 'P11 F Outsider');
     const shared = await registerUser(world, 'p11fs', 'P11 F Shared');
     const f1 = await registerUser(world, 'p11f1', 'P11 F One');
-    const f2 = await registerUser(world, 'p11f2', 'P11 F Two');
-    const f3 = await registerUser(world, 'p11f3', 'P11 F Three');
     const guild = await createGuild(world, target, 'P11 Friends');
     await addMember(world, guild, target, shared);
-
-    // Build target↔f1 friendship and f2↔f1 friendship while rule is everyone.
-    const r1 = await api(world, '/api/friends/requests', {
-      method: 'POST',
-      token: f1.token,
-      body: { username: target.username },
-    });
-    eq(r1.status, 201, 'f1→target request');
-    eq((await api(world, `/api/friends/requests/${r1.data.id}/accept`, { method: 'POST', token: target.token, body: {} })).status, 200, 'target accepts f1');
-    const r2 = await api(world, '/api/friends/requests', {
-      method: 'POST',
-      token: f2.token,
-      body: { username: f1.username },
-    });
-    eq(r2.status, 201, 'f2→f1 request');
-    eq((await api(world, `/api/friends/requests/${r2.data.id}/accept`, { method: 'POST', token: f1.token, body: {} })).status, 200, 'f1 accepts f2');
 
     const bad = await api(world, '/api/users/@me', {
       method: 'PATCH',
@@ -170,6 +152,14 @@ export default async function phase11Suite({ world, browser: _browser, t }) {
     });
     eq(bad.status, 400, 'invalid friendRequestRule');
 
+    // friends_of_friends is no longer accepted.
+    const fof = await api(world, '/api/users/@me', {
+      method: 'PATCH',
+      token: target.token,
+      body: { friendRequestRule: 'friends_of_friends' },
+    });
+    eq(fof.status, 400, 'friends_of_friends rejected');
+
     const patchServer = await api(world, '/api/users/@me', {
       method: 'PATCH',
       token: target.token,
@@ -177,6 +167,13 @@ export default async function phase11Suite({ world, browser: _browser, t }) {
     });
     eq(patchServer.status, 200, 'set server_members rule');
     eq(patchServer.data.friendRequestRule, 'server_members', 'PATCH friendRequestRule');
+    const ws = await wsClient(world, target.token);
+    try {
+      const ready = ws.frames.find((f) => f.type === 'READY');
+      eq(ready?.data?.friendRequestRule, 'server_members', 'READY friendRequestRule');
+    } finally {
+      await ws.close();
+    }
 
     const den = await api(world, '/api/friends/requests', {
       method: 'POST',
@@ -192,46 +189,27 @@ export default async function phase11Suite({ world, browser: _browser, t }) {
     });
     eq(okShared.status, 201, 'shared-guild member allowed');
 
-    const patchFof = await api(world, '/api/users/@me', {
-      method: 'PATCH',
-      token: target.token,
-      body: { friendRequestRule: 'friends_of_friends' },
+    // A friend who does NOT share a server is denied under server_members.
+    const r1 = await api(world, '/api/friends/requests', {
+      method: 'POST',
+      token: f1.token,
+      body: { username: target.username },
     });
-    eq(patchFof.status, 200, 'set friends_of_friends rule');
-    const ws = await wsClient(world, target.token);
-    try {
-      const ready = ws.frames.find((f) => f.type === 'READY');
-      eq(ready?.data?.friendRequestRule, 'friends_of_friends', 'READY friendRequestRule');
-    } finally {
-      await ws.close();
-    }
+    eq(r1.status, 403, 'non-shared friend denied under server_members');
 
-    const okFof = await api(world, '/api/friends/requests', {
-      method: 'POST',
-      token: f2.token,
-      body: { username: target.username },
-    });
-    eq(okFof.status, 201, 'friend-of-friend allowed');
-    const deniedFof = await api(world, '/api/friends/requests', {
-      method: 'POST',
-      token: f3.token,
-      body: { username: target.username },
-    });
-    eq(deniedFof.status, 403, 'non-friends-of-friends denied');
-    includes(deniedFof.data?.error || '', 'friends of friends', 'friends_of_friends error');
-    const sharedDenied = await api(world, '/api/friends/requests', {
-      method: 'POST',
-      token: shared.token,
-      body: { username: target.username },
-    });
-    eq(sharedDenied.status, 403, 'shared guild no mutual denied under friends_of_friends');
     const back = await api(world, '/api/users/@me', {
       method: 'PATCH',
       token: target.token,
       body: { friendRequestRule: 'everyone' },
     });
     eq(back.status, 200, 'reset friendRequestRule everyone');
-    return 'server_members requires shared guild; friends_of_friends requires mutual; READY field; invalid 400';
+    const okBack = await api(world, '/api/friends/requests', {
+      method: 'POST',
+      token: outsider.token,
+      body: { username: target.username },
+    });
+    eq(okBack.status, 201, 'everyone rule allows outsider');
+    return 'server_members requires shared guild; friends_of_friends rejected 400; READY field; everyone allows all';
   });
 
   await t.check('[P11] priority speaker: permission-gated self toggle, broadcast, reset on leave/rejoin', async () => {

@@ -320,11 +320,9 @@ export function DataPrivacyPage({ user, toast }) {
   const [tab, setTab] = useState('sponsored');
   const [sponsored, setSponsored] = useLocalPref('sponsored_content_prefs', {});
   const [prefs, setPrefs] = useLocalPref('voice_e2e_prefs', {});
-  const [profilePrivacy, setProfilePrivacy] = useState(() => {
-    if (user.profileVisibility === 'friends') return 'friends_only';
-    if (user.profileVisibility === 'small_servers') return 'friends_small';
-    return 'friends_all';
-  });
+  const [profilePrivacy, setProfilePrivacy] = useState(() =>
+    user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone'
+  );
   const [shareProfile, setShareProfile] = useLocalPref('share_profile_updates', true);
 
   const TABS = [
@@ -335,7 +333,7 @@ export function DataPrivacyPage({ user, toast }) {
 
   async function saveProfilePrivacy(value) {
     setProfilePrivacy(value);
-    const visibility = value === 'friends_only' ? 'friends' : value === 'friends_small' ? 'small_servers' : 'everyone';
+    const visibility = value === 'small_servers' ? 'small_servers' : 'everyone';
     try {
       await updateProfile({ profileVisibility: visibility });
       toast?.('Profile privacy updated', 'success');
@@ -380,27 +378,19 @@ export function DataPrivacyPage({ user, toast }) {
           <div className="settings-subhead">Share my full profile with</div>
           <Radio
             name="profile-privacy"
-            label="Friends & All Servers"
-            hint="Your full profile is visible to friends and any server you join."
-            checked={profilePrivacy === 'friends_all'}
-            onChange={() => saveProfilePrivacy('friends_all')}
-            testId="profile-privacy-friends_all"
+            label="Everyone"
+            hint="Anyone can see your full profile."
+            checked={profilePrivacy === 'everyone'}
+            onChange={() => saveProfilePrivacy('everyone')}
+            testId="profile-privacy-everyone"
           />
           <Radio
             name="profile-privacy"
-            label="Friends & Small Servers Only"
-            hint="Your full profile is visible to friends and any server you join with 200 or fewer members. Everyone else sees a limited version."
-            checked={profilePrivacy === 'friends_small'}
-            onChange={() => saveProfilePrivacy('friends_small')}
-            testId="profile-privacy-friends_small"
-          />
-          <Radio
-            name="profile-privacy"
-            label="Friends Only"
-            hint="Your full profile is visible to friends. Everyone else sees a limited version."
-            checked={profilePrivacy === 'friends_only'}
-            onChange={() => saveProfilePrivacy('friends_only')}
-            testId="profile-privacy-friends_only"
+            label="People in my servers"
+            hint="Only people who share a server with you can see your full profile."
+            checked={profilePrivacy === 'small_servers'}
+            onChange={() => saveProfilePrivacy('small_servers')}
+            testId="profile-privacy-small_servers"
           />
           <Toggle
             label="Share when I update my profile"
@@ -438,7 +428,7 @@ export function MessagingPermissionsPage({ user, toast }) {
   const [allowDms, setAllowDms] = useState(user.allowDms || 'everyone');
   const [allowRequests, setAllowRequests] = useLocalPref('dm_requests_enabled', true);
   const [friendRule, setFriendRule] = useState(user.friendRequestRule || 'everyone');
-  const [friendPrefs, setFriendPrefs] = useLocalPref('friend_request_prefs', { everyone: true, friendsOfFriends: true, serverMembers: true, personalized: false });
+  const [friendPrefs, setFriendPrefs] = useLocalPref('friend_request_prefs', { everyone: true, serverMembers: true, personalized: false });
 
   async function saveAllowDms(value) {
     setAllowDms(value);
@@ -551,20 +541,12 @@ export function MessagingPermissionsPage({ user, toast }) {
             }}
           />
           <Toggle
-            label="Friend of friends"
-            checked={friendPrefs.friendsOfFriends !== false}
-            onChange={(v) => {
-              setFriendPrefs({ ...friendPrefs, friendsOfFriends: v });
-              if (v && !friendPrefs.everyone) saveFriendRule('friends_of_friends');
-            }}
-          />
-          <Toggle
-            label="Server members"
+            label="Users in my servers"
             hint="Server members can only send you friend requests from servers where you also allow Direct Messages."
             checked={friendPrefs.serverMembers !== false}
             onChange={(v) => {
               setFriendPrefs({ ...friendPrefs, serverMembers: v });
-              if (!v && !friendPrefs.everyone && !friendPrefs.friendsOfFriends) saveFriendRule('server_members');
+              if (!v && !friendPrefs.everyone) saveFriendRule('server_members');
             }}
           />
           <Toggle

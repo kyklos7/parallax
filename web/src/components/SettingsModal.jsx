@@ -179,7 +179,7 @@ function AccountSection({
   const [displayName, setDisplayName] = useState(user.displayName || '');
   const [pronouns, setPronouns] = useState(user.pronouns || '');
   const [bio, setBio] = useState(user.bio || '');
-  const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility || 'everyone');
+  const [profileVisibility, setProfileVisibility] = useState(user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone');
   const [statusText, setStatusText] = useState(user.customStatus?.text || '');
   const [statusEmoji, setStatusEmoji] = useState(user.customStatus?.emoji || '');
   const [statusExpiry, setStatusExpiry] = useState(0);
@@ -194,7 +194,7 @@ function AccountSection({
     setDisplayName(user.displayName || '');
     setPronouns(user.pronouns || '');
     setBio(user.bio || '');
-    setProfileVisibility(user.profileVisibility || 'everyone');
+    setProfileVisibility(user.profileVisibility === 'small_servers' ? 'small_servers' : 'everyone');
     setStatusText(user.customStatus?.text || '');
     setStatusEmoji(user.customStatus?.emoji || '');
     setStatusExpiry(0);
@@ -417,8 +417,7 @@ function AccountSection({
           onChange={(e) => setProfileVisibility(e.target.value)}
         >
           <option value="everyone">Everyone</option>
-          <option value="small_servers">People who share a server with me</option>
-          <option value="friends">Friends only</option>
+          <option value="small_servers">People in my servers</option>
         </select>
         <div className="settings-row-hint">Controls who can see your bio and connections.</div>
       </div>

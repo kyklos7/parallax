@@ -230,14 +230,13 @@ export default async function phase7Suite({ world, browser: _browser, t }) {
       await assertHidden(F, 'friend@small_servers');
       await assertHidden(N, 'neither@small_servers');
 
-      // friends: only accepted friends (F) + self.
-      eq((await patchMe(world, T, { profileVisibility: 'friends' })).status, 200, 'set visibility friends');
-      await assertVisible(T, 'self@friends');
-      await assertVisible(F, 'friend@friends');
-      await assertHidden(S, 'shared@friends');
-      await assertHidden(N, 'neither@friends');
+      // 'friends' is no longer a valid profile visibility value.
+      eq((await patchMe(world, T, { profileVisibility: 'friends' })).status, 400, 'friends visibility rejected');
+      // people-in-my-servers is the only restricted level; friends who do not
+      // share a server still cannot see the full profile.
+      await assertHidden(F, 'friend-no-shared@small_servers');
 
-      return 'everyone=all; small_servers=shared only; friends=friends only; self always sees; hidden bio/connections';
+      return 'everyone=all; small_servers=shared only; friends rejected 400; self always sees; hidden bio/connections';
     });
 
     await t.check('[P7] friend request note trimmed, truncated to 140, in DTO and WS', async () => {

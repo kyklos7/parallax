@@ -367,15 +367,15 @@ export default async function frontend5UiSuite({ world, browser, t }) {
       await openSettings(tp.page);
       // Profile visibility + bio/status moved to the Profiles pane (settings IA overhaul).
       await tp.page.click('.settings-nav-item:has-text("Profiles")');
-      await tp.page.selectOption('#settings-profile-visibility', 'friends');
+      await tp.page.selectOption('#settings-profile-visibility', 'small_servers');
       await tp.page.click('.settings-save-row button[type="submit"]');
       let me = null;
       for (let i = 0; i < 40; i++) {
         me = await api(world, '/api/users/@me', { token: target.token });
-        if (me.data.profileVisibility === 'friends') break;
+        if (me.data.profileVisibility === 'small_servers') break;
         await sleep(250);
       }
-      eq(me.data.profileVisibility, 'friends', 'profileVisibility saved from settings');
+      eq(me.data.profileVisibility, 'small_servers', 'profileVisibility saved from settings');
     } finally {
       await tp.ctx.close();
     }

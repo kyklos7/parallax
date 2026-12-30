@@ -947,6 +947,18 @@ if (db.pragma('user_version', { simple: true }) < 33) {
   db.pragma('foreign_keys = ON');
 }
 
+// v38: profile visibility is everyone | small_servers (friends collapsed to
+// shared-server) and friend request rule is everyone | server_members
+// (friends_of_friends collapsed to server_members).
+if (db.pragma('user_version', { simple: true }) < 38) {
+  const migrate = db.transaction(() => {
+    db.exec("UPDATE users SET profile_visibility = 'small_servers' WHERE profile_visibility = 'friends'");
+    db.exec("UPDATE users SET friend_request_rule = 'server_members' WHERE friend_request_rule = 'friends_of_friends'");
+    db.pragma('user_version = 38');
+  });
+  migrate();
+}
+
 // v34: Track real member activity for the Members screen/prune (last_active_at).
 if (db.pragma('user_version', { simple: true }) < 34) {
   const migrate = db.transaction(() => {

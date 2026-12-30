@@ -75,14 +75,6 @@ router.post('/api/friends/requests', authRequired, (req, res) => {
       )
       .get(req.user.id, target.id);
     if (!shared) throw httpError(403, 'This user only accepts friend requests from server members');
-  } else if (rule === 'friends_of_friends') {
-    const fof = db
-      .prepare(
-        `SELECT 1 AS ok FROM friends f1 JOIN friends f2 ON f1.friend_id = f2.friend_id
-         WHERE f1.user_id = ? AND f2.user_id = ? LIMIT 1`
-      )
-      .get(req.user.id, target.id);
-    if (!fof) throw httpError(403, 'This user only accepts friend requests from friends of friends');
   }
 
   const now = Date.now();

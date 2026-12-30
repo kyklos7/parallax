@@ -706,7 +706,7 @@ function OverviewTab({ guild, myPerms, onGuildSaved, toast, reloadGuild, mode = 
 // Roles
 // ---------------------------------------------------------------------------
 
-function RolesTab({ guild, myPerms, toast, reloadGuild }) {
+function RolesTab({ guild, user, myPerms, toast, reloadGuild }) {
   const canManage = hasPerm(myPerms, 28);
   const [roles, setRoles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -4092,7 +4092,7 @@ export default function GuildSettingsModal({ guild, user, onClose, reloadGuild, 
     } else if (section === 'discovery') {
       content = <OverviewTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} onGuildSaved={() => onGuildUpdate?.()} mode="discovery" />;
     } else if (section === 'roles') {
-      content = <RolesTab guild={g} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
+      content = <RolesTab guild={g} user={user} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'members') {
       content = <MembersTab guild={g} user={user} myPerms={myPerms} toast={toast} reloadGuild={reload} />;
     } else if (section === 'bans') {

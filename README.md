@@ -73,9 +73,19 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   `GET /api/auth/google/status` reports `{configured}`). Redirect URI is
   `https://parallax-api.kyklos.dev/api/auth/google/callback` (the API host — the web host is
   static Pages). State is a random server-side value with a short TTL. Accounts link by verified
-  Google email; new Google accounts are created verified with a derived username; a signed-in
-  user can connect/unlink Google from account settings, and unlinking is refused if it would
-  leave the account without any auth method. Full detail: [`AUTH_MAIL.md`](AUTH_MAIL.md).
+  Google email; a brand-new Google identity does **not** auto-create a user: the callback
+  mints a single-use 15-minute signup ticket and redirects to `/finish-signup?ticket=`, where
+  the user picks a username and display name (`POST /api/auth/google/complete`); the resulting
+  account is created verified. A signed-in user can connect/unlink Google from account
+  settings, and unlinking is refused if it would leave the account without any auth method.
+  Full detail: [`AUTH_MAIL.md`](AUTH_MAIL.md).
+- **Device-based account association:** the web client keeps a random `parallax_device_id`
+  in localStorage and sends it as `X-Device-Id` on every API call; sign-in records
+  `(user_id, device_id)` in `user_devices` (migration v43). Moderation follows the device:
+  banning, kicking or timing out a member applies to every account reachable through shared
+  devices (up to 2 hops, capped at 20 accounts), skipping the actor, never escalating past
+  the actor's rank, and recording `associatedAccounts: n` on the primary audit entry. The
+  device id is **client-asserted** and is not a security boundary; it is a moderation aid.
 - Existing accounts were backfilled `email_verified = 1` by migration v26; bots are exempt.
 - **No phone verification anywhere.**
 

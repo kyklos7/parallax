@@ -537,13 +537,14 @@ export default async function final10Suite({ world, browser, t }) {
       await p.page.waitForSelector('[data-testid="edit-profile-fields"]', { timeout: 10000 });
       const cols = await p.page.evaluate(() => {
         const wrap = document.querySelector('.edit-profile-columns');
+        const wrapRect = wrap.getBoundingClientRect();
         const fields = document.querySelector('[data-testid="edit-profile-fields"]').getBoundingClientRect();
         const preview = document.querySelector('[data-testid="edit-profile-preview"]').getBoundingClientRect();
         const widgets = document.querySelector('[data-testid="edit-profile-widgets"]').getBoundingClientRect();
         return {
           template: getComputedStyle(wrap).gridTemplateColumns.split(' ').length,
           previewRight: preview.left >= fields.right - 2,
-          widgetsSpan: widgets.left <= fields.left + 2 && Math.abs(widgets.width - fields.width) < 4,
+          widgetsSpan: widgets.left <= fields.left + 2 && Math.abs(widgets.width - wrapRect.width) < 4,
         };
       });
       eq(cols.template, 2, `profiles columns: ${cols.template}`);
@@ -553,6 +554,125 @@ export default async function final10Suite({ world, browser, t }) {
     } finally {
       await p.ctx.close();
     }
+  });
+
+  await t.check('[F10b] BJ: device-associated accounts are moderated together (ban/kick/timeout), never escalated, actor skipped', async () => {
+    // Helper: register a user on a given client-asserted device id.
+    const account = async (prefix, deviceId) => {
+      const username = `qa_${prefix}_${world.tag}`.slice(0, 32);
+      const email = `${prefix}_${world.tag}@example.com`.toLowerCase();
+      const res = await api(world, '/api/auth/register', {
+        method: 'POST',
+        body: { username, email, displayName: `QA ${prefix} ${world.tag}`, password: 'qa-password-123' },
+        headers: deviceId ? { 'X-Device-Id': deviceId } : {},
+      });
+      assert([201, 409].includes(res.status), `register ${prefix}: ${res.status} ${res.text.slice(0, 120)}`);
+      return { username, email, password: 'qa-password-123', token: null, id: null };
+    };
+    const loginOnDevice = async (user, deviceId) => {
+      const res = await api(world, '/api/auth/login', {
+        method: 'POST',
+        body: { login: user.email, password: user.password },
+        headers: deviceId ? { 'X-Device-Id': deviceId } : {},
+      });
+      eq(res.status, 200, `login ${user.username}: ${res.status}`);
+      user.token = res.data.token;
+      user.id = res.data.user.id;
+      return user;
+    };
+    const verify = async (user) => {
+      // verify via QA mailbox (same helper the test lib uses)
+      const { verifyEmailViaMailbox } = await import('../lib/helpers.mjs');
+      await verifyEmailViaMailbox(world, user.email);
+    };
+    const deviceA = `bj-device-a-${world.tag}`;
+    const deviceB = `bj-device-b-${world.tag}`;
+
+    // Target + three accounts on the same device; one account only on a
+    // shared second device (2-hop closure); one unrelated control account.
+    const owner = await registerUser(world, 'f10bj_own', 'F10b BJ Owner');
+    const targetReg = await account('f10bj_t', deviceA);
+    await verify(targetReg);
+    const target = await loginOnDevice(targetReg, deviceA);
+    const alt1Reg = await account('f10bj_a', deviceA);
+    await verify(alt1Reg);
+    const alt1 = await loginOnDevice(alt1Reg, deviceA);
+    const alt2Reg = await account('f10bj_b', deviceA);
+    await verify(alt2Reg);
+    const alt2 = await loginOnDevice(alt2Reg, deviceA);
+    // alt2 also carried deviceB, so alt3 (deviceB only) joins through 2 hops.
+    const alt3Reg = await account('f10bj_c', deviceB);
+    await verify(alt3Reg);
+    const alt3 = await loginOnDevice(alt3Reg, deviceB);
+    const alt3relog = await loginOnDevice(alt3Reg, deviceB); // ensures deviceB recorded
+    void alt3relog;
+    const relink = await api(world, '/api/auth/login', {
+      method: 'POST',
+      body: { login: alt2.email, password: alt2.password },
+      headers: { 'X-Device-Id': deviceB },
+    });
+    eq(relink.status, 200, 'alt2 login on deviceB');
+    const control = await registerUser(world, 'f10bj_x', 'F10b BJ Control');
+
+    const guild = await createGuild(world, owner, 'F10b BJ');
+    const invite = await api(world, `/api/guilds/${guild.id}/invites`, {
+      method: 'POST', token: owner.token, body: { channelId: guild.generalId },
+    });
+    eq(invite.status, 201, 'invite');
+    const join = async (u) => {
+      const r = await api(world, `/api/invites/${invite.data.code}`, { method: 'POST', token: u.token, body: {} });
+      eq(r.status, 200, `join ${u.username}: ${r.status}`);
+    };
+    for (const u of [target, alt1, alt2, alt3, control]) await join(u);
+
+    // 1) timeout on target also times out associated members (2-hop) and leaves control alone.
+    const until = Date.now() + 120000;
+    const tmo = await api(world, `/api/guilds/${guild.id}/members/${target.id}`, {
+      method: 'PATCH', token: owner.token, body: { timeoutUntil: until },
+    });
+    eq(tmo.status, 200, `timeout status ${tmo.status}`);
+    const members = await api(world, `/api/guilds/${guild.id}/members`, { token: owner.token });
+    const byId = new Map((members.data || []).map((m) => [m.user.id, m]));
+    const timed = (u) => byId.get(u.id) && byId.get(u.id).timeoutUntil > Date.now();
+    assert(timed(target), 'target not timed out');
+    assert(timed(alt1) && timed(alt2), 'same-device accounts not timed out');
+    assert(timed(alt3), '2-hop associated account not timed out');
+    assert(!timed(control), 'control account was timed out');
+
+    // 2) kick target also kicks associated members, never the control account.
+    const kick = await api(world, `/api/guilds/${guild.id}/members/${target.id}`, {
+      method: 'DELETE', token: owner.token,
+    });
+    eq(kick.status, 204, `kick status ${kick.status}`);
+    const afterKick = await api(world, `/api/guilds/${guild.id}/members`, { token: owner.token });
+    const ids = new Set((afterKick.data || []).map((m) => m.user.id));
+    assert(!ids.has(target.id) && !ids.has(alt1.id) && !ids.has(alt2.id) && !ids.has(alt3.id), 'associated accounts still members after kick');
+    assert(ids.has(control.id), 'control account was kicked');
+
+    // 3) audit trail carries associatedAccounts on the primary entry.
+    const audit = await api(world, `/api/guilds/${guild.id}/audit-logs?limit=100`, { token: owner.token });
+    const actionOf = (e) => e.action || e.actionType || '';
+    const targetOf = (e) => e.targetId || e.target_id || null;
+    const kickEntries = (audit.data || []).filter((e) => actionOf(e) === 'MEMBER_KICK' && targetOf(e) === target.id);
+    assert(kickEntries.length >= 1, `no MEMBER_KICK audit entry for target: ${JSON.stringify((audit.data || []).map(actionOf).slice(0, 20))}`);
+    const primary = kickEntries.find((e) => (e.changes && e.changes.associatedAccounts >= 4) || (e.changes && e.changes.associatedAccounts));
+    assert(primary, `audit missing associatedAccounts: ${JSON.stringify(kickEntries).slice(0, 300)}`);
+
+    // 4) ban reaches associated accounts and non-members too; actor never banned.
+    const guestReg = await account('f10bj_g', deviceA);
+    await verify(guestReg);
+    const guest = await loginOnDevice(guestReg, deviceA);
+    const ban = await api(world, `/api/guilds/${guild.id}/bans/${target.id}`, {
+      method: 'PUT', token: owner.token, body: { reason: `bj-${world.tag}` },
+    });
+    eq(ban.status, 204, `ban status ${ban.status}`);
+    const banList = await api(world, `/api/guilds/${guild.id}/bans`, { token: owner.token });
+    const bannedIds = new Set((banList.data || []).map((b) => b.user.id));
+    assert(bannedIds.has(target.id) && bannedIds.has(alt1.id) && bannedIds.has(alt2.id) && bannedIds.has(alt3.id), 'associated accounts not banned');
+    assert(bannedIds.has(guest.id), 'associated non-member was not banned');
+    assert(!bannedIds.has(control.id), 'control account banned');
+    assert(!bannedIds.has(owner.user.id), 'actor banned itself');
+    return `device closure: target ${target.id} → ${bannedIds.size} banned (incl. 2-hop + non-member), control/actor untouched, audit associatedAccounts present (closure cap 20 in server/src/devices.js)`;
   });
 
   await t.check('[F10b] POST /api/auth/refresh returns fresh token with same sid; old token stays valid; bot 403', async () => {

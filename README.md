@@ -187,8 +187,10 @@ node tests/ui-tour.mjs           # screenshot tour
 ```
 
 Baseline: **344 passed, 1 skipped** (345 checks; the skip is a known conditional check, e.g. DM voice when unavailable).
-Browser suites can flake under load; re-run the failing suite alone with `QA_ONLY=NN` before
-treating it as a regression. Reports and screenshots land in `tests/artifacts/` (gitignored):
+Browser suites wait on DOM/API conditions (`waitGatewayReady`, `waitMemberRow`,
+`waitForCondition` in `tests/lib/helpers.mjs`) rather than fixed sleeps; suite 27 records
+toasts with a `MutationObserver` so auto-dismiss does not race the assertion. If a suite
+fails, re-run it alone with `QA_ONLY=NN` before treating it as a regression. Reports and screenshots land in `tests/artifacts/` (gitignored):
 `results.json`, `layout-report.json`, `latency-report.json`, `a11y-report.json`,
 `cross-browser-report.json`, `load-report.json`. Per-suite coverage is documented in
 [`tests/README.md`](tests/README.md).

@@ -338,6 +338,11 @@ export default async function frontend8Suite({ world, browser, t }) {
       assert(!/Hardware Acceleration|hardware-accel/i.test(advText), 'Advanced hardware/about removed');
       includes(advText.toLowerCase(), 'language & time', 'Language & Time moved into Advanced');
       assert(await p.page.locator('[data-testid="language-select"]').isVisible(), 'language control available in Advanced');
+      // AJ: no developer settings in Advanced (Developer Tools subhead, Show IDs, Debug info).
+      for (const needle of ['Developer Tools', 'Show IDs', 'Debug info']) {
+        assert(!advText.includes(needle), `Advanced still shows "${needle}"`);
+      }
+      assert(!(await p.page.locator('.settings-content').innerText()).includes('Parallax web'), 'Advanced debug app block removed');
       await p.page.click('.settings-nav-item:has-text("System")');
       await p.page.waitForTimeout(300);
       assert(!(await p.page.locator('.settings-content').innerText()).includes('Hardware Acceleration'), 'System hardware accel toggle removed');

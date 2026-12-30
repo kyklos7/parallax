@@ -148,8 +148,9 @@ Node lookup table (`tests/lib/net.mjs`).
     DM header presence, unread badge + read ack (`PUT /api/channels/:id/read`
     + `CHANNEL_ACK` WS), group DM create/add/remove/rename/leave via UI,
     block/unblock via UI, logout POSTs `/api/auth/logout` + token rejected,
-    in-app 401 routes to `/login`. Tags: B1, B2, B3, B5, B7, B8, H10, E22,
-    A3, H2, K2.
+    in-app 401 routes to `/login`; Friends kebab menu has Blocked and no
+    Message Requests entry (no requests tab). Tags: B1, B2, B3, B5, B7, B8,
+    H10, E22, A3, H2, K2.
 19. **19-mobile-deeper** — 360×800 shell/composer-in-viewport/no overflow,
     drawer + backdrop close, member sheet, bottom tabs; 390×844 drawer channel
     switch + send message from mobile composer; pointer long-press opens the
@@ -266,7 +267,8 @@ Node lookup table (`tests/lib/net.mjs`).
     zoom/download; event RSVP No + sidebar Upcoming Events; rules 403 gate
     + Agree & Continue; scroll-to-bottom lock in the rules gate (long rules
     disabled until scrolled, short rules immediately enabled); rules gate shown
-    at invite join time before the channel. Tags: F8.
+    at invite join time before the channel; no developer settings in Advanced
+    (no Developer Tools subhead, Show IDs or Debug info). Tags: F8.
 33. **33-final-ui** — frontend-10 final checks: voice safety code identical for
     two peers and changes when a third joins; voice Region: Automatic + RTT/
     Jitter/Loss stats and mic/speaker test controls; event recurrence

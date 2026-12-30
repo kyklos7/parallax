@@ -502,9 +502,6 @@ export const revokeAuthorizedApp = (id) => api(`/api/users/@me/authorized-apps/$
 export const revokeAllAuthorizedApps = () => api('/api/users/@me/authorized-apps', { method: 'DELETE' });
 
 // Message requests
-export const fetchMessageRequests = () => api('/api/message-requests');
-export const acceptMessageRequest = (id) => api(`/api/message-requests/${id}/accept`, { method: 'POST', body: {} });
-export const ignoreMessageRequest = (id) => api(`/api/message-requests/${id}/ignore`, { method: 'POST', body: {} });
 
 export const fetchGuildTheme = (guildId) => api(`/api/guilds/${guildId}/theme`);
 

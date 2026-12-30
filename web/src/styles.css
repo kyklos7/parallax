@@ -8100,20 +8100,6 @@ html[data-density='spacious'] .member-row {
   margin: 8px 0 10px;
 }
 
-.debug-pre {
-  max-height: 260px;
-  overflow: auto;
-  margin: 8px 0 0;
-  padding: 10px;
-  border-radius: 6px;
-  background: var(--input-bg);
-  color: var(--muted-2);
-  font-family: var(--mono);
-  font-size: 11px;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
 .appearance-settings input[type='range'] {
   width: 100%;
   accent-color: var(--blurple);
@@ -8765,7 +8751,7 @@ html[data-streamer='true'] .no-guild-user span {
 .avatar-crop-zoom { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--muted-2); }
 .avatar-crop-zoom input { flex: 1; }
 
-/* Friends sort + message requests + threads inbox */
+/* Friends sort + threads inbox */
 .friends-sort { height: 34px; padding: 0 8px; border-radius: 6px; background: var(--modal); color: var(--text); border: 1px solid var(--border); font-family: inherit; font-size: 13px; }
 .threads-inbox-modal { width: min(640px, 95vw); max-width: 640px; max-height: 78vh; display: flex; flex-direction: column; }
 .threads-inbox-head { display: flex; align-items: center; justify-content: space-between; }

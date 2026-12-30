@@ -77,12 +77,18 @@ export default async function friendsDmsUiSuite({ world, browser, t }) {
         (await pageA.locator('.context-menu-item', { hasText: 'Blocked' }).count()) >= 1,
         'Blocked tab moved to the Friends kebab menu'
       );
+      const menuItems = await pageA.locator('.context-menu-item').allInnerTexts();
+      assert(
+        !menuItems.some((x) => /Message Request/i.test(x)),
+        `Message Requests still in Friends menu: ${menuItems.join(' | ')}`
+      );
+      eq(await pageA.locator('.friends-tab', { hasText: /Requests/i }).count(), 0, 'no requests tab');
       await pageA.keyboard.press('Escape');
       assert(await pageA.locator('.dm-sidebar').isVisible(), 'DM sidebar not visible on Friends');
       await pageA.click('.friends-tab:has-text("All")');
       await pageA.locator('.friend-row', { hasText: B.displayName }).waitFor({ timeout: 10000 });
       await pageA.locator('.friend-row', { hasText: C.displayName }).waitFor({ timeout: 10000 });
-      return `tabs: ${tabs.map((s) => s.replace(/\s+/g, ' ').trim()).join(' | ')}`;
+      return `tabs: ${tabs.map((s) => s.replace(/\s+/g, ' ').trim()).join(' | ')}; kebab: ${menuItems.join(', ')}`;
     });
 
     await t.check('[B1] add friend by username via UI (outgoing request)', async () => {

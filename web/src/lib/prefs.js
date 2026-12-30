@@ -146,7 +146,6 @@ export const DEFAULT_PREFS = {
   highContrast: false,
   reduceMotion: false,
   appIcon: 'default',
-  advanced: { showIds: false },
 };
 
 export const APP_ICONS = [
@@ -192,7 +191,6 @@ export function loadAppearancePrefs() {
       ...DEFAULT_PREFS,
       ...parsed,
       colors: parsed.colors && typeof parsed.colors === 'object' ? parsed.colors : {},
-      advanced: { ...DEFAULT_PREFS.advanced, ...(parsed.advanced || {}) },
     };
   } catch {
     return { ...DEFAULT_PREFS, colors: {} };
@@ -305,8 +303,6 @@ export function applyAppearancePrefs(prefs, theme) {
   root.dataset.contrast = p.highContrast ? 'high' : 'normal';
   root.dataset.reduceMotion = p.reduceMotion ? 'true' : 'false';
   applyAppIcon(p.appIcon);
-  // Advanced debug hooks
-  root.dataset.devIds = p.advanced && p.advanced.showIds ? 'true' : 'false';
 }
 
 export function exportTheme(prefs) {

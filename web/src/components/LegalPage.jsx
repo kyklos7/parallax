@@ -74,7 +74,7 @@ const PAGES = {
       {
         heading: 'Bugs and feature feedback',
         body: [
-          'Open an issue at https://github.com/kyklos7/parallax/issues with what you did, what you expected and what happened. Screenshots or the debug block from User Settings → Advanced → Debug info help a lot.',
+          'Open an issue at https://github.com/kyklos7/parallax/issues with what you did, what you expected and what happened. Screenshots help a lot.',
         ],
       },
       {

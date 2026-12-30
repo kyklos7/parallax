@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Avatar from '../Avatar.jsx';
 import {
   CloseIcon,
@@ -14,11 +14,8 @@ import ContextMenu from './ContextMenu.jsx';
 import { useLongPress } from '../lib/touch.js';
 import {
   acceptFriendRequest,
-  acceptMessageRequest,
   blockUser,
   declineFriendRequest,
-  fetchMessageRequests,
-  ignoreMessageRequest,
   removeFriend,
   sendFriendRequestWithNote,
   unblockUser,
@@ -214,39 +211,20 @@ export default function FriendsView({
   onToast,
   navigateDiscover,
 }) {
-  const [tab, setTab] = useState(initialTab || 'friends');
+  const [tab, setTab] = useState(() => (TABS.some((t) => t.id === initialTab) ? initialTab : 'friends'));
   const [addOpen, setAddOpen] = useState(false);
   const [menu, setMenu] = useState(null);
   const [friendsMenu, setFriendsMenu] = useState(null);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
-  const [messageRequests, setMessageRequests] = useState([]);
-  const [requestsLoaded, setRequestsLoaded] = useState(false);
   const [addName, setAddName] = useState('');
   const [addNote, setAddNote] = useState('');
   const [addBusy, setAddBusy] = useState(false);
   const [addMessage, setAddMessage] = useState(null);
 
   useEffect(() => {
-    if (initialTab) setTab(initialTab);
+    if (TABS.some((t) => t.id === initialTab)) setTab(initialTab);
   }, [initialTab]);
-
-  const loadMessageRequests = useCallback(async () => {
-    try {
-      const res = await fetchMessageRequests();
-      const list = Array.isArray(res) ? res : (res && res.requests) || [];
-      setMessageRequests(list);
-    } catch {
-      setMessageRequests([]);
-    } finally {
-      setRequestsLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (tab !== 'requests') return;
-    loadMessageRequests();
-  }, [tab, loadMessageRequests]);
 
   const friends = data.friends || [];
   const incoming = data.incoming || [];
@@ -258,10 +236,9 @@ export default function FriendsView({
       online: friends.filter((f) => (f.status || f.user?.presence || 'offline') !== 'offline').length,
       all: friends.length,
       pending: incoming.length + outgoing.length,
-      requests: messageRequests.length,
       blocked: blocks.length,
     }),
-    [friends, incoming, outgoing, blocks, messageRequests]
+    [friends, incoming, outgoing, blocks]
   );
 
   const filtered = useMemo(() => {
@@ -355,19 +332,6 @@ export default function FriendsView({
       }
       return null;
     }
-    if (tab === 'requests') {
-      if (loading || !requestsLoaded) return <div className="friends-empty">Loading message requests…</div>;
-      if (!messageRequests.length) {
-        return (
-          <div className="friends-empty">
-            <ParallaxMark size={48} />
-            <h3>No message requests</h3>
-            <p>DMs from people you don't share a server with land here for you to accept or ignore.</p>
-          </div>
-        );
-      }
-      return null;
-    }
     if (tab === 'blocked') {
       return blocks.length ? null : (
         <div className="friends-empty">
@@ -444,11 +408,6 @@ export default function FriendsView({
                     label: 'Blocked',
                     icon: <CloseIcon size={16} />,
                     onClick: () => setTab('blocked'),
-                  },
-                  {
-                    label: 'Message Requests',
-                    icon: <ReplyIcon size={16} />,
-                    onClick: () => setTab('requests'),
                   },
                 ],
               });
@@ -588,62 +547,6 @@ export default function FriendsView({
                 {tab === 'friends' && onlineFriends.length < friends.length ? (
                   <div className="friends-group-title">All Friends — {friends.length}</div>
                 ) : null}
-                {tab === 'requests' ? (
-                  messageRequests.map((req) => {
-                    const other = req.user || req.from || req.sender || req.recipient || { username: 'unknown' };
-                    const name = other.displayName || other.username || 'Unknown';
-                    return (
-                      <div className="friend-row" key={req.id || req.channelId} data-testid="message-request-row">
-                        <Avatar user={other} size={40} status={other.presence || 'offline'} />
-                        <div className="friend-row-text">
-                          <div className="friend-row-name">{name}</div>
-                          <div className="friend-row-handle">@{other.username} · wants to message you</div>
-                          {req.preview || req.lastMessage ? (
-                            <div className="friend-request-note">“{String(req.preview || req.lastMessage).slice(0, 120)}”</div>
-                          ) : null}
-                        </div>
-                        <div className="friend-row-actions">
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-small"
-                            onClick={() =>
-                              run(async () => {
-                                await acceptMessageRequest(req.id);
-                                setMessageRequests((prev) => prev.filter((r) => r.id !== req.id));
-                              }, `Accepted message request from ${name}`)
-                            }
-                          >
-                            <CheckIcon size={14} /> Accept
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-small"
-                            onClick={() =>
-                              run(async () => {
-                                await ignoreMessageRequest(req.id);
-                                setMessageRequests((prev) => prev.filter((r) => r.id !== req.id));
-                              })
-                            }
-                          >
-                            Ignore
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-small"
-                            onClick={() =>
-                              run(async () => {
-                                await blockUser(other.id);
-                                await ignoreMessageRequest(req.id).catch(() => {});
-                                setMessageRequests((prev) => prev.filter((r) => r.id !== req.id));
-                              }, `Blocked ${name}`)
-                            }
-                          >
-                            Block
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
                 ) : tab === 'pending' ? (
                   <>
                     {outgoing.length ? (

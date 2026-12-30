@@ -1,48 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { LanguageTimePage } from './SystemSettingsPages.jsx';
 
-function SwitchRow({ label, hint, checked, onChange }) {
-  return (
-    <label className="settings-toggle-row">
-      <span className="settings-toggle-copy">
-        <span className="settings-row-label">{label}</span>
-        {hint ? <span className="settings-row-hint">{hint}</span> : null}
-      </span>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange?.(e.target.checked)} />
-      <span className="settings-switch">
-        <span />
-      </span>
-    </label>
-  );
-}
-
-export default function AdvancedSettings({ draft, onChange, user, toast }) {
-  const [debugOpen, setDebugOpen] = useState(false);
-  const set = (patch) => onChange({ ...draft, ...patch });
-
-  const debugInfo = {
-    app: 'Parallax web',
-    userId: user?.id || null,
-    username: user?.username || null,
-    viewport: typeof window !== 'undefined' ? `${window.innerWidth}×${window.innerHeight}` : null,
-    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
-    serviceWorker: typeof navigator !== 'undefined' && 'serviceWorker' in navigator,
-    push: typeof window !== 'undefined' && 'PushManager' in window,
-    notifications: typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported',
-    screen: typeof window !== 'undefined' && window.screen ? `${window.screen.width}×${window.screen.height}` : null,
-    language: typeof navigator !== 'undefined' ? navigator.language : null,
-    online: typeof navigator !== 'undefined' ? navigator.onLine : null,
-  };
-
-  function copyDebug() {
-    try {
-      navigator.clipboard.writeText(JSON.stringify(debugInfo, null, 2));
-      toast?.('Debug info copied', 'success');
-    } catch {
-      toast?.('Could not copy debug info', 'error');
-    }
-  }
-
+export default function AdvancedSettings({ draft, onChange, toast }) {
   function clearLocalCache() {
     if (
       !window.confirm(
@@ -65,29 +24,6 @@ export default function AdvancedSettings({ draft, onChange, user, toast }) {
     <div className="settings-section advanced-settings">
       <div className="settings-subhead">Language &amp; Time</div>
       <LanguageTimePage toast={toast} />
-      <div className="settings-subhead">Developer Tools</div>
-      <div className="sec-block">
-        <SwitchRow
-          label="Show IDs"
-          hint="Marks elements with their Parallax-style snowflake IDs where available (useful when reporting bugs)."
-          checked={!!(draft.advanced && draft.advanced.showIds)}
-          onChange={(v) => set({ advanced: { ...(draft.advanced || {}), showIds: v } })}
-        />
-        <div className="sec-row">
-          <span className="sec-row-main">
-            <strong>Debug info</strong>
-            <span className="settings-muted">Browser, viewport, push and notification support.</span>
-          </span>
-          <button type="button" className="btn btn-ghost btn-small" onClick={() => setDebugOpen((v) => !v)}>
-            {debugOpen ? 'Hide' : 'Show'}
-          </button>
-          <button type="button" className="btn btn-ghost btn-small" onClick={copyDebug}>
-            Copy
-          </button>
-        </div>
-        {debugOpen ? <pre className="debug-pre">{JSON.stringify(debugInfo, null, 2)}</pre> : null}
-      </div>
-
       <div className="settings-subhead">Local Data</div>
       <div className="sec-block">
         <div className="sec-row">

@@ -294,7 +294,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     try {
       await p.page.goto(`${world.web}/channels/${guild.id}/${gen.id}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
-      await p.page.keyboard.press('Control+f');
+      await p.page.locator('.chat-header button[aria-label="Search"]').first().click();
       await p.page.waitForSelector('.search-panel', { timeout: 10000 });
       await p.page.click('[data-testid="search-filters-toggle"]');
       await p.page.waitForSelector('[data-testid="search-filters-dropdown"]', { timeout: 8000 });

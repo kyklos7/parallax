@@ -59,24 +59,11 @@ export default async function uiPhase2Suite({ world, browser, t }) {
     await waitForMessage(page, normalContent, 15000);
     await waitForMessage(page, embedContent, 15000);
 
-    await t.check('[I10] Ctrl+K quick switcher navigates + Esc closes', async () => {
+    await t.check('[I10] Ctrl+K quick switcher removed (no dialog opens)', async () => {
       await page.keyboard.press('Control+k');
-      await page.waitForSelector('.quick-switcher[role="dialog"]', { timeout: 8000 });
-      const input = page.locator('.quick-switcher input[aria-label="Where would you like to go?"]');
-      await input.fill(secondCh.name);
-      const item = page.locator('.qs-item', { hasText: secondCh.name });
-      await item.waitFor({ timeout: 8000 });
-      await input.press('Enter');
-      await page.waitForURL(
-        (u) => u.pathname === `/channels/${guild.id}/${secondCh.id}`,
-        { timeout: 10000 }
-      );
-      await waitForChannelHeader(page, secondCh.name, 10000);
-      await page.keyboard.press('Control+k');
-      await page.waitForSelector('.quick-switcher', { timeout: 8000 });
-      await page.keyboard.press('Escape');
-      await page.waitForSelector('.quick-switcher', { state: 'detached', timeout: 5000 });
-      return `Ctrl+K → #${secondCh.name}; Esc closed`;
+      await page.waitForTimeout(400);
+      eq(await page.locator('.quick-switcher').count(), 0, 'quick switcher removed');
+      return 'Ctrl+K opens no quick switcher';
     });
 
     await t.check('[I13][I1] settings modal opens, switches theme Onyx/Dark', async () => {

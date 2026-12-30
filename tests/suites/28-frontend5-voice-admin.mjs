@@ -263,7 +263,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[M7] System > Default Keybinds has Navigation, Drag and Drop, Chat, Voice and Video, Miscellaneous groups', async () => {
+  await t.check('[M7] System > Default Keybinds trimmed to PTT / mute / deafen', async () => {
     const owner = await registerUser(world, 'xr7own', 'M7 Owner');
     const p = await newPage(browser, { token: owner.token });
     try {
@@ -273,21 +273,14 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.click('.settings-nav-item:has-text("System")');
       await p.page.waitForTimeout(400);
       await p.page.locator('button', { hasText: /^Default Keybinds$/ }).first().click();
-      await p.page.waitForSelector('.kb-group-title', { timeout: 10000 });
-      const info = await p.page.evaluate(() => ({
-        groups: [...document.querySelectorAll('.kb-group-title')].map((n) => n.innerText.trim()),
-        rows: document.querySelectorAll('.kb-row-default').length,
-        chips: document.querySelectorAll('.kb-row-default .kb-chip').length,
-        first: document.querySelector('.kb-row-default .kb-row-action')?.innerText || '',
-        hasDualChips: !!document.querySelector('.kb-chip-row + .kb-chip-row'),
-      }));
-      for (const g of ['Messages', 'Navigation', 'Drag and Drop', 'Chat', 'Voice and Video', 'Miscellaneous']) {
-        assert(info.groups.includes(g), `missing "${g}" group (${info.groups.join(', ')})`);
+      await p.page.waitForSelector('.kb-row-default', { timeout: 10000 });
+      const labels = await p.page.evaluate(() => [...document.querySelectorAll('.kb-row-default .kb-row-action')].map((n) => n.innerText.trim()));
+      eq(labels.join('|'), 'Push to Talk|Toggle Mute|Toggle Deafen', 'keybind rows trimmed');
+      const text = await p.page.locator('.settings-content').innerText();
+      for (const gone of ['QuickSwitcher', 'Mark Unread', 'Mark channel as read', 'Priority Speaker', 'Toggle Camera', 'Search']) {
+        assert(!text.includes(gone), `removed keybind still listed: ${gone}`);
       }
-      assert(info.rows >= 45, `too few keybind rows: ${info.rows}`);
-      assert(info.chips >= info.rows, `rows missing key chips: ${info.chips}/${info.rows}`);
-      assert(info.hasDualChips, 'no dual key-chip rows (e.g. Navigate between servers)');
-      return `${info.groups.length} groups (${info.groups.join(', ')}), ${info.rows} rows, ${info.chips} key chips, dual-chip rows present`;
+      return `keybind rows trimmed: ${labels.join(', ')}`;
     } finally {
       await p.ctx.close();
     }

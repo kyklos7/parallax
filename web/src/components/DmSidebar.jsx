@@ -99,7 +99,6 @@ export default function DmSidebar({
   onUserStatusMenu,
   onUserContextMenu,
   pinnedDms = [],
-  onOpenQuickSwitcher,
   onTogglePinDm,
   onCloseDm,
   onBulkLeave,
@@ -143,16 +142,7 @@ export default function DmSidebar({
               <CloseIcon size={14} />
             </button>
           </>
-        ) : (
-          <button
-            type="button"
-            className="dm-find-btn"
-            aria-label="Find or start a conversation"
-            onClick={() => onOpenQuickSwitcher && onOpenQuickSwitcher()}
-          >
-            Find or start a conversation
-          </button>
-        )}
+        ) : null}
       </div>
 
       <div className="dm-tabs" role="tablist" aria-label="Direct messages tabs">

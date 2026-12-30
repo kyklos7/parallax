@@ -19,7 +19,6 @@ import {
   SmileIcon,
   VideoIcon,
 } from '../icons.jsx';
-import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
@@ -34,7 +33,6 @@ import { mediaUrl } from '../api.js';
 import { nameCosmeticClass } from '../lib/cosmetics.js';
 import {
   ConnectionsSection,
-  KeybindsSection,
   LanguageSection,
   PrivacySection,
   SecuritySection,
@@ -621,25 +619,6 @@ export default function SettingsModal({
         onOpenNotifications={() => setSection('notifications')}
         toast={onLogoutLegacyToast}
       />
-    );
-  } else if (section === 'keybinds') {
-    content = (
-      <div className="settings-section">
-        <KeybindsSection />
-        <div className="settings-subhead">Shortcut reference</div>
-        <div className="shortcut-list">
-          {SHORTCUTS.map((s) => (
-            <div className="shortcut-row" key={s.label}>
-              <span className="shortcut-keys">
-                {s.keys.map((k) => (
-                  <kbd key={k}>{k}</kbd>
-                ))}
-              </span>
-              <span className="shortcut-label">{s.label}</span>
-            </div>
-          ))}
-        </div>
-      </div>
     );
   } else if (section === 'profiles') {
     content = (

@@ -29,7 +29,6 @@ import {
   SmileIcon,
   SparkleIcon,
   StarIcon,
-  HelpIcon,
   PinIcon,
   PlusIcon,
   PhoneIcon,
@@ -48,12 +47,10 @@ import Lightbox from './components/Lightbox.jsx';
 import { VoiceRecorder, VoiceMessageBubble } from './components/VoiceMessage.jsx';
 import LinkPreviewCard from './components/LinkPreviewCard.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
-import QuickSwitcher from './components/QuickSwitcher.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import EditProfileModal from './components/EditProfileModal.jsx';
 import ProfilePopout from './components/ProfilePopout.jsx';
 import BadgesModal from './components/BadgesModal.jsx';
-import ShortcutsModal from './components/ShortcutsModal.jsx';
 import UserPanel from './components/UserPanel.jsx';
 import FriendsView from './components/FriendsView.jsx';
 import NotificationSettingsModal from './components/NotificationSettingsModal.jsx';
@@ -2611,7 +2608,6 @@ function Chat({
   onDmSettings,
   onAddDmMember,
   onOpenSearch,
-  onOpenHelp,
   onOpenServerTag,
   onOpenThreads,
   voiceStates,
@@ -3942,17 +3938,6 @@ function Chat({
               <button className="icon-btn" aria-label="Show member list" title="Show Member List" onClick={onToggleMembers}>
                 <MembersIcon size={22} />
               </button>
-              {onOpenHelp ? (
-                <button
-                  className="icon-btn"
-                  aria-label="Help"
-                  title="Help & shortcuts"
-                  data-testid="chat-help"
-                  onClick={onOpenHelp}
-                >
-                  <HelpIcon size={21} />
-                </button>
-              ) : null}
             </>
           )}
         </div>
@@ -5922,7 +5907,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [newDividerId, setNewDividerId] = useState(null);
   const [channelType, setChannelType] = useState(0);
   const [channelParent, setChannelParent] = useState(null);
-  const [quickOpen, setQuickOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [hideVoiceNames, setHideVoiceNames] = useState(() => {
@@ -6016,7 +6000,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
   const [mutedChannelIds, setMutedChannelIds] = useState([]);
   const [channelNotif, setChannelNotif] = useState({});
   const [bulkLeaveOpen, setBulkLeaveOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [profilePopout, setProfilePopout] = useState(null);
   const [badgesModal, setBadgesModal] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -6444,13 +6427,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     }
     function readBindings() {
       const defaults = {
-        'quick-switcher': 'Ctrl+K',
-        shortcuts: 'Ctrl+/',
         mute: 'M',
         deafen: 'D',
-        search: 'Ctrl+F',
-        'mark-read': 'Shift+Esc',
-        'priority-speaker': 'P',
       };
       try {
         return { ...defaults, ...JSON.parse(storageGet('keybinds') || '{}') };
@@ -6467,16 +6445,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         if (!binding || normalizeBinding(binding) !== combo) continue;
         const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
         if (typing && plain) continue;
-        if (action === 'quick-switcher') {
-          e.preventDefault();
-          setQuickOpen(true);
-          return;
-        }
-        if (action === 'shortcuts') {
-          e.preventDefault();
-          setShortcutsOpen(true);
-          return;
-        }
         if (action === 'mute') {
           e.preventDefault();
           voiceRef.current?.toggleMute?.();
@@ -6487,42 +6455,11 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           voiceRef.current?.toggleDeaf?.();
           return;
         }
-        if (action === 'search') {
-          const mod = e.ctrlKey || e.metaKey;
-          if (mod) {
-            e.preventDefault();
-            setSearchOpen(true);
-            return;
-          }
-        }
-        if (action === 'mark-read') {
-          e.preventDefault();
-          if (channelRef.current) {
-            ackChannel(channelRef.current)
-              .then((state) => {
-                if (state) setReadStates((prev) => ({ ...prev, [channelRef.current]: state }));
-              })
-              .catch(() => {});
-          }
-          return;
-        }
-        if (action === 'camera') {
-          e.preventDefault();
-          const snap = voiceRef.current?.getSnapshot?.();
-          if (snap && snap.joined) voiceRef.current?.setVideo?.(!snap.video);
-          return;
-        }
-        if (action === 'priority-speaker') {
-          e.preventDefault();
-          const snap = voiceRef.current?.getSnapshot?.();
-          if (snap && snap.joined && hasPerm(myPerms, 8)) voiceRef.current?.togglePrioritySpeaker?.();
-          return;
-        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [myPerms]);
+  }, []);
 
   const mergeGuild = useCallback((full) => {
     const summary = {
@@ -10071,7 +10008,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                 onUserMenu={() => openSettings('account')}
                 onUserStatusMenu={openUserStatusMenu}
                 pinnedDms={pinnedDms}
-                onOpenQuickSwitcher={() => setQuickOpen(true)}
                 onTogglePinDm={togglePinnedDm}
                 onCloseDm={closeDmConversation}
                 onBulkLeave={() => setBulkLeaveOpen(true)}
@@ -10252,7 +10188,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
               onDmSettings={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onAddDmMember={(ch) => setDmModal({ type: 'dmSettings', channelId: ch.id })}
               onOpenSearch={() => setSearchOpen(true)}
-              onOpenHelp={() => setShortcutsOpen(true)}
               onOpenServerTag={(info) => setServerInfo(info)}
               voiceStates={voiceSnap.states}
               onForward={(m) => setForwardTarget(m)}
@@ -10507,7 +10442,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   onTogglePin={handleTogglePin}
                   onOpenPins={openPins}
                   onOpenSearch={() => setSearchOpen(true)}
-                  onOpenHelp={() => setShortcutsOpen(true)}
                   onOpenServerTag={(info) => setServerInfo(info)}
                   voiceStates={voiceSnap.states}
                   onOpenAnnouncement={() => setAnnouncementOpen(true)}
@@ -11003,14 +10937,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
       {serverPrivacyOpen && activeGuild ? (
         <ServerPrivacyModal guild={activeGuild} onClose={() => setServerPrivacyOpen(false)} />
       ) : null}
-      {quickOpen ? (
-        <QuickSwitcher
-          guilds={guilds}
-          activeGuildId={guildId}
-          onClose={() => setQuickOpen(false)}
-          onNavigate={(to) => navigate(to)}
-        />
-      ) : null}
       {settingsOpen ? (
         <SettingsModal
           user={user}
@@ -11124,7 +11050,6 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
           onClose={() => setForwardTarget(null)}
         />
       ) : null}
-      {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
       {serverInfo ? (
         <ServerInfoModal
           info={serverInfo}

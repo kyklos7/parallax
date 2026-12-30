@@ -986,6 +986,27 @@ export function ConnectionsSection({ toast }) {
 // Authorized apps
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Keybinds
+// ---------------------------------------------------------------------------
+
+const KEYBIND_DEFAULTS = [
+  { id: 'ptt', label: 'Push to Talk', keys: 'Space' },
+  { id: 'mute', label: 'Toggle mute', keys: 'M' },
+  { id: 'deafen', label: 'Toggle deafen', keys: 'D' },
+];
+
+function keysFromEvent(e) {
+  const parts = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.metaKey) parts.push('Meta');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  if (!['Control', 'Meta', 'Alt', 'Shift'].includes(k)) parts.push(k);
+  return parts.join('+');
+}
+
 export function KeybindsSection() {
   const [binding, setBinding] = useState(() => {
     try {

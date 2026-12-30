@@ -1,4 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
+import { checkAndGrant } from './badges.js';
 import crypto from 'node:crypto';
 import {
   db,
@@ -671,6 +672,7 @@ export function initHub(server) {
           return;
         }
         if (guildVoice) touchMemberActivity(user.id, channel.guild_id);
+        checkAndGrant(user.id, 'voice_join');
         // leave previous channel first
         const prev = voiceStates.get(user.id);
         if (prev && prev.channelId !== channel.id) clearVoice(client, { announce: true });

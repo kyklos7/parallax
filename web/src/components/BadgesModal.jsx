@@ -3,16 +3,9 @@ import Avatar, { colorFor } from '../Avatar.jsx';
 import { CloseIcon, Spinner } from '../icons.jsx';
 import { fetchBadgeCatalog, fetchUserBadges } from '../api.js';
 
-const BADGE_RARITY = {
-  early_supporter: 'Legendary',
-  bug_hunter: 'Rare',
-  developer: 'Epic',
-  artist: 'Rare',
-  helper: 'Common',
-};
-
-function rarityOf(id) {
-  return BADGE_RARITY[id] || 'Common';
+function rarityOf(badge) {
+  const r = (badge && badge.rarity) || 'common';
+  return r.charAt(0).toUpperCase() + r.slice(1);
 }
 
 // Discord's badges sheet: left rail of badge tiles + footer action, right
@@ -21,6 +14,7 @@ function rarityOf(id) {
 export default function BadgesModal({ user, member = null, myUserId = null, onClose, onOpenMyBadges, toast }) {
   const [catalog, setCatalog] = useState([]);
   const [earned, setEarned] = useState([]);
+  const [earnedAt, setEarnedAt] = useState({});
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
   const userId = user && user.id;
@@ -38,6 +32,11 @@ export default function BadgesModal({ user, member = null, myUserId = null, onCl
         const list = Array.isArray(cat) ? cat : cat?.badges || [];
         setCatalog(list);
         const grants = Array.isArray(own) ? own : own?.badges || [];
+        const dates = {};
+        for (const g of grants) {
+          if (g && typeof g === 'object' && g.id && g.grantedAt) dates[g.id] = g.grantedAt;
+        }
+        setEarnedAt(dates);
         setEarned(grants.map((b) => (typeof b === 'string' ? b : b.id || b.badgeId)).filter(Boolean));
         setSelectedId((cur) => {
           if (cur && list.some((b) => b.id === cur)) return cur;
@@ -76,8 +75,7 @@ export default function BadgesModal({ user, member = null, myUserId = null, onCl
             <div className="badges-rail-title">{displayName}&apos;s badges</div>
           </div>
           <p className="badges-rail-sub">
-            Explore {isSelf ? 'your' : `${displayName}'s`} badges, or view your badges to find out what you can
-            unlock next.
+            Explore {isSelf ? 'your' : `${displayName}'s`} badges and see what you can unlock next.
           </p>
           {loading ? (
             <div className="badges-loading">
@@ -117,7 +115,7 @@ export default function BadgesModal({ user, member = null, myUserId = null, onCl
                         <span className="badges-available-icon">{b.icon || '🏅'}</span>
                         <span className="badges-available-body">
                           <strong>{b.name}</strong>
-                          <span>{b.description || 'Profile badge'}</span>
+                          <span>{b.unlockedBy || b.description || 'Profile badge'}</span>
                         </span>
                       </button>
                     ))}
@@ -155,8 +153,8 @@ export default function BadgesModal({ user, member = null, myUserId = null, onCl
                 <span className="badges-detail-glyph">{selected.icon || '🏅'}</span>
               </div>
               <div className="badges-detail-rarity">
-                <span className={`badge-rarity rarity-${rarityOf(selected.id).toLowerCase()}`}>
-                  {rarityOf(selected.id)}
+                <span className={`badge-rarity rarity-${rarityOf(selected).toLowerCase()}`}>
+                  {rarityOf(selected)}
                 </span>
               </div>
               <div className="badges-detail-name">{selected.name}</div>
@@ -187,10 +185,18 @@ export default function BadgesModal({ user, member = null, myUserId = null, onCl
                   {isSelf ? 'Your' : `${displayName}'s`} Progress
                 </div>
                 {earnedSet.has(selected.id) ? (
-                  <div className="badges-detail-earned">✓ Unlocked</div>
+                  <div className="badges-detail-earned" data-testid="badge-unlocked">
+                    ✓ Unlocked
+                    {earnedAt[selected.id] ? ` · ${new Date(earnedAt[selected.id]).toLocaleDateString()}` : ''}
+                  </div>
                 ) : (
-                  <div className="badges-detail-locked">
-                    Not unlocked yet — badges here are granted through participation in the community.
+                  <div className="badges-detail-locked" data-testid="badge-criteria">
+                    <strong>{selected.unlockedBy || selected.description || 'Keep using Parallax to unlock this badge.'}</strong>
+                    <span>
+                      {isSelf
+                        ? 'Earn this badge by meeting the criteria above — badges are not self-assigned.'
+                        : `${displayName} hasn't unlocked this badge yet.`}
+                    </span>
                   </div>
                 )}
               </div>

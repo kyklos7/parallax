@@ -27,7 +27,6 @@ import { SHORTCUTS } from './ShortcutsModal.jsx';
 import { THEMES } from '../lib/theme.js';
 import { ProfilesSection } from './ProfileSettings.jsx';
 import NotificationsSettingsSection from './NotificationsSettings.jsx';
-import BadgesSection from './BadgesSection.jsx';
 import ReportsSection from './ReportsSection.jsx';
 import AppearanceSection from './AppearanceSettings.jsx';
 import AccessibilitySettings from './AccessibilitySettings.jsx';
@@ -713,8 +712,6 @@ export default function SettingsModal({
               toast={onLogoutLegacyToast}
               onRefreshUser={onRefreshUser}
             />
-            <div className="settings-subhead">Badges</div>
-            <BadgesSection toast={onLogoutLegacyToast} />
           </div>
         </div>
       </div>

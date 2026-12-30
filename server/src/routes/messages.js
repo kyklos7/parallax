@@ -23,6 +23,7 @@ import { addThreadMember, bumpThreadActivity, isThreadMember, parseThreadMeta } 
 import { sendPushToUser } from '../push.js';
 import { enforceRateLimit } from '../ratelimit.js';
 import { insertSystemMessage, usernameOf } from '../system.js';
+import { checkAndGrant } from '../badges.js';
 
 const router = express.Router();
 
@@ -230,6 +231,7 @@ router.post('/api/channels/:id/messages', authRequired, (req, res) => {
     if (parent && (parent.type === 15 || unarchived)) broadcastChannel(parent, { type: 'THREAD_UPDATE', data: payload });
   }
   broadcastMessageEvent(channel, 'MESSAGE_CREATE', row);
+  checkAndGrant(req.user.id, 'message_create');
   if (!channel.guild_id) {
     const authorName = req.user.display_name || req.user.username;
     for (const uid of db.prepare('SELECT user_id FROM dm_members WHERE channel_id = ?').all(channel.id)) {

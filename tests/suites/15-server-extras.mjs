@@ -212,24 +212,30 @@ export default async function serverExtrasSuite({ world, browser: _browser, t })
 
     const catalog = await api(world, '/api/badges');
     eq(catalog.status, 200, 'badge catalog');
-    assert(Array.isArray(catalog.data) && catalog.data.length >= 5, 'badge catalog size');
-    const grant = await api(world, '/api/users/@me/badges/early_supporter', {
+    assert(Array.isArray(catalog.data) && catalog.data.length >= 10, 'badge catalog has ~10 earned badges');
+    assert(catalog.data.every((b) => b.id && b.name && b.unlockedBy), 'every badge has id/name/criteria text');
+    const selfAssign = await api(world, '/api/users/@me/badges/founder', {
       method: 'PUT',
       token: member.token,
       body: {},
     });
-    eq(grant.status, 200, 'assign badge');
-    assert(grant.data.badges.includes('early_supporter'), 'badge not in response');
-    const mine = await api(world, '/api/users/@me/badges', { token: member.token });
-    assert(mine.data.some((b) => b.id === 'early_supporter'), 'badge not listed');
-    const del = await api(world, '/api/users/@me/badges/early_supporter', {
+    eq(selfAssign.status, 403, 'self-assign badge rejected');
+    const selfRemove = await api(world, '/api/users/@me/badges/founder', {
       method: 'DELETE',
       token: member.token,
     });
-    eq(del.status, 204, 'remove badge');
-    const mine2 = await api(world, '/api/users/@me/badges', { token: member.token });
-    assert(!mine2.data.some((b) => b.id === 'early_supporter'), 'badge still listed');
-    return 'theme accent normalized; per-server profile endpoints 404 and member payloads have no profile; badge assign+remove';
+    eq(selfRemove.status, 403, 'self-remove badge rejected');
+    const mine = await api(world, '/api/users/@me/badges', { token: member.token });
+    assert(!mine.data.some((b) => b.id === 'founder'), 'rejected self-assign leaves no badge row');
+    // Earning: send a message as the member, which should unlock first_words.
+    const memberMsg = await postMessage(world, member.token, generalId, {
+      content: `qa-badge-earn-${world.tag}`,
+    });
+    eq(memberMsg.status, 201, 'member badge-earning message');
+    const earned = await api(world, '/api/users/@me/badges', { token: member.token });
+    assert(earned.data.some((b) => b.id === 'first_words'), 'first message unlocks first_words');
+    assert(earned.data.some((b) => b.id === 'voice' || b.id === 'first_words'), 'earned badge present');
+    return 'theme accent normalized; per-server profile endpoints 404; badge self-assign 403, first message unlocks first_words';
   });
 
   await t.check('[C23] app directory category tabs: category field exposed, ?category filters, create defaults', async () => {

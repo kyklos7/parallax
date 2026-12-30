@@ -32,7 +32,7 @@ better-sqlite3), WebRTC mesh voice/video/screen share.
   available for relay (`TURN_URL` / `TURN_SECRET`).
 - **Social:** friends (requests, notes, privacy rules), DMs, group DMs (up to 25), message
   requests, blocks, presence (online/idle/dnd/invisible), custom status with expiry, profiles
-  with one global profile (avatar/banner/bio), badges, connections, profile widgets/effects and
+  with one global profile (avatar/banner/bio), earned badges, connections, profile widgets/effects and
   the multi-account switcher (Switch Accounts / Manage Accounts in the user panel, switch
   without re-login).
 - **Server administration:** roles with bitfield permissions + hierarchy, channel overwrites,

@@ -13,6 +13,7 @@ import { sendToUser, broadcastUsers } from '../hub.js';
 import { canViewProfile } from '../serialize.js';
 import { getVisibleStatus } from '../presence.js';
 import { enforceRateLimit } from '../ratelimit.js';
+import { checkAndGrant } from '../badges.js';
 
 const router = express.Router();
 
@@ -103,6 +104,8 @@ router.post('/api/friends/requests', authRequired, (req, res) => {
       );
       db.prepare("UPDATE friend_requests SET status = 'accepted' WHERE id = ?").run(incoming.id);
       db.prepare('DELETE FROM friend_requests WHERE id = ?').run(incoming.id);
+      checkAndGrant(req.user.id, 'friend_add');
+      checkAndGrant(target.id, 'friend_add');
     });
     accept();
     emitFriendAdd(req.user.id, target.id, now);
@@ -152,6 +155,8 @@ router.post('/api/friends/requests/:id/accept', authRequired, (req, res) => {
     db.prepare('DELETE FROM friend_requests WHERE id = ?').run(row.id);
   });
   tx();
+  checkAndGrant(row.from_id, 'friend_add');
+  checkAndGrant(row.to_id, 'friend_add');
   emitFriendAdd(row.from_id, row.to_id, now);
   sendToUser(row.from_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
   sendToUser(row.to_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
@@ -319,6 +324,8 @@ router.post('/api/dms', authRequired, (req, res) => {
     db.prepare('INSERT INTO dm_members (channel_id, user_id, joined_at) VALUES (?, ?, ?)').run(id, target.id, now);
   });
   create();
+  checkAndGrant(req.user.id, 'friend_add');
+  checkAndGrant(target.id, 'friend_add');
   ensureDmRequest(db.prepare('SELECT * FROM channels WHERE id = ?').get(id), req.user.id, target.id);
   const channel = channelPublic(db.prepare('SELECT * FROM channels WHERE id = ?').get(id));
   broadcastUsers([req.user.id, target.id], { type: 'DM_CHANNEL_CREATE', data: channel });

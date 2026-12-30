@@ -13,6 +13,7 @@ import {
   writeAudit,
 } from '../db.js';
 import { authRequired } from '../auth.js';
+import { checkAndGrant } from '../badges.js';
 import { cleanText, clampInt, httpError, inviteCode, normalizeColor, snowflake } from '../util.js';
 import {
   auditPublic,
@@ -115,6 +116,7 @@ router.post('/api/guilds', authRequired, (req, res) => {
     db.prepare('UPDATE guilds SET system_channel_id = ? WHERE id = ?').run(generalId, id);
   });
   create();
+  checkAndGrant(req.user.id, 'guild_create');
   const detail = guildDetail(id, req.user.id);
   sendToUser(req.user.id, { type: 'GUILD_CREATE', data: detail });
   res.status(201).json(detail);
@@ -322,6 +324,7 @@ function memberPublicByIdFromRow(row) {
 router.post('/api/guilds/:id/tag/adopt', authRequired, (req, res) => {
   requireGuildMember(req.params.id, req.user.id);
   db.prepare('UPDATE guild_members SET tag_adopted = 1 WHERE guild_id = ? AND user_id = ?').run(req.params.id, req.user.id);
+  checkAndGrant(req.user.id, 'tag_adopt');
   emitMemberUpdate(req.params.id, req.user.id);
   res.json({ adopted: true });
 });
@@ -785,6 +788,8 @@ router.post('/api/invites/:code', authRequired, (req, res) => {
       db.prepare('UPDATE invites SET uses = uses + 1 WHERE code = ?').run(invite.code);
     });
     join();
+    checkAndGrant(req.user.id, 'member_join');
+    checkAndGrant(getGuildRow(invite.guild_id)?.owner_id, 'member_join');
     const full = guildDetail(invite.guild_id, req.user.id);
     sendToUser(req.user.id, { type: 'GUILD_CREATE', data: full });
     broadcastGuild(invite.guild_id, {
@@ -880,6 +885,8 @@ router.post('/api/discovery/guilds/:id/join', authRequired, (req, res) => {
       );
     });
     tx();
+    checkAndGrant(req.user.id, 'member_join');
+    checkAndGrant(guild.owner_id, 'member_join');
     writeAudit(guild.id, req.user.id, 'MEMBER_JOIN', req.user.id, 'member', { source: 'discovery' });
     broadcastGuild(guild.id, {
       type: 'GUILD_MEMBER_ADD',

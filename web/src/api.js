@@ -499,8 +499,6 @@ export const fetchUser = (userId) => api(`/api/users/${encodeURIComponent(userId
 export const fetchBadgeCatalog = () => api('/api/badges', { token: '' });
 export const fetchMyBadges = () => api('/api/users/@me/badges');
 export const fetchUserBadges = (userId) => api(`/api/users/${userId}/badges`);
-export const addMyBadge = (badgeId) => api(`/api/users/@me/badges/${encodeURIComponent(badgeId)}`, { method: 'PUT', body: {} });
-export const removeMyBadge = (badgeId) => api(`/api/users/@me/badges/${encodeURIComponent(badgeId)}`, { method: 'DELETE' });
 export const fetchHighlights = () => api('/api/users/@me/highlights');
 export const saveHighlights = (words) => api('/api/users/@me/highlights', { method: 'PUT', body: { words } });
 

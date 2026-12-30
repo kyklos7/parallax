@@ -9,6 +9,7 @@ import { PERMS, canChannel } from '../perms.js';
 import { processMentions } from '../notify.js';
 import { enforceRateLimit } from '../ratelimit.js';
 import { addThreadMember, bumpThreadActivity, isThreadMember } from '../threads.js';
+import { checkAndGrant } from '../badges.js';
 
 const router = express.Router();
 
@@ -79,6 +80,7 @@ router.post('/api/messages/:id/forward', authRequired, (req, res) => {
   const fresh = getMessageRow(id);
   processMentions(fresh, target);
   broadcastMessageEvent(target, 'MESSAGE_CREATE', fresh);
+  checkAndGrant(req.user.id, 'message_create');
   res.status(201).json(messagePublic(fresh, req.user.id));
 });
 
@@ -160,6 +162,7 @@ router.post('/api/channels/:id/polls', authRequired, (req, res) => {
   }
   processMentions(msgRow, channel);
   broadcastMessageEvent(channel, 'MESSAGE_CREATE', msgRow);
+  checkAndGrant(req.user.id, 'message_create');
   res.status(201).json({ message: messagePublic(msgRow, req.user.id), poll: pollPublic(db.prepare('SELECT * FROM polls WHERE id = ?').get(pollId), req.user.id) });
 });
 

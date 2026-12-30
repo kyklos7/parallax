@@ -7496,6 +7496,27 @@ a:hover {
 
 /* settings: badges + server profile */
 
+.badges-earned-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+.badges-earned-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+}
+.badges-earned-item.earned { border-color: var(--blurple); }
+.badges-earned-item.locked { opacity: 0.6; }
+.badges-earned-item .badge-card-icon { font-size: 22px; }
+.badges-earned-item .badge-card-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.badges-earned-item .badge-card-name { font-size: 14px; font-weight: 600; }
+.badges-earned-item .badge-card-desc { color: var(--muted); font-size: 12px; }
+
 .badge-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -15400,3 +15421,5 @@ html[data-display-name-styles='off'] [class*='dns-'] {
 .gs-invite-created-row input { flex: 1; min-width: 0; height: 30px; border-radius: 4px; border: 1px solid var(--border-strong, #1e1f22); background: var(--input-bg, #1e1f22); color: var(--text, #dbdee1); padding: 0 8px; font: inherit; font-size: 12px; }
 .gs-invite-code { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .gs-invite-code-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badges-detail-locked strong { display: block; font-size: 13px; color: var(--text-strong, #f2f3f5); margin-bottom: 2px; }
+.badges-detail-locked span { display: block; font-size: 12px; color: var(--muted-2, #949ba4); }

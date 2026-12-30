@@ -7,12 +7,10 @@ import {
   PROFILE_EFFECTS,
 } from '../lib/cosmetics.js';
 import {
-  addMyBadge,
   adoptServerTag,
   fetchBadgeCatalog,
   fetchGuilds,
   fetchMyBadges,
-  removeMyBadge,
   unadoptServerTag,
   updateProfile,
 } from '../api.js';
@@ -232,38 +230,6 @@ function ServerTagsSection({ toast }) {
 }
 
 export function ProfilesSection({ user, toast, onRefreshUser }) {
-  // --- badges ---------------------------------------------------------
-  const [catalog, setCatalog] = useState([]);
-  const [mine, setMine] = useState([]);
-  const [badgeBusy, setBadgeBusy] = useState('');
-  useEffect(() => {
-    fetchBadgeCatalog()
-      .then((list) => setCatalog(Array.isArray(list) ? list : []))
-      .catch(() => {});
-    fetchMyBadges()
-      .then((list) => setMine((Array.isArray(list) ? list : []).map((b) => b.id)))
-      .catch(() => {});
-  }, []);
-
-  async function toggleBadge(id) {
-    if (badgeBusy) return;
-    setBadgeBusy(id);
-    try {
-      if (mine.includes(id)) {
-        await removeMyBadge(id);
-        setMine((prev) => prev.filter((x) => x !== id));
-      } else {
-        await addMyBadge(id);
-        setMine((prev) => [...prev, id]);
-      }
-      await onRefreshUser?.();
-    } catch (err) {
-      toast?.(err.message || 'Could not update your badges');
-    } finally {
-      setBadgeBusy('');
-    }
-  }
-
   return (
     <div className="settings-section">
       <CosmeticsEditor user={user} onRefreshUser={onRefreshUser} toast={toast} />
@@ -271,32 +237,48 @@ export function ProfilesSection({ user, toast, onRefreshUser }) {
       <div className="settings-subhead">Badges</div>
       <div className="sec-block">
         <p className="settings-muted">
-          Pick the badges to show on your profile. {mine.length} selected.
+          Badges are earned automatically as you use Parallax. Visit your profile to see what you&apos;ve unlocked and
+          what&apos;s next.
         </p>
-        <div className="badge-grid">
-          {catalog.map((b) => {
-            const active = mine.includes(b.id);
-            return (
-              <button
-                type="button"
-                key={b.id}
-                className={`badge-card ${active ? 'active' : ''}`}
-                aria-pressed={active}
-                disabled={badgeBusy === b.id}
-                onClick={() => toggleBadge(b.id)}
-                title={b.description}
-              >
-                <span className="badge-card-icon">{b.icon || '🏅'}</span>
-                <span className="badge-card-copy">
-                  <span className="badge-card-name">{b.name}</span>
-                  <span className="badge-card-desc">{b.description}</span>
-                </span>
-                <span className={`badge-card-check ${active ? 'on' : ''}`}>{active ? '✓' : '+'}</span>
-              </button>
-            );
-          })}
-        </div>
+        <BadgesEarnedList />
       </div>
+    </div>
+  );
+}
+
+function BadgesEarnedList() {
+  const [catalog, setCatalog] = useState([]);
+  const [mine, setMine] = useState([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    Promise.all([fetchBadgeCatalog(), fetchMyBadges()])
+      .then(([list, own]) => {
+        if (!alive) return;
+        setCatalog(Array.isArray(list) ? list : []);
+        setMine((Array.isArray(own) ? own : []).map((b) => b.id));
+      })
+      .catch(() => {})
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (loading) return <p className="settings-muted">Loading badges…</p>;
+  return (
+    <div className="badges-earned-grid" data-testid="badges-earned-grid">
+      {catalog.map((b) => {
+        const earned = mine.includes(b.id);
+        return (
+          <div key={b.id} className={`badges-earned-item ${earned ? 'earned' : 'locked'}`} title={b.unlockedBy || b.description}>
+            <span className="badge-card-icon">{b.icon || '🏅'}</span>
+            <span className="badge-card-copy">
+              <span className="badge-card-name">{b.name}</span>
+              <span className="badge-card-desc">{earned ? 'Earned' : b.unlockedBy || b.description}</span>
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }

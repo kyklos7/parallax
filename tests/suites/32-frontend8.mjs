@@ -302,6 +302,10 @@ export default async function frontend8Suite({ world, browser, t }) {
         timeout: 5000,
       });
       await p.page.locator('.toast:has-text("High contrast enabled")').waitFor({ timeout: 5000 });
+      // Accessibility toggles now live in Appearance, which persists on Save.
+      await p.page.waitForSelector('.settings-unsaved', { state: 'attached', timeout: 5000 });
+      await p.page.locator('.settings-unsaved-actions button', { hasText: 'Save Changes' }).click();
+      await p.page.locator('.toast:has-text("Appearance saved")').waitFor({ timeout: 5000 });
       let prefs = await p.page.evaluate(() => JSON.parse(localStorage.getItem('parallax_appearance_prefs') || '{}'));
       eq(prefs.highContrast, true, 'stored highContrast');
 
@@ -313,12 +317,12 @@ export default async function frontend8Suite({ world, browser, t }) {
       // Saving the theme still works from the single Theme page.
       const fontFamily = await p.page.locator('#appearance-font');
       await fontFamily.waitFor({ timeout: 8000 });
-      await p.page.selectOption('#appearance-font', 'inter');
-      await p.page.waitForSelector('.settings-unsaved', { timeout: 5000 });
+      await p.page.selectOption('#appearance-font', 'system');
+      await p.page.waitForSelector('.settings-unsaved', { state: 'attached', timeout: 5000 });
       await p.page.locator('.settings-unsaved-actions button', { hasText: 'Save Changes' }).click();
       await p.page.locator('.toast:has-text("Appearance saved")').waitFor({ timeout: 5000 });
       prefs = await p.page.evaluate(() => JSON.parse(localStorage.getItem('parallax_appearance_prefs') || '{}'));
-      eq(prefs.font, 'inter', 'stored font');
+      eq(prefs.font, 'system', 'stored font');
 
       // What's New was dropped from the settings nav in the Discord-shaped IA
       // overhaul (ChangelogPanel is still imported by SettingsModal but no longer

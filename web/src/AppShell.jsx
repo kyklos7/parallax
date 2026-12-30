@@ -508,6 +508,7 @@ function ChannelSidebar({
   onCreateEvent,
   onCreateCategory,
   onOpenNotifications,
+  notifNonce = 0,
   onOpenPrivacy,
   onCopyServerInfo,
   hideMutedChannels = false,
@@ -564,7 +565,7 @@ function ChannelSidebar({
     return () => {
       cancelled = true;
     };
-  }, [menuOpen, guild.id]);
+  }, [menuOpen, guild.id, notifNonce]);
 
   const guildNotifLabel =
     guildNotif.level === 'none'
@@ -10047,8 +10048,8 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
                   setChannelParent(null);
                   setModal('category');
                 }}
+                notifNonce={notifNonce}
                 onOpenNotifications={() => {
-                  setMenuOpen(false);
                   setNotifModal({ scope: 'guild', target: activeGuild, anchor: { x: Math.max(8, window.innerWidth - 380), y: 120 } });
                 }}
                 onOpenPrivacy={() => setServerPrivacyOpen(true)}

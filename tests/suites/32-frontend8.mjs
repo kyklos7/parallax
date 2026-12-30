@@ -550,6 +550,8 @@ export default async function frontend8Suite({ world, browser, t }) {
       const side = p.page.locator('[data-testid="sidebar-upcoming-events"]');
       await side.waitFor({ timeout: 12000 });
       includes(await side.innerText(), eventName, 'upcoming events sidebar name');
+      const evIconRects = await side.locator('.sidebar-events-head svg rect').count();
+      eq(evIconRects, 1, 'sidebar events head uses calendar icon (not gift)');
       await p.page.locator('.sidebar-events-head').click();
       await p.page.waitForSelector('.events-modal[aria-label="Server events"]', { timeout: 8000 });
       const card = p.page.locator(`.event-card[data-event-id="${ev.id}"]`);

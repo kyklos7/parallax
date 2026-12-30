@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloseIcon, GiftIcon, PlusIcon, VolumeIcon, ScheduleIcon, PinIcon } from '../icons.jsx';
+import { CloseIcon, PlusIcon, VolumeIcon, ScheduleIcon, PinIcon } from '../icons.jsx';
 import {
   createEvent,
   deleteEvent,

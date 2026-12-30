@@ -10,7 +10,6 @@ import {
   EditIcon,
   FileIcon,
   GearIcon,
-  GiftIcon,
   LinkIcon,
   MembersIcon,
   MoreIcon,

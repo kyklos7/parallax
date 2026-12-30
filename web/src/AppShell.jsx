@@ -15,7 +15,8 @@ import {
   EyeOffIcon,
   GIFIcon,
   GearIcon,
-  GiftIcon,
+  EventsIcon,
+  MegaphoneIcon,
   HashIcon,
   HeadphonesIcon,
   LinkIcon,
@@ -610,7 +611,7 @@ function ChannelSidebar({
     onOpenSettings ? { label: 'Server Settings', icon: <GearIcon size={15} />, onClick: () => onOpenSettings() } : null,
     onCreateChannel ? { label: 'Create Channel', icon: <PlusIcon size={15} />, onClick: () => onCreateChannel(null) } : null,
     onCreateCategory ? { label: 'Create Category', icon: <PlusIcon size={15} />, onClick: () => onCreateCategory() } : null,
-    onCreateEvent ? { label: 'Create Event', icon: <GiftIcon size={15} />, onClick: () => onCreateEvent() } : null,
+    onCreateEvent ? { label: 'Create Event', icon: <EventsIcon size={15} />, onClick: () => onCreateEvent() } : null,
     onOpenAppDirectory
       ? { label: 'App Directory', icon: <SparkleIcon size={15} />, onClick: () => onOpenAppDirectory() }
       : null,
@@ -1183,7 +1184,7 @@ function ChannelSidebar({
 
       <div className="sidebar-chrome">
         <button type="button" className="sidebar-chrome-row" onClick={() => onOpenEvents && onOpenEvents()}>
-          <GiftIcon size={16} />
+          <EventsIcon size={16} />
           <span>Events</span>
         </button>
       </div>
@@ -1191,7 +1192,7 @@ function ChannelSidebar({
       {upcomingEvents.length ? (
         <div className="sidebar-events" data-testid="sidebar-upcoming-events">
           <button type="button" className="sidebar-events-head" onClick={() => onOpenEvents && onOpenEvents()}>
-            <GiftIcon size={13} /> Upcoming Events
+            <EventsIcon size={13} /> Upcoming Events
           </button>
           {upcomingEvents.slice(0, 3).map((ev) => (
             <button
@@ -3449,7 +3450,7 @@ function Chat({
       { label: 'Reply', icon: <ReplyIcon size={16} />, onClick: () => setReplyTarget(m) },
       ...(onForward ? [{ label: 'Forward', icon: <LinkIcon size={16} />, onClick: () => onForward(m) }] : []),
       ...(!isDm && onCreateThread
-        ? [{ label: 'Create Thread', icon: <GiftIcon size={16} />, onClick: () => onCreateThread(m) }]
+        ? [{ label: 'Create Thread', icon: <ThreadIcon size={16} />, onClick: () => onCreateThread(m) }]
         : []),
       { divider: true },
       { label: 'Copy Text', icon: <CopyIcon size={16} />, onClick: () => copyText(m.content) },
@@ -3477,7 +3478,7 @@ function Chat({
           ]
         : []),
       ...(channel.type === 5 && canCrosspost && m.type !== 1 && !m.forwardedFrom
-        ? [{ label: 'Publish', icon: <GiftIcon size={16} />, onClick: () => onCrosspost && onCrosspost(m) }]
+        ? [{ label: 'Publish', icon: <MegaphoneIcon size={16} />, onClick: () => onCrosspost && onCrosspost(m) }]
         : []),
       ...(own && onSetAttachmentSpoilers
         ? (() => {
@@ -3846,7 +3847,7 @@ function Chat({
                   data-testid="announcement-open"
                   onClick={() => onOpenAnnouncement && onOpenAnnouncement()}
                 >
-                  <GiftIcon size={21} />
+                  <MegaphoneIcon size={21} />
                 </button>
               ) : null}
               <button className="icon-btn" aria-label="Search" title="Search" onClick={() => onOpenSearch && onOpenSearch()}>
@@ -8015,7 +8016,7 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         },
         {
           label: 'Server Events',
-          icon: <GiftIcon size={16} />,
+          icon: <EventsIcon size={16} />,
           onClick: () => {
             if (g.id !== guildId) selectGuild(g.id);
             setEventsOpen(true);

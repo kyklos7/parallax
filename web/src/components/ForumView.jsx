@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Avatar from '../Avatar.jsx';
-import { CloseIcon, GiftIcon, HashIcon, PinIcon, PlusIcon, SearchIcon } from '../icons.jsx';
+import { CloseIcon, HashIcon, PinIcon, PlusIcon, SearchIcon, ThreadIcon } from '../icons.jsx';
 import { createThread, fetchChannelThreads, fetchForumTags } from '../api.js';
 import { storageGet, storageSet } from '../lib/storage.js';
 
@@ -112,7 +112,7 @@ export default function ForumView({ channel, guild, user, onOpenPost, onToast, c
       <div className="forum-head">
         <div className="forum-head-main">
           <div className="forum-icon">
-            <GiftIcon size={22} />
+            <ThreadIcon size={22} />
           </div>
           <div>
             <h2 className="forum-title">#{channel.name}</h2>
@@ -270,7 +270,7 @@ export default function ForumView({ channel, guild, user, onOpenPost, onToast, c
         <div className="forum-empty">Loading posts…</div>
       ) : visible.length === 0 ? (
         <div className="forum-empty">
-          <GiftIcon size={36} />
+          <ThreadIcon size={36} />
           <h3>{tagFilter || query ? 'No posts match those filters' : 'No posts yet'}</h3>
           <p>Start the first conversation with New Post.</p>
         </div>

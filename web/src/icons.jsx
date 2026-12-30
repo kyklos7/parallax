@@ -338,6 +338,19 @@ export const LockGlyph = ({ size = 16 }) => (
   </svg>
 );
 
+export const EventsIcon = ({ size = 18, ...p }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M16 3v4M8 3v4M3 10h18M8 14h8M8 17h5" />
+  </svg>
+);
+
+export const MegaphoneIcon = ({ size = 20, ...p }) => (
+  <Svg size={size} {...p}>
+    <path d="M4 9.5h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Zm4.2-.9 11-4.5a1 1 0 0 1 1.4.9v14a1 1 0 0 1-1.4.9l-11-4.5a.8.8 0 0 1-.2-.5V9.1a.8.8 0 0 1 .2-.5ZM10 16.4V19a1 1 0 0 0 1 1h1.2a1 1 0 0 0 1-1v-3.1l-3.2 1.5Z" fill="currentColor" />
+  </Svg>
+);
+
 export const ScheduleIcon = ({ size = 18, ...p }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}>
     <rect x="3" y="5" width="18" height="16" rx="2" />

@@ -47,7 +47,7 @@ const PERM_DESCRIPTIONS = {
   4: "Allows members to change this channel's name, description, and text settings. They can also delete the channel.",
   28: "Allows members to change this channel's permissions.",
   29: "Allows members to create, edit, or delete webhooks in this channel, which can post messages from other apps or sites.",
-  0: 'Allows members to invite new people to this server via a direct invite link to this channel.',
+  0: 'Allows members to invite new people to this server.',
   11: 'Allows members to send messages in this channel.',
   38: 'Allows members to send messages in threads in this channel.',
   35: 'Allows members to create public threads in this channel.',
@@ -595,12 +595,6 @@ export default function ChannelSettingsModal({ channel, guild, myPerms, onClose,
               #
             </span>
             Permissions
-          </button>
-          <button type="button" className="cs-rail-item" onClick={() => toast('Invites are managed from the channel invite flow.')}>
-            <span className="cs-rail-dot" aria-hidden="true">
-              +
-            </span>
-            Invites
           </button>
           <button type="button" className="cs-rail-item" onClick={() => toast('Channel integrations use the server Integrations page.')}>
             <span className="cs-rail-dot" aria-hidden="true">

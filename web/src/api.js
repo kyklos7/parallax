@@ -109,8 +109,9 @@ export const createChannel = (guildId, name, type = 0) =>
   api(`/api/guilds/${guildId}/channels`, { method: 'POST', body: { name, type } });
 
 export const createInvite = (guildId, opts) => {
-  const body = typeof opts === 'string' ? { channelId: opts } : { ...(opts || {}) };
-  if (body.channelId === undefined) delete body.channelId;
+  // Invites are server-wide: never send a channelId.
+  const body = typeof opts === 'string' ? {} : { ...(opts || {}) };
+  delete body.channelId;
   return api(`/api/guilds/${guildId}/invites`, { method: 'POST', body });
 };
 export const fetchInvite = (code) => api(`/api/invites/${encodeURIComponent(code)}`, { token: '' });

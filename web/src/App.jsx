@@ -1090,11 +1090,6 @@ function InviteLandingPage({ code, token, user, navigate }) {
                 </p>
               </div>
             </div>
-            {invite.temporary ? (
-              <div className="invite-temporary-note" data-testid="invite-temporary-note">
-                This is a temporary invite — members without a role are removed when they go offline.
-              </div>
-            ) : null}
             <div className="invite-landing-actions">
               {token && user ? (
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={join}>

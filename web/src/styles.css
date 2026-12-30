@@ -8519,12 +8519,6 @@ html[data-streamer='true'] .no-guild-user span {
 .gs-invite-temp .gs-switch { margin: 0; }
 .invite-options { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
 .invite-options-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.invite-temp-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
-.invite-temp-toggle input { margin-top: 3px; accent-color: var(--blurple); }
-.invite-temp-toggle span { display: flex; flex-direction: column; gap: 2px; }
-.invite-temp-toggle strong { font-size: 14px; font-weight: 600; color: var(--text-strong); }
-.invite-temp-toggle small { font-size: 12px; color: var(--muted); line-height: 16px; }
-.invite-temporary-note { font-size: 12px; line-height: 17px; color: #f0b232; background: rgba(240,178,50,.12); border: 1px solid rgba(240,178,50,.3); border-radius: 8px; padding: 8px 10px; }
 @media (max-width: 720px) { .invite-options-row { grid-template-columns: 1fr; } }
 
 .invite-landing-banner { height: 116px; margin: -26px -24px 0; border-radius: 16px 16px 0 0; background-size: cover; background-position: center; }
@@ -15397,3 +15391,13 @@ html[data-display-name-styles='off'] [class*='dns-'] {
   cursor: pointer;
 }
 .role-preview-banner .ws-banner-action:hover { background: rgba(255, 255, 255, 0.12); }
+
+/* Invites tab rework */
+.gs-invites-create-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.gs-invite-options { margin-bottom: 10px; }
+.gs-invite-created { border: 1px solid var(--border, #3f4147); border-radius: 8px; padding: 12px; margin-bottom: 12px; background: var(--surface-2, #2b2d31); }
+.gs-invite-created-head { font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+.gs-invite-created-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.gs-invite-created-row input { flex: 1; min-width: 0; height: 30px; border-radius: 4px; border: 1px solid var(--border-strong, #1e1f22); background: var(--input-bg, #1e1f22); color: var(--text, #dbdee1); padding: 0 8px; font: inherit; font-size: 12px; }
+.gs-invite-code { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.gs-invite-code-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

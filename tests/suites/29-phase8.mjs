@@ -252,63 +252,33 @@ export default async function phase8Suite({ world, browser: _browser, t }) {
     return 'emoji icon create → uploaded URL patch; GET/READY serialize; http/too-long 400; clear null';
   });
 
-  await t.check('[P8] temporary invite: flag persisted, member removed on last WS close unless role held', async () => {
+  await t.check('[P8] temporary invites are gone; invites are server-wide (no channel scoping, temporary ignored)', async () => {
     const tempUser = await registerUser(world, 'p8t', 'P8 Temp');
-    const roleUser = await registerUser(world, 'p8r', 'P8 RoleTemp');
-    const keepRole = await api(world, `/api/guilds/${guild.id}/roles`, {
+    const inviteRes = await api(world, `/api/guilds/${guild.id}/invites`, {
       method: 'POST',
       token: owner.token,
-      body: { name: `qa-keep-${world.tag}`, permissions: '0' },
+      body: { channelId: guild.generalId, temporary: true, maxUses: 0 },
     });
-    eq(keepRole.status, 201, 'keep role create');
+    eq(inviteRes.status, 201, 'invite create');
+    assert(!('temporary' in inviteRes.data), `invite response must not include temporary: ${JSON.stringify(Object.keys(inviteRes.data))}`);
+    eq(inviteRes.data.channelId, null, 'invite is server-wide: channelId null');
+    eq(inviteRes.data.channel, null, 'invite has no channel');
+    const fetched = await api(world, `/api/invites/${inviteRes.data.code}`);
+    eq(fetched.status, 200, 'GET invite');
+    assert(!('temporary' in fetched.data), 'GET invite has no temporary');
 
-    const tempInvite = await api(world, `/api/guilds/${guild.id}/invites`, {
-      method: 'POST',
-      token: owner.token,
-      body: { channelId: guild.generalId, temporary: true },
-    });
-    eq(tempInvite.status, 201, 'temporary invite create');
-    eq(tempInvite.data.temporary, true, 'invite response temporary');
-    const fetched = await api(world, `/api/invites/${tempInvite.data.code}`);
-    eq(fetched.status, 200, 'GET temporary invite');
-    eq(fetched.data.temporary, true, 'GET invite temporary flag');
-
-    const joinTemp = await api(world, `/api/invites/${tempInvite.data.code}`, {
+    const joinRes = await api(world, `/api/invites/${inviteRes.data.code}`, {
       method: 'POST',
       token: tempUser.token,
       body: {},
     });
-    eq(joinTemp.status, 200, 'temp user joins');
-    eq((await api(world, `/api/guilds/${guild.id}`, { token: tempUser.token })).status, 200, 'temp user initially member');
-
-    // Connect + close the last WS: temporary member should be removed.
+    eq(joinRes.status, 200, 'user joins via invite');
     const tempWs = await wsClient(world, tempUser.token);
     await tempWs.close();
-    const removed = await waitGuildAccess(world, tempUser.token, guild.id, 403);
-    eq(removed.status, 403, 'temporary member removed after WS close');
-    const ownerDetail = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
-    assert(!ownerDetail.data.members.some((m) => m.user?.id === tempUser.id), 'removed temp member still listed');
-
-    const joinRole = await api(world, `/api/invites/${tempInvite.data.code}`, {
-      method: 'POST',
-      token: roleUser.token,
-      body: {},
-    });
-    eq(joinRole.status, 200, 'role temp user joins');
-    const assign = await api(
-      world,
-      `/api/guilds/${guild.id}/members/${roleUser.id}/roles/${keepRole.data.id}`,
-      { method: 'PUT', token: owner.token }
-    );
-    eq(assign.status, 200, 'assign role to temp user');
-    const roleWs = await wsClient(world, roleUser.token);
-    await roleWs.close();
-    await sleep(400);
-    const kept = await api(world, `/api/guilds/${guild.id}`, { token: roleUser.token });
-    eq(kept.status, 200, 'temporary member with role survives disconnect');
-    const detail2 = await api(world, `/api/guilds/${guild.id}`, { token: owner.token });
-    assert(detail2.data.members.some((m) => m.user?.id === roleUser.id), 'role-held temp member missing');
-    return 'temporary flag persisted; no-role member removed on last WS close; role-held member kept';
+    await sleep(600);
+    const still = await api(world, `/api/guilds/${guild.id}`, { token: tempUser.token });
+    eq(still.status, 200, 'member is no longer removed on WS close (temporary gone)');
+    return 'invite POST ignores channelId + temporary (channelId null, no temporary field); member not removed on disconnect';
   });
 
   await t.check('[P8] interaction components: bot message components, component invoke, bot-only, type-7 update persisted', async () => {

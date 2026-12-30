@@ -956,6 +956,22 @@ if (db.pragma('user_version', { simple: true }) < 34) {
   migrate();
 }
 
+// v35: Temporary members are gone (temporary on invites/guild_members dropped).
+if (db.pragma('user_version', { simple: true }) < 35) {
+  db.pragma('foreign_keys = OFF');
+  const migrate = db.transaction(() => {
+    if (hasColumn('invites', 'temporary')) {
+      db.exec('ALTER TABLE invites DROP COLUMN temporary');
+    }
+    if (hasColumn('guild_members', 'temporary')) {
+      db.exec('ALTER TABLE guild_members DROP COLUMN temporary');
+    }
+    db.pragma('user_version = 35');
+  });
+  migrate();
+  db.pragma('foreign_keys = ON');
+}
+
 if (db.pragma('user_version', { simple: true }) < 23) {
   const migrate = db.transaction(() => {
     addColumn('users', 'game_collection', "game_collection TEXT NOT NULL DEFAULT '{}'");

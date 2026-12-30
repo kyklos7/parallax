@@ -744,24 +744,16 @@ router.post('/api/guilds/:id/invites', authRequired, (req, res) => {
     throw httpError(403, 'Missing Permissions');
   }
   const body = req.body || {};
-  let channelId = typeof body.channelId === 'string' && body.channelId ? body.channelId : null;
-  if (channelId) {
-    const ch = getChannelRow(channelId);
-    if (!ch || ch.guild_id !== guild.id) throw httpError(400, 'Invalid channelId');
-  } else {
-    const first = getChannels(guild.id).find((c) => ![2, 4].includes(c.type)) || getChannels(guild.id)[0];
-    channelId = first ? first.id : null;
-  }
+  // Invites are server-wide: channelId is ignored and never stored.
   const now = Date.now();
   const maxUses = Number.isFinite(Number(body.maxUses)) && Number(body.maxUses) > 0 ? Math.trunc(Number(body.maxUses)) : null;
   const expiresAt = Number.isFinite(Number(body.expiresAt)) && Number(body.expiresAt) > now ? Math.trunc(Number(body.expiresAt)) : null;
   const code = inviteCode();
-  const temporary = body.temporary ? 1 : 0;
   db.prepare(
-    'INSERT INTO invites (code, guild_id, channel_id, inviter_id, created_at, uses, max_uses, expires_at, temporary) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)'
-  ).run(code, guild.id, channelId, req.user.id, now, maxUses, expiresAt, temporary);
+    'INSERT INTO invites (code, guild_id, channel_id, inviter_id, created_at, uses, max_uses, expires_at) VALUES (?, ?, NULL, ?, ?, 0, ?, ?)'
+  ).run(code, guild.id, req.user.id, now, maxUses, expiresAt);
   const invite = invitePublic(db.prepare('SELECT * FROM invites WHERE code = ?').get(code));
-  writeAudit(guild.id, req.user.id, 'INVITE_CREATE', code, 'invite', { channelId, maxUses, expiresAt, temporary: !!temporary });
+  writeAudit(guild.id, req.user.id, 'INVITE_CREATE', code, 'invite', { maxUses, expiresAt });
   res.status(201).json(invite);
 });
 
@@ -783,11 +775,10 @@ router.post('/api/invites/:code', authRequired, (req, res) => {
   if (banned) throw httpError(403, 'You are banned from this server');
   if (!isMember(invite.guild_id, req.user.id)) {
     const join = db.transaction(() => {
-      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, temporary, join_method, last_active_at) VALUES (?, ?, NULL, ?, ?, ?, ?)').run(
+      db.prepare('INSERT INTO guild_members (guild_id, user_id, nickname, joined_at, join_method, last_active_at) VALUES (?, ?, NULL, ?, ?, ?)').run(
         invite.guild_id,
         req.user.id,
         now,
-        invite.temporary ? 1 : 0,
         'Invite',
         now
       );

@@ -886,7 +886,7 @@ function ChannelSidebar({
               title="Create invite"
               onClick={(e) => {
                 e.stopPropagation();
-                onInvite && onInvite(c.id);
+                onInvite && onInvite();
               }}
             >
               <UserPlusIcon size={15} />
@@ -1063,7 +1063,7 @@ function ChannelSidebar({
               title="Create invite"
               onClick={(e) => {
                 e.stopPropagation();
-                onInvite && onInvite(c.id);
+                onInvite && onInvite();
               }}
             >
               <UserPlusIcon size={15} />
@@ -5444,12 +5444,11 @@ function CreateCategoryModal({ onClose, onSubmit }) {
   );
 }
 
-function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
+function InviteModal({ invite, guild, onClose, onCreate }) {
   const [current, setCurrent] = useState(invite);
   const [copied, setCopied] = useState(false);
   const [expiry, setExpiry] = useState('0');
   const [maxUses, setMaxUses] = useState('0');
-  const [temporary, setTemporary] = useState(!!(invite && invite.temporary));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [friends, setFriends] = useState([]);
@@ -5459,7 +5458,6 @@ function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
   const [editOpen, setEditOpen] = useState(false);
   const url = `${window.location.origin}/invite/${current.code}`;
   const codeLabel = current.code;
-  const targetChannel = channelName || (current.channel && current.channel.name) || null;
 
   useEffect(() => {
     if (invite) setCurrent(invite);
@@ -5506,7 +5504,6 @@ function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
       const hours = Number(expiry);
       const next = await onCreate({
         maxUses: Number(maxUses) || 0,
-        temporary: !!temporary,
         ...(hours > 0 ? { expiresAt: Date.now() + hours * 3600 * 1000 } : {}),
       });
       if (next) setCurrent(next);
@@ -5548,7 +5545,7 @@ function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
         </button>
         <h2 className="modal-title">Invite friends to {guild.name}</h2>
         <p className="modal-subtitle invite-subtitle">
-          Recipients will land in {targetChannel ? `# ${targetChannel}` : 'your server'}
+          Recipients will join your server.
         </p>
         <div className="invite-friend-search">
           <SearchIcon size={16} />
@@ -5608,7 +5605,6 @@ function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
                 Edit invite link
               </button>
             ) : null}
-            {current.temporary ? ' Temporary membership is on.' : ''}
           </p>
         </div>
         {onCreate ? (
@@ -5635,13 +5631,6 @@ function InviteModal({ invite, guild, channelName, onClose, onCreate }) {
                 </select>
               </div>
             </div>
-            <label className="invite-temp-toggle">
-              <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
-              <span>
-                <strong>Grant temporary membership</strong>
-                <small>Temporary members are removed when they go offline, unless they were given a role.</small>
-              </span>
-            </label>
             {error ? <div className="auth-error">{error}</div> : null}
             <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={generate}>
               {busy ? 'Generating…' : 'Generate New Link'}
@@ -8725,10 +8714,10 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
     navigate(`/channels/${guildId}/${c.id}`);
   }
 
-  async function openInvite(targetChannelId) {
+  async function openInvite() {
     if (!guildId) return;
     try {
-      const inv = await createInvite(guildId, targetChannelId || channelId || undefined);
+      const inv = await createInvite(guildId, {});
       setInvite(inv);
       setModal('invite');
     } catch (err) {
@@ -10839,11 +10828,9 @@ export default function AppShell({ token, user, guildId, channelId, messageId, n
         <InviteModal
           invite={invite}
           guild={activeGuild || { name: 'your server' }}
-          channelName={(activeChannel && activeChannel.name) || (invite.channel && invite.channel.name) || null}
           onClose={() => setModal(null)}
           onCreate={async (opts) => {
-            const channelId = (activeChannel && activeChannel.id) || invite.channelId || undefined;
-            const next = await createInvite(guildId, { ...opts, channelId });
+            const next = await createInvite(guildId, { ...opts });
             setInvite(next);
             showToast('Invite created', 'success');
             return next;

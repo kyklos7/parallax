@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { snowflake } from './util.js';
-import { sendToUser, sweepTemporaryMembers } from './hub.js';
+import { sendToUser } from './hub.js';
 import { sendPushToUser } from './push.js';
 
 function eventSummary(row) {
@@ -115,11 +115,6 @@ export function runSchedulerTick() {
     events = processEventNotifications();
   } catch (err) {
     console.error('[parallax] event notification failed:', err.message);
-  }
-  try {
-    sweepTemporaryMembers();
-  } catch (err) {
-    console.error('[parallax] temp member sweep failed:', err.message);
   }
   return { events };
 }

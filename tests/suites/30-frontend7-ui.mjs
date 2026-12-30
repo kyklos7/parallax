@@ -302,52 +302,42 @@ export default async function frontend7UiSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[F7] invite modal temporary toggle generates temp invite + landing note', async () => {
+  await t.check('[F7] invite flow: no temporary toggle or note, no channel selector, single Create Invite Link shows full URL + Copy', async () => {
     const owner = await registerUser(world, 'f7io', 'F7 Invite Owner');
-    const guild = await createGuild(world, owner, 'F7 Temp Invite');
+    const guild = await createGuild(world, owner, 'F7 Invite Flow');
     const p = await openGuildChannel(browser, world, owner.token, guild);
     try {
+      await openServerSettings(p.page, guild.name);
+      await p.page.locator('.settings-nav-item', { hasText: 'Invites' }).click();
+      await p.page.waitForSelector('.gs-invites-pane', { timeout: 10000 });
+      eq(await p.page.locator('select[aria-label="Invite channel"]').count(), 0, 'no invite channel selector');
+      eq(await p.page.locator('text=Temporary membership').count(), 0, 'no temporary membership toggle');
+      eq(await p.page.locator('.gs-invites-pause').count(), 0, 'no Pause Invites control');
+      await p.page.locator('.gs-invites-pane button', { hasText: 'Create Invite Link' }).first().click();
+      await p.page.waitForSelector('[data-testid="invite-created-link"]', { timeout: 10000 });
+      const link = await p.page.locator('[data-testid="invite-created-link"] input').inputValue();
+      assert(/^https?:\/\/.+\/invite\/[A-Za-z0-9_-]+$/.test(link), `created link should be a full URL: ${link}`);
+      await p.page.locator('[data-testid="invite-created-copy"]').click();
+      includes(await p.page.locator('[data-testid="invite-created-copy"]').innerText(), 'Copied', 'copy feedback');
+      await p.page.locator('.settings-close').click();
+      // Invite modal: no temporary checkbox; link lands on the server.
       await p.page.click('button[aria-label="Server menu"]');
       await p.page.locator('.guild-menu-item', { hasText: 'Invite to Server' }).click();
-      await p.page.waitForSelector('#invite-code', { timeout: 10000 });
-      const oldCode = (await p.page.locator('#invite-code').innerText()).trim();
-      const temp = p.page.locator('.invite-temp-toggle input[type="checkbox"]');
-      await temp.waitFor({ timeout: 8000 });
-      assert(!(await temp.isChecked()), 'temporary toggle should start off');
-      await temp.check();
-      await p.page.locator('.invite-options button', { hasText: 'Generate New Link' }).click();
-      await waitToast(p.page, 'Invite created');
-      await p.page.waitForFunction(
-        (prev) => {
-          const el = document.getElementById('invite-code');
-          return el && (el.textContent || '').trim() && (el.textContent || '').trim() !== prev;
-        },
-        oldCode,
-        { timeout: 10000 }
-      );
-      const newCode = (await p.page.locator('#invite-code').innerText()).trim();
-      includes(await p.page.locator('.invite-hint').innerText(), 'Temporary membership is on', 'temp hint');
-      const inv = await api(world, `/api/invites/${newCode}`);
-      eq(inv.status, 200, 'GET generated invite');
-      eq(inv.data.temporary, true, 'generated invite temporary flag');
-
+      await p.page.waitForSelector('.invite-modal', { timeout: 10000 });
+      eq(await p.page.locator('.invite-temp-toggle').count(), 0, 'invite modal has no temporary toggle');
+      const code = (await p.page.locator('#invite-code').innerText()).trim();
+      const inv = await api(world, `/api/invites/${code}`);
+      eq(inv.status, 200, 'invite exists');
+      eq(inv.data.channelId, null, 'server-wide invite has no channel');
       const landing = await newPage(browser);
       try {
-        await landing.page.goto(`${world.web}/join/${encodeURIComponent(newCode)}`, {
-          waitUntil: 'domcontentloaded',
-          timeout: 30000,
-        });
-        await landing.page.waitForSelector('.invite-landing-guild, .invite-landing-error', { timeout: 12000 });
-        await landing.page.waitForSelector('[data-testid="invite-temporary-note"]', { timeout: 8000 });
-        includes(
-          await landing.page.locator('[data-testid="invite-temporary-note"]').innerText(),
-          'temporary invite',
-          'landing temporary note'
-        );
+        await landing.page.goto(`${world.web}/invite/${code}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await landing.page.waitForSelector('.invite-landing-actions', { timeout: 15000 });
+        eq(await landing.page.locator('[data-testid="invite-temporary-note"]').count(), 0, 'landing has no temporary note');
       } finally {
         await landing.ctx.close();
       }
-      return `invite modal temporary toggle created ${newCode}; API temporary + landing note shown`;
+      return `single Create Invite Link → full URL ${link} + Copied; no channel select/temporary/Pause; landing has no temp note`;
     } finally {
       await p.ctx.close();
     }

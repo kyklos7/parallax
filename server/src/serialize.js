@@ -671,7 +671,6 @@ export function invitePublic(row) {
     inviterId: row.inviter_id,
     createdAt: row.created_at,
     uses: row.uses,
-    temporary: !!row.temporary,
     maxUses: row.max_uses ?? 0,
     expiresAt: row.expires_at || null,
     banner: guild ? guild.banner || null : null,

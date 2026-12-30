@@ -62,7 +62,6 @@ import {
   updateGuildTheme,
 } from '../api.js';
 import RoleIcon from '../RoleIcon.jsx';
-import { storageGet, storageSet } from '../lib/storage.js';
 import { searchEmojis } from '../lib/emoji.js';
 import AutoModTab from './AutoModTab.jsx';
 import IntegrationsTab from './IntegrationsTab.jsx';
@@ -2458,45 +2457,42 @@ function BansTab({ guild, toast, reloadGuild }) {
 
 function InvitesTab({ guild, toast }) {
   const [state, reload] = useAsync(() => fetchGuildInvites(guild.id), [guild.id]);
-  const textChannels = (guild.channels || []).filter((c) => [0, 2, 5, 13, 15, 16].includes(c.type));
-  const [channelId, setChannelId] = useState(textChannels[0]?.id || '');
   const [maxUses, setMaxUses] = useState('0');
   const [expiry, setExpiry] = useState('0');
-  const [temporary, setTemporary] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [paused, setPaused] = useState(() => {
-    try {
-      return storageGet('guild_invites_paused') === String(guild.id);
-    } catch {
-      return false;
-    }
-  });
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [created, setCreated] = useState(null);
+  const [copied, setCopied] = useState(null);
+  const copyTimer = useRef(null);
 
-  function togglePaused() {
-    const next = !paused;
-    setPaused(next);
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
+
+  async function copyLink(code) {
+    const url = `${window.location.origin}/invite/${code}`;
     try {
-      if (next) storageSet('guild_invites_paused', String(guild.id));
-      else if (storageGet('guild_invites_paused') === String(guild.id)) storageSet('guild_invites_paused', '');
+      await navigator.clipboard.writeText(url);
+      setCopied(code);
+      toast('Invite link copied', 'success');
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(null), 2000);
     } catch {
-      /* ignore */
+      toast('Clipboard unavailable');
     }
-    toast(next ? 'Invites paused' : 'Invites resumed', 'success');
   }
 
   async function create() {
     if (busy) return;
     setBusy(true);
     try {
-      const payload = {
-        channelId: channelId || undefined,
-        maxUses: Number(maxUses) || 0,
-        temporary: !!temporary,
-      };
+      const payload = { maxUses: Number(maxUses) || 0 };
       const hours = Number(expiry);
       if (hours > 0) payload.expiresAt = Date.now() + hours * 3600 * 1000;
-      await createGuildInvite(guild.id, payload);
-      toast('Invite created', 'success');
+      const inv = await createGuildInvite(guild.id, payload);
+      setCreated(inv);
+      setOptionsOpen(false);
+      toast('Invite link created', 'success');
       reload();
     } catch (err) {
       toast(err.message || 'Could not create an invite');
@@ -2508,6 +2504,7 @@ function InvitesTab({ guild, toast }) {
   async function revoke(inv) {
     try {
       await deleteInvite(inv.code);
+      if (created && created.code === inv.code) setCreated(null);
       toast('Invite revoked', 'success');
       reload();
     } catch (err) {
@@ -2515,93 +2512,71 @@ function InvitesTab({ guild, toast }) {
     }
   }
 
-  function copy(code) {
-    const url = `${window.location.origin}/invite/${code}`;
-    try {
-      navigator.clipboard.writeText(url);
-      toast('Invite link copied', 'success');
-    } catch {
-      toast('Clipboard unavailable');
-    }
-  }
-
   const list = Array.isArray(state.data) ? state.data : [];
+  const createdUrl = created ? `${window.location.origin}/invite/${created.code}` : '';
   return (
     <div className="gs-pane gs-invites-pane">
       <p className="settings-muted gs-invites-sub">
         Create an invite link anyone can use to join, or invite friends directly.
       </p>
-      {list.length === 0 && !state.loading ? (
-        <div className="gs-invites-empty-bar">
-          <span className="gs-invites-empty-copy">No active invite links</span>
-          <span className="gs-invites-empty-actions">
+
+      <div className="gs-invites-create-row">
+        <button type="button" className="btn btn-primary btn-small" onClick={create} disabled={busy}>
+          Create Invite Link
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-small"
+          aria-expanded={optionsOpen}
+          onClick={() => setOptionsOpen((v) => !v)}
+        >
+          {optionsOpen ? 'Hide options' : 'Edit invite link options'}
+        </button>
+      </div>
+
+      {optionsOpen ? (
+        <div className="gs-inline gs-inline-wrap gs-invite-options" data-testid="invite-options">
+          <select aria-label="Max uses" value={maxUses} onChange={(e) => setMaxUses(e.target.value)}>
+            <option value="0">No limit</option>
+            <option value="1">1 use</option>
+            <option value="5">5 uses</option>
+            <option value="10">10 uses</option>
+            <option value="25">25 uses</option>
+          </select>
+          <select aria-label="Expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+            <option value="0">Never expires</option>
+            <option value="1">1 hour</option>
+            <option value="24">1 day</option>
+            <option value="168">7 days</option>
+            <option value="720">30 days</option>
+          </select>
+          <span className="settings-muted">New links use these options.</span>
+        </div>
+      ) : null}
+
+      {created ? (
+        <div className="gs-invite-created" data-testid="invite-created-link">
+          <div className="gs-invite-created-head">Your invite link is ready!</div>
+          <div className="gs-invite-created-row">
+            <input
+              readOnly
+              aria-label="New invite link"
+              value={createdUrl}
+              onFocus={(e) => e.target.select()}
+            />
             <button
               type="button"
-              className={`btn btn-small ${paused ? 'btn-primary' : 'btn-ghost'} gs-invites-pause`}
-              onClick={togglePaused}
+              className="btn btn-primary btn-small"
+              data-testid="invite-created-copy"
+              onClick={() => copyLink(created.code)}
             >
-              {paused ? 'Resume Invites' : 'Pause Invites'}
+              {copied === created.code ? 'Copied' : 'Copy'}
             </button>
-            <button type="button" className="btn btn-primary btn-small" onClick={create} disabled={busy}>
-              Create Invite Link
-            </button>
-          </span>
+          </div>
+          <div className="settings-muted">Send this link to the people you want to invite to your server.</div>
         </div>
-      ) : (
-        <div className="gs-invites-actions">
-          <button
-            type="button"
-            className={`btn btn-small ${paused ? 'btn-primary' : 'btn-ghost'} gs-invites-pause`}
-            onClick={togglePaused}
-          >
-            {paused ? 'Resume Invites' : 'Pause Invites'}
-          </button>
-          <button type="button" className="btn btn-primary btn-small" onClick={create} disabled={busy}>
-            Create Invite Link
-          </button>
-        </div>
-      )}
-      <div className="settings-subhead">Create an invite</div>
-      <div className="gs-inline gs-inline-wrap">
-        <select aria-label="Invite channel" value={channelId} onChange={(e) => setChannelId(e.target.value)}>
-          {textChannels.map((c) => (
-            <option key={c.id} value={c.id}>
-              #{c.name}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Max uses" value={maxUses} onChange={(e) => setMaxUses(e.target.value)}>
-          <option value="0">No limit</option>
-          <option value="1">1 use</option>
-          <option value="5">5 uses</option>
-          <option value="10">10 uses</option>
-          <option value="25">25 uses</option>
-        </select>
-        <select aria-label="Expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-          <option value="0">Never expires</option>
-          <option value="1">1 hour</option>
-          <option value="24">1 day</option>
-          <option value="168">7 days</option>
-          <option value="720">30 days</option>
-        </select>
-        <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={create}>
-          Create Invite
-        </button>
-        <label className="gs-invite-temp">
-          <Toggle label="Temporary membership" checked={temporary} onChange={setTemporary} />
-          <span>Temporary</span>
-        </label>
-      </div>
-      <div className="settings-row-hint">
-        Temporary members are removed when they go offline, unless they were given a role.
-      </div>
-      <div className="gs-invites-table-head">
-        <div className="gs-invites-head-left">
-          <div className="gs-invites-title">Invites</div>
-          <div className="gs-invites-desc">Create an invite link anyone can use to join, or invite friends directly.</div>
-        </div>
-      </div>
-      <div className="settings-subhead">Active invite links</div>
+      ) : null}
+
       {state.loading ? (
         <Spinner size={22} />
       ) : list.length === 0 ? (
@@ -2610,7 +2585,7 @@ function InvitesTab({ guild, toast }) {
         <div className="gs-invites-table" data-testid="gs-invites-table">
           <div className="gs-invites-row gs-invites-row-head">
             <span>Inviter</span>
-            <span>Invite Code</span>
+            <span>Invite Link</span>
             <span>Uses</span>
             <span>Expires</span>
             <span>Roles</span>
@@ -2626,23 +2601,33 @@ function InvitesTab({ guild, toast }) {
                   String(Math.floor((exp % 60000) / 1000)).padStart(2, '0'),
                 ]
               : null;
+            const url = `${window.location.origin}/invite/${inv.code}`;
             return (
               <div className="gs-invites-row" key={inv.code}>
                 <span className="gs-invites-inviter">
                   <Avatar user={inv.inviter || { id: inv.inviterId || inv.code, username: inv.inviter ? inv.inviter.username : '—' }} size={28} />
                   <span className="gs-invites-inviter-text">
                     <strong>{inv.inviter ? inv.inviter.displayName || inv.inviter.username : '—'}</strong>
-                    <small>{inv.channel ? `#${inv.channel.name}` : '—'}</small>
                   </span>
                 </span>
-                <span className="gs-invite-code">{inv.code}</span>
+                <span className="gs-invite-code">
+                  <span className="gs-invite-code-text" title={url}>
+                    {inv.code}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-small"
+                    onClick={() => copyLink(inv.code)}
+                    title={url}
+                    aria-label={`Copy invite link ${inv.code}`}
+                  >
+                    {copied === inv.code ? 'Copied' : <CopyIcon size={14} />}
+                  </button>
+                </span>
                 <span>{inv.uses || 0}</span>
                 <span>{parts ? `${parts[0]}:${parts[1]}:${parts[2]}:${parts[3]}` : 'Never'}</span>
-                <span className="gs-invites-roles">{inv.roles ? inv.roles.map((r) => r.name || r).join(', ') : '—'}</span>
+                <span className="gs-invites-roles">{inv.roles && inv.roles.length ? inv.roles.map((r) => r.name || r).join(', ') : '—'}</span>
                 <span className="gs-invites-row-actions">
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => copy(inv.code)} title="Copy invite link">
-                    <CopyIcon size={14} />
-                  </button>
                   <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(inv)}>
                     Revoke
                   </button>

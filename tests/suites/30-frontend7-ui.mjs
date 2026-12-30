@@ -318,7 +318,10 @@ export default async function frontend7UiSuite({ world, browser, t }) {
       const link = await p.page.locator('[data-testid="invite-created-link"] input').inputValue();
       assert(/^https?:\/\/.+\/invite\/[A-Za-z0-9_-]+$/.test(link), `created link should be a full URL: ${link}`);
       await p.page.locator('[data-testid="invite-created-copy"]').click();
-      includes(await p.page.locator('[data-testid="invite-created-copy"]').innerText(), 'Copied', 'copy feedback');
+      await p.page.waitForFunction(
+        () => (document.querySelector('[data-testid="invite-created-copy"]')?.innerText || '').includes('Copied'),
+        { timeout: 5000 }
+      );
       await p.page.locator('.settings-close').click();
       // Invite modal: no temporary checkbox; link lands on the server.
       await p.page.click('button[aria-label="Server menu"]');
@@ -332,8 +335,10 @@ export default async function frontend7UiSuite({ world, browser, t }) {
       const landing = await newPage(browser);
       try {
         await landing.page.goto(`${world.web}/invite/${code}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-        await landing.page.waitForSelector('.invite-landing-actions', { timeout: 15000 });
-        eq(await landing.page.locator('[data-testid="invite-temporary-note"]').count(), 0, 'landing has no temporary note');
+        await landing.page.waitForSelector('input[type="password"]', { timeout: 15000 });
+        const landingText = await landing.page.locator('body').innerText();
+        assert(!/temporary/i.test(landingText), `invite path must not mention temporary membership: ${landingText.slice(0, 200)}`);
+        includes(landingText, code, 'logged-out invite redirect keeps the invite code in the notice');
       } finally {
         await landing.ctx.close();
       }

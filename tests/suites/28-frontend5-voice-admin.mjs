@@ -759,6 +759,23 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       assert(!/Safety Notifications Channel/i.test(body), 'Activity Alerts channel row still present');
       includes(body, 'Verification Level', 'Verification Level still present');
       assert(!/Sensitive content filters/i.test(body), 'Sensitive content filters should be removed from Safety Setup');
+      assert(!/Verified phone/i.test(body), 'Verified phone verification level should be gone');
+      const vlOpts = await p.page.locator('#gs-verification option').allInnerTexts();
+      assert(!vlOpts.some((t) => /phone/i.test(t)), `verification select must have no phone option: ${vlOpts.join(' | ')}`);
+      eq(vlOpts.length, 4, 'verification select has 4 levels (0-3)');
+      const vl4 = await api(world, `/api/guilds/${guild.id}`, {
+        method: 'PATCH',
+        token: owner.token,
+        body: { verificationLevel: 4 },
+      });
+      eq(vl4.status, 400, 'PATCH verificationLevel 4 rejected');
+      includes(String(vl4.data?.error || ''), 'verificationLevel must be 0-3', 'verification error text');
+      const vl3 = await api(world, `/api/guilds/${guild.id}`, {
+        method: 'PATCH',
+        token: owner.token,
+        body: { verificationLevel: 3 },
+      });
+      eq(vl3.status, 200, 'PATCH verificationLevel 3 accepted');
       await p.page.keyboard.press('Escape');
       await sleep(300);
 

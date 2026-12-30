@@ -628,7 +628,7 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
     }
   });
 
-  await t.check('[M3] Connections brand add-grid + connected cards; Authorized Apps search + app cards', async () => {
+  await t.check('[M3] Connections brand add-grid + connected cards; Authorized Apps/Devices removed', async () => {
     const owner = await registerUser(world, 'xr3own', 'M3 Owner');
     const p = await newPage(browser, { token: owner.token });
     try {
@@ -688,38 +688,19 @@ export default async function frontend5VoiceAdminSuite({ world, browser, t }) {
       await p.page.waitForFunction(() => !document.querySelector('[data-testid="conn-card-github"]'), null, { timeout: 8000 });
       includes((await p.page.locator('[data-testid="conn-count"]').innerText()).toLowerCase(), 'no connections yet', 'empty count after remove');
 
-      // Authorized Apps: search box + add form + empty state, and a card once one exists.
-      await p.page.click('.settings-nav-item:has-text("Authorized Apps")');
-      await p.page.waitForSelector('.apps-search input', { timeout: 10000 });
-      assert(await p.page.locator('input[aria-label="Search authorized apps"]').isVisible(), 'apps search box missing');
-      assert(await p.page.locator('[data-testid="apps-empty"]').isVisible(), 'empty state missing');
-      includes(await p.page.locator('[data-testid="apps-empty"]').innerText(), 'authorized any apps yet', 'empty state copy');
-      await p.page.click('[data-testid="apps-add-toggle"]');
-      await p.page.waitForSelector('[data-testid="apps-add-form"]', { timeout: 8000 });
-      assert(await p.page.locator('input[aria-label="Application ID"]').isVisible(), 'app id input hidden when adding');
-      // Create a real app, authorize it through the form, and check the card + search.
+      // Authorized Apps and Devices sections are gone from settings.
+      const nav = await p.page.locator('.settings-nav').innerText();
+      assert(!/Authorized Apps/i.test(nav), 'Authorized Apps section still in settings nav');
+      assert(!/^Devices$/m.test(nav), 'Devices section still in settings nav');
+      assert((await p.page.locator('.apps-search').count()) === 0, 'authorized apps UI still mounted');
+      // The authorized-apps API remains, but the settings pane is gone.
       const appRes = await api(world, '/api/apps', {
         method: 'POST',
         token: owner.token,
         body: { name: `M3 App ${world.tag}`, description: 'QA authorized app' },
       });
       eq(appRes.status, 201, 'app create');
-      await p.page.fill('input[aria-label="Application ID"]', appRes.data.app.id);
-      await p.page.click('[data-testid="apps-add-form"] button[type="submit"]');
-      await p.page.waitForSelector('[data-testid="authorized-app-card"]', { timeout: 10000 });
-      const appCard = await p.page.locator('[data-testid="authorized-app-card"]').innerText();
-      includes(appCard, `M3 App ${world.tag}`, 'app card name');
-      includes(appCard, 'QA authorized app', 'app card description');
-      includes(appCard, 'identify', 'app card scope pill');
-      assert(await p.page.locator('[data-testid="authorized-app-card"] .app-scope-pill').count() >= 1, 'scope pills missing');
-      await p.page.fill('input[aria-label="Search authorized apps"]', 'no-such-app-xyz');
-      await p.page.waitForFunction(() => !document.querySelector('[data-testid="authorized-app-card"]'), null, { timeout: 5000 });
-      includes(await p.page.locator('.settings-section').innerText(), 'No authorized apps match', 'search empty copy');
-      await p.page.fill('input[aria-label="Search authorized apps"]', world.tag);
-      await p.page.waitForSelector('[data-testid="authorized-app-card"]', { timeout: 5000 });
-      await p.page.locator('[data-testid="authorized-app-card"] button', { hasText: 'Deauthorize' }).click();
-      await p.page.waitForSelector('[data-testid="apps-empty"]', { timeout: 8000 });
-      return `brand grid ${grid.tiles} tiles; connected card add/toggle/remove works; Authorized Apps search + empty state + real app card with scope pill, search filter, Deauthorize`;
+      return `brand grid ${grid.tiles} tiles; connected card add/toggle/remove works; Authorized Apps + Devices removed from settings`;
     } finally {
       await p.ctx.close();
     }

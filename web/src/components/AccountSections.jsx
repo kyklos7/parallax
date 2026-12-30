@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { AppsGlyphIcon, CheckIcon, CopyIcon, PasskeyIcon, QrGlyph, SearchIcon } from '../icons.jsx';
+import { CheckIcon, CopyIcon, PasskeyIcon, QrGlyph } from '../icons.jsx';
 import {
-  addAuthorizedApp,
   addConnection,
   changePassword,
   createQrLogin,
@@ -13,7 +12,6 @@ import {
   disableAccount,
   enable2fa,
   fetch2fa,
-  fetchAuthorizedApps,
   fetchBlocks,
   fetchConnections,
   fetchPasskeys,
@@ -25,8 +23,6 @@ import {
   passkeyRegistrationOptions,
   pollQrLogin,
   registerPasskey,
-  revokeAuthorizedApp,
-  revokeAllAuthorizedApps,
   revokeOtherSessions,
   revokeSession,
   setup2fa,
@@ -989,183 +985,6 @@ export function ConnectionsSection({ toast }) {
 // ---------------------------------------------------------------------------
 // Authorized apps
 // ---------------------------------------------------------------------------
-
-export function AppsSection({ toast }) {
-  const [apps, setApps] = useState([]);
-  const [appId, setAppId] = useState('');
-  const [query, setQuery] = useState('');
-  const [showAdd, setShowAdd] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const rows = await fetchAuthorizedApps();
-      setApps(Array.isArray(rows) ? rows : []);
-    } catch {
-      /* ignore */
-    }
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  async function revoke(a) {
-    try {
-      await revokeAuthorizedApp(a.id);
-      setApps((prev) => prev.filter((x) => x.id !== a.id));
-      toast?.('Authorized app revoked', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not revoke the app');
-    }
-  }
-
-  async function revokeAll() {
-    if (!window.confirm('Revoke all authorized apps?')) return;
-    try {
-      await revokeAllAuthorizedApps();
-      setApps([]);
-      toast?.('All authorized apps revoked', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not revoke apps');
-    }
-  }
-
-  async function authorize(e) {
-    e.preventDefault();
-    const id = appId.trim();
-    if (!id) return;
-    try {
-      await addAuthorizedApp(id, ['identify']);
-      setAppId('');
-      await load();
-      toast?.('App authorized', 'success');
-    } catch (err) {
-      toast?.(err.message || 'Could not authorize that app');
-    }
-  }
-
-  const filtered = apps.filter((a) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    const hay = `${a.app?.name || ''} ${a.applicationId || ''} ${(a.scopes || []).join(' ')}`.toLowerCase();
-    return hay.includes(q);
-  });
-  return (
-    <div className="settings-section apps-section">
-      <p className="settings-muted">Apps and bots you have authorized can use your account within the scopes you granted.</p>
-      <div className="apps-toolbar">
-        <div className="apps-search">
-          <SearchIcon size={16} />
-          <input
-            aria-label="Search authorized apps"
-            placeholder="Search authorized apps"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-        <button
-          type="button"
-          className="btn btn-primary btn-small"
-          data-testid="apps-add-toggle"
-          aria-expanded={showAdd}
-          onClick={() => setShowAdd((v) => !v)}
-        >
-          {showAdd ? 'Close' : 'Add Application'}
-        </button>
-      </div>
-      {showAdd ? (
-        <form className="sec-block apps-add-form" onSubmit={authorize} data-testid="apps-add-form">
-          <div className="apps-add-title">Authorize a new app</div>
-          <div className="conn-form-row">
-            <input
-              aria-label="Application ID"
-              placeholder="Application ID"
-              value={appId}
-              onChange={(e) => setAppId(e.target.value)}
-            />
-            <button type="submit" className="btn btn-primary btn-small" disabled={!appId.trim()}>
-              Authorize App
-            </button>
-          </div>
-        </form>
-      ) : null}
-      {apps.length === 0 ? (
-        <div className="apps-empty" data-testid="apps-empty">
-          <span className="apps-empty-glyph" aria-hidden="true">
-            <AppsGlyphIcon size={34} />
-          </span>
-          <strong>You haven&apos;t authorized any apps yet.</strong>
-          <span className="settings-muted">
-            When you authorize an app, it will show up here with the permissions you granted.
-          </span>
-        </div>
-      ) : filtered.length === 0 ? (
-        <p className="settings-muted">No authorized apps match “{query.trim()}”.</p>
-      ) : (
-        filtered.map((a) => {
-          const scopes = a.scopes && a.scopes.length ? a.scopes : ['identify'];
-          return (
-            <div className="app-card" key={a.id} data-testid="authorized-app-card">
-              <span className="app-card-icon" aria-hidden="true">
-                {a.app?.icon ? <img src={mediaUrl(a.app.icon)} alt="" /> : <AppsGlyphIcon size={22} />}
-              </span>
-              <span className="app-card-main">
-                <strong className="app-card-name">{a.app?.name || a.applicationId}</strong>
-                <span className="app-card-sub">
-                  {a.app?.description || 'Authorized application'}
-                  {a.app?.id ? ` · ID ${a.app.id}` : a.applicationId ? ` · ID ${a.applicationId}` : ''}
-                </span>
-                <span className="app-card-scopes">
-                  {scopes.map((sc) => (
-                    <span className="app-scope-pill" key={sc}>
-                      {sc}
-                    </span>
-                  ))}
-                </span>
-                <span className="app-card-meta">
-                  Authorized {a.createdAt ? new Date(a.createdAt).toLocaleDateString() : '—'}
-                </span>
-              </span>
-              <button type="button" className="btn btn-danger btn-small" onClick={() => revoke(a)}>
-                Deauthorize
-              </button>
-            </div>
-          );
-        })
-      )}
-      {apps.length > 0 ? (
-        <button type="button" className="btn btn-ghost btn-small apps-revoke-all" onClick={revokeAll}>
-          Revoke All Apps
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Keybinds
-// ---------------------------------------------------------------------------
-
-const KEYBIND_DEFAULTS = [
-  { id: 'quick-switcher', label: 'Quick switcher', keys: 'Ctrl+K' },
-  { id: 'shortcuts', label: 'Keyboard shortcuts', keys: 'Ctrl+/' },
-  { id: 'mute', label: 'Toggle mute', keys: 'M' },
-  { id: 'deafen', label: 'Toggle deafen', keys: 'D' },
-  { id: 'search', label: 'Search messages', keys: 'Ctrl+F' },
-  { id: 'mark-read', label: 'Mark channel as read', keys: 'Shift+Esc' },
-  { id: 'camera', label: 'Toggle camera', keys: 'Ctrl+Shift+V' },
-  { id: 'priority-speaker', label: 'Toggle priority speaker', keys: 'P' },
-];
-
-function keysFromEvent(e) {
-  const parts = [];
-  if (e.ctrlKey) parts.push('Ctrl');
-  if (e.metaKey) parts.push('Meta');
-  if (e.altKey) parts.push('Alt');
-  if (e.shiftKey) parts.push('Shift');
-  const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
-  if (!['Control', 'Meta', 'Alt', 'Shift'].includes(k)) parts.push(k);
-  return parts.join('+');
-}
 
 export function KeybindsSection() {
   const [binding, setBinding] = useState(() => {

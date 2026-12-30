@@ -11,9 +11,7 @@ import {
   EditIcon,
   GearIcon,
   GiftIcon,
-  HeadphonesIcon,
   KeyboardIcon,
-  LinkIcon,
   MembersIcon,
   MicIcon,
   PinIcon,
@@ -36,7 +34,6 @@ import VoiceVideoSettings, { VOICE_TABS } from './VoiceVideoSettings.jsx';
 import { mediaUrl } from '../api.js';
 import { nameCosmeticClass } from '../lib/cosmetics.js';
 import {
-  AppsSection,
   ConnectionsSection,
   KeybindsSection,
   LanguageSection,
@@ -49,8 +46,6 @@ const SECTIONS = [
   { id: 'account', label: 'My Account', group: 'My Account', icon: <MembersIcon size={18} /> },
   { id: 'profiles', label: 'Profiles', group: 'My Account', icon: <EditIcon size={18} /> },
   { id: 'privacy', label: 'Privacy & Safety', group: 'My Account', icon: <PinIcon size={18} /> },
-  { id: 'apps', label: 'Authorized Apps', group: 'My Account', icon: <LinkIcon size={18} /> },
-  { id: 'devices', label: 'Devices', group: 'My Account', icon: <HeadphonesIcon size={18} /> },
   { id: 'connections', label: 'Connections', group: 'My Account', icon: <GiftIcon size={18} /> },
   { id: 'notifications', label: 'Notifications', group: 'My Account', icon: <BellIcon size={18} /> },
   // App Settings
@@ -592,8 +587,6 @@ export default function SettingsModal({
     );
   } else if (section === 'privacy') {
     content = <PrivacySection user={user} toast={onLogoutLegacyToast} onRefreshDms={onRefreshDms} />;
-  } else if (section === 'apps') {
-    content = <AppsSection toast={onLogoutLegacyToast} />;
   } else if (section === 'connections') {
     content = <ConnectionsSection toast={onLogoutLegacyToast} />;
   } else if (section === 'language') {
@@ -702,32 +695,6 @@ export default function SettingsModal({
     );
   } else if (section === 'notifications') {
     content = <NotificationsSettingsSection user={user} toast={onLogoutLegacyToast} />;
-  } else if (section === 'devices') {
-    content = (
-      <div className="settings-section">
-        <div className="settings-subhead">Current Device</div>
-        <div className="settings-device-card">
-          <div className="settings-device-name">
-            {/Android|iPhone|iPad/i.test(navigator.userAgent || '')
-              ? 'Mobile Browser'
-              : /Mac/i.test(navigator.userAgent || '')
-                ? 'Desktop — macOS'
-                : /Windows/i.test(navigator.userAgent || '')
-                  ? 'Desktop — Windows'
-                  : 'Desktop — Linux'}
-          </div>
-          <div className="settings-muted settings-device-ua">{navigator.userAgent}</div>
-        </div>
-        <p className="settings-muted">
-          Manage active sessions, passkeys and two-factor authentication under My Account.
-        </p>
-        {onLogoutAll ? (
-          <button type="button" className="btn btn-ghost" onClick={() => onLogoutAll?.()}>
-            Log Out All Known Devices
-          </button>
-        ) : null}
-      </div>
-    );
   } else if (section === 'streamer') {
     content = (
       <div className="settings-section">

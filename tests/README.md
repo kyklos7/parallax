@@ -20,7 +20,7 @@ node tests/run.mjs
 
 Exit code is `0` only when every non-skipped check passes; failures print a
 summary and exit `1`. Runtime is ~5-6 minutes for the full 37-suite run
-(309 checks; green baseline **308 passed, 1 skipped**). Browser checks can flake under load; re-run a
+(311 checks; green baseline **310 passed, 1 skipped**). Browser checks can flake under load; re-run a
 failing suite alone with `QA_ONLY=NN` before treating it as a regression.
 
 Standalone scripts:
@@ -261,7 +261,9 @@ Node lookup table (`tests/lib/net.mjs`).
     + sidebar resizer persistence; discovery + invite landing banners;
     Move-to-category; avatar crop; multi-image gallery + lightbox
     zoom/download; event RSVP No + sidebar Upcoming Events; rules 403 gate
-    + Agree & Continue. Tags: F8.
+    + Agree & Continue; scroll-to-bottom lock in the rules gate (long rules
+    disabled until scrolled, short rules immediately enabled); rules gate shown
+    at invite join time before the channel. Tags: F8.
 33. **33-final-ui** — frontend-10 final checks: voice safety code identical for
     two peers and changes when a third joins; voice Region: Automatic + RTT/
     Jitter/Loss stats and mic/speaker test controls; event recurrence

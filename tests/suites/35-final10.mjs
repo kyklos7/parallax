@@ -477,6 +477,84 @@ export default async function final10Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F10b] BF nameplates are thin outlines (no fill, no animation) and Profiles is two-column', async () => {
+    const owner = await registerUser(world, 'f10bf', 'F10b BF');
+    const guild = await createGuild(world, owner, 'F10b BF');
+    const p = await openGuildChannel(browser, world, owner.token, guild);
+    try {
+      const patch = await api(world, '/api/users/@me', {
+        method: 'PATCH',
+        token: owner.token,
+        body: { nameplate: 'aurora' },
+      });
+      eq(patch.status, 200, 'nameplate patch');
+      await p.page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('.chat-header-name', { timeout: 20000 });
+      await sendComposer(p.page, `bf-${world.tag}`);
+      const row = p.page.locator('.msg', { hasText: `bf-${world.tag}` }).first();
+      await row.waitFor({ timeout: 12000 });
+      const np = await p.page.evaluate(() => {
+        const el = document.querySelector('.msg-author.np-aurora');
+        if (!el) return null;
+        const cs = getComputedStyle(el);
+        const before = getComputedStyle(el, '::before');
+        return {
+          padding: cs.padding,
+          radius: cs.borderRadius,
+          bgImage: cs.backgroundImage,
+          bgColor: cs.backgroundColor,
+          animation: cs.animationName,
+          color: cs.color,
+          ringBg: before.backgroundImage,
+          ringInset: before.inset,
+          mask: before.webkitMaskImage || before.maskImage,
+        };
+      });
+      assert(np, 'nameplate element not found');
+      eq(np.radius, '6px', `nameplate radius ${np.radius}`);
+      eq(np.padding, '1px 8px', `nameplate padding ${np.padding}`);
+      eq(np.animation, 'none', `nameplate still animates: ${np.animation}`);
+      assert(/linear-gradient/.test(np.bgImage), `expected subtle gradient tint: ${np.bgImage}`);
+      // tint layer is translucent rgba (8-12% alpha), not an opaque fill
+      assert(/rgba\(.*0\.1|rgba\(.*0\.12/.test(np.bgImage), `tint not 8-12%: ${np.bgImage}`);
+      assert(/linear-gradient/.test(np.ringBg), `ring not gradient: ${np.ringBg}`);
+      assert(np.mask && np.mask !== 'none', 'no border mask for the gradient ring');
+      // no forced white text colour from the nameplate itself
+      const textColor = await p.page.evaluate(() => {
+        const el = document.querySelector('.msg-author.np-aurora');
+        const s = document.createElement('span');
+        s.className = 'np np-aurora';
+        s.textContent = 'x';
+        document.body.appendChild(s);
+        const c = getComputedStyle(s).color;
+        s.remove();
+        return c;
+      });
+      assert(!/rgb\(255, 255, 255\)/.test(textColor), `nameplate forces white text: ${textColor}`);
+      // Profiles section is two columns with preview beside fields; widgets span full width
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Profiles")');
+      await p.page.waitForSelector('[data-testid="edit-profile-fields"]', { timeout: 10000 });
+      const cols = await p.page.evaluate(() => {
+        const wrap = document.querySelector('.edit-profile-columns');
+        const fields = document.querySelector('[data-testid="edit-profile-fields"]').getBoundingClientRect();
+        const preview = document.querySelector('[data-testid="edit-profile-preview"]').getBoundingClientRect();
+        const widgets = document.querySelector('[data-testid="edit-profile-widgets"]').getBoundingClientRect();
+        return {
+          template: getComputedStyle(wrap).gridTemplateColumns.split(' ').length,
+          previewRight: preview.left >= fields.right - 2,
+          widgetsSpan: widgets.left <= fields.left + 2 && Math.abs(widgets.width - fields.width) < 4,
+        };
+      });
+      eq(cols.template, 2, `profiles columns: ${cols.template}`);
+      assert(cols.previewRight, 'preview is not beside the fields');
+      assert(cols.widgetsSpan, 'widgets do not span under the fields');
+      return `nameplate 1px gradient ring, 6px radius, 1px 8px padding, no fill/animation, no forced colour; Profiles ${cols.template} cols with widgets full width`;
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F10b] POST /api/auth/refresh returns fresh token with same sid; old token stays valid; bot 403', async () => {
     const user = await registerUser(world, 'f10b_r', 'F10b Refresh');
     const oldClaims = jwtPayload(user.token);

@@ -185,3 +185,127 @@ export async function sendPasswordResetEmail({ to, username, token }) {
   });
   return sendMail({ to, subject: 'Reset your Parallax password', text, html });
 }
+
+// ---------------------------------------------------------------------------
+// Transactional social emails (friend requests / mentions). These respect the
+// recipient's email_prefs (users.email_prefs JSON). Absent key = enabled.
+// ---------------------------------------------------------------------------
+
+const DEFAULT_EMAIL_PREFS = { communication: true, social: true, announcements: true };
+
+export function emailPrefsOf(row) {
+  const out = { ...DEFAULT_EMAIL_PREFS };
+  try {
+    const raw = row && row.email_prefs ? JSON.parse(row.email_prefs) : null;
+    if (raw && typeof raw === 'object') {
+      for (const k of ['communication', 'social', 'announcements']) {
+        if (typeof raw[k] === 'boolean') out[k] = raw[k];
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+
+const MENTION_DIGEST_WINDOW_MS = 10 * 60 * 1000;
+const MENTION_DIGEST_MIN = 3;
+// userId -> { count, windowStart, sentAt }
+const mentionDigest = new Map();
+
+export function resetMentionDigest() {
+  mentionDigest.clear();
+}
+
+/**
+ * Called for each mention notification. Sends one digest email per 10-minute
+ * window, but only once at least 3 mentions have accumulated in that window.
+ * Returns the mail result when a digest was sent, else null.
+ */
+export async function noteMentionForEmail({ userId, authorName, channelName, content }) {
+  if (!userId) return null;
+  const now = Date.now();
+  let entry = mentionDigest.get(String(userId));
+  if (!entry || now - entry.windowStart > MENTION_DIGEST_WINDOW_MS) {
+    entry = { count: 0, windowStart: now, sentAt: 0, items: [] };
+    mentionDigest.set(String(userId), entry);
+  }
+  entry.count += 1;
+  entry.items.push({ authorName: authorName || 'Someone', channelName: channelName || 'Direct Message', content: String(content || '').slice(0, 160) });
+  if (entry.count < MENTION_DIGEST_MIN) return null;
+  if (entry.sentAt && now - entry.sentAt < MENTION_DIGEST_WINDOW_MS) return null;
+  entry.sentAt = now;
+  const user = db.prepare('SELECT email, username, email_verified, deleted_at, disabled, email_prefs FROM users WHERE id = ?').get(String(userId));
+  if (!user || !user.email || !user.email_verified || user.deleted_at || user.disabled) return null;
+  const prefs = emailPrefsOf(user);
+  if (!prefs.communication) return null;
+  const lines = entry.items.slice(-10).map((it) => `- ${it.authorName} in ${it.channelName}: ${it.content}`);
+  entry.items = [];
+  const url = `${WEB_URL}/channels/@me`;
+  return sendMail({
+    to: user.email,
+    subject: `You have ${entry.count} new mentions on Parallax`,
+    text: `Hi ${user.username || ''},\n\nYou were mentioned ${entry.count} times in the last 10 minutes:\n\n${lines.join('\n')}\n\nOpen Parallax: ${url}\n`,
+    html: htmlBody({
+      heading: 'You have new mentions',
+      intro: `You were mentioned ${entry.count} times in the last 10 minutes.`,
+      url,
+      linkText: 'Open Parallax',
+      footer: 'You can turn mention emails off in Notifications → Email.',
+    }),
+  });
+}
+
+export async function sendFriendRequestEmail({ to, toUsername, fromUser }) {
+  const name = fromUser?.displayName || fromUser?.username || 'Someone';
+  const url = `${WEB_URL}/friends`;
+  const text = `Hi ${toUsername || ''},\n\n${name} (@${fromUser?.username || 'user'}) sent you a friend request on Parallax.\n\nOpen your friends list: ${url}\n\nYou can turn friend request emails off in Notifications → Email.\n`;
+  return sendMail({
+    to,
+    subject: `${name} sent you a friend request on Parallax`,
+    text,
+    html: htmlBody({
+      heading: 'New friend request',
+      intro: `${name} (@${fromUser?.username || 'user'}) sent you a friend request.`,
+      url,
+      linkText: 'View friend request',
+      footer: 'You can turn friend request emails off in Notifications → Email.',
+    }),
+  });
+}
+
+export async function sendFriendAcceptedEmail({ to, toUsername, byUser }) {
+  const name = byUser?.displayName || byUser?.username || 'Someone';
+  const url = `${WEB_URL}/friends`;
+  const text = `Hi ${toUsername || ''},\n\n${name} accepted your friend request on Parallax.\n\nOpen your friends list: ${url}\n`;
+  return sendMail({
+    to,
+    subject: `${name} accepted your friend request on Parallax`,
+    text,
+    html: htmlBody({
+      heading: 'Friend request accepted',
+      intro: `${name} accepted your friend request.`,
+      url,
+      linkText: 'Open friends',
+      footer: 'You are receiving this because you sent a friend request.',
+    }),
+  });
+}
+
+
+/** Send a social email if the recipient is verified and opted into social mail. */
+export async function sendSocialEmailTo(userIdOrRow, send) {
+  try {
+    const row =
+      typeof userIdOrRow === 'object' && userIdOrRow
+        ? userIdOrRow
+        : db.prepare('SELECT id, email, username, display_name, email_verified, deleted_at, disabled, email_prefs FROM users WHERE id = ?').get(String(userIdOrRow));
+    if (!row || !row.email || !row.email_verified || row.deleted_at || row.disabled) return null;
+    const prefs = emailPrefsOf(row);
+    if (!prefs.social) return null;
+    return send(row);
+  } catch (err) {
+    console.error('[parallax] mailer: social send failed:', err && err.message);
+    return null;
+  }
+}

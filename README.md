@@ -200,3 +200,17 @@ endpoint list and payload shapes.
   reference.
 - [`tests/README.md`](tests/README.md) — E2E suite coverage and environment.
 - [`web/src/voice/INTEGRATION.md`](web/src/voice/INTEGRATION.md) — voice/signaling protocol.
+
+### Notification emails
+
+Transactional emails respect the recipient's persisted `email_prefs` (JSON on
+`users.email_prefs`, exposed as `emailPrefs` on `/api/users/@me`, PATCHable with
+`communication` / `social` / `announcements` booleans; missing key = enabled):
+
+- friend request received → email to recipient (`sendFriendRequestEmail`)
+- friend request accepted → email to requester (`sendFriendAcceptedEmail`)
+- mentions → one digest email per 10-minute window once ≥3 mentions accumulate
+  (`noteMentionForEmail`, recorded in memory)
+
+`/api/qa/mailbox` exposes reserved-domain mail (`@example.com` etc.) to the QA
+harness only; real domains go through Resend when `RESEND_KEY` is set.

@@ -1,5 +1,5 @@
 import { assert, eq, includes } from '../lib/harness.mjs';
-import { api } from '../lib/helpers.mjs';
+import { api, qaMailbox } from '../lib/helpers.mjs';
 import { postMessage, registerUser, wsClient } from '../lib/p2.mjs';
 
 export default async function socialSuite({ world, browser: _browser, t }) {
@@ -168,6 +168,77 @@ export default async function socialSuite({ world, browser: _browser, t }) {
       assert(s3dms.data.some((c) => c.id === gdm.id), 'S3 DM list missing group DM');
       return `group DM ${gdm.id} (3 recipients), realtime create, rename owner-only`;
     });
+    await t.check('[B2] friend request + accept send transactional emails; email_prefs opt-out respected', async () => {
+      const a = await registerUser(world, 'socmail1', 'Social Mail One');
+      const b = await registerUser(world, 'socmail2', 'Social Mail Two');
+      const c = await registerUser(world, 'socmail3', 'Social Mail Three');
+
+      // A asks B → B receives a "sent you a friend request" email.
+      const req = await api(world, '/api/friends/requests', {
+        method: 'POST',
+        token: a.token,
+        body: { username: b.username },
+      });
+      eq(req.status, 201, 'friend request A→B');
+      let mail = null;
+      for (let i = 0; i < 30 && !mail; i++) {
+        mail = await qaMailbox(world, b.email);
+        if (!mail || !/friend request/i.test(mail.subject || '')) mail = null;
+        if (!mail) await new Promise((r) => setTimeout(r, 200));
+      }
+      assert(mail, 'no friend request email delivered to B');
+      includes(mail.subject || '', 'friend request', 'request email subject');
+      includes(mail.body || '', '@' + a.username, 'request email mentions sender');
+
+      // B accepts → A receives an "accepted your friend request" email.
+      const acc = await api(world, `/api/friends/requests/${req.data.id}/accept`, {
+        method: 'POST',
+        token: b.token,
+        body: {},
+      });
+      eq(acc.status, 200, 'B accepts A');
+      let accMail = null;
+      for (let i = 0; i < 30 && !accMail; i++) {
+        const m = await qaMailbox(world, a.email);
+        if (m && /accepted your friend request/i.test(m.subject || '')) accMail = m;
+        if (!accMail) await new Promise((r) => setTimeout(r, 200));
+      }
+      assert(accMail, 'no friend accepted email delivered to A');
+      includes(accMail.body || '', '@' + b.username, 'accepted email mentions accepter');
+
+      // C opts out of social emails, so a friend request to C sends nothing.
+      const me0 = await api(world, '/api/users/@me', { token: c.token });
+      eq(me0.data.emailPrefs.social, true, 'emailPrefs default social true');
+      const patched = await api(world, '/api/users/@me', {
+        method: 'PATCH',
+        token: c.token,
+        body: { emailPrefs: { social: false, communication: true, announcements: false } },
+      });
+      eq(patched.status, 200, 'PATCH emailPrefs');
+      eq(patched.data.emailPrefs.social, false, 'emailPrefs.social saved');
+      const me1 = await api(world, '/api/users/@me', { token: c.token });
+      eq(me1.data.emailPrefs.social, false, 'emailPrefs persisted');
+      const reqC = await api(world, '/api/friends/requests', {
+        method: 'POST',
+        token: a.token,
+        body: { username: c.username },
+      });
+      eq(reqC.status, 201, 'friend request A→C');
+      await new Promise((r) => setTimeout(r, 900));
+      const cMail = await qaMailbox(world, c.email);
+      if (cMail && /friend request/i.test(cMail.subject || '')) {
+        throw new Error(`opted-out C still received ${cMail.subject}`);
+      }
+      // Bad emailPrefs shapes are rejected.
+      const badPref = await api(world, '/api/users/@me', {
+        method: 'PATCH',
+        token: c.token,
+        body: { emailPrefs: { social: 'yes' } },
+      });
+      eq(badPref.status, 400, 'invalid emailPrefs rejected');
+      return 'friend request email to recipient, accept email to requester, social opt-out suppresses mail, PATCH validation';
+    });
+
   } finally {
     for (const c of clients) {
       try {

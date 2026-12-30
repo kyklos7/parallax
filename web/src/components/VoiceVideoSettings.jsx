@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useVoice, useVoiceDevices } from '../voice/useVoice.js';
 import { VideoSurface } from '../voice/voice-ui.jsx';
-import { playSound, loadSoundSettings, saveSoundSettings } from '../lib/sounds.js';
 import { fetchSoundboard } from '../api.js';
+import { playSound } from '../lib/sounds.js';
 import { storageGet, storageSet, storageSetJson, storageJson } from '../lib/storage.js';
 import { HeadphonesIcon, MicIcon, VolumeIcon, VideoIcon } from '../icons.jsx';
 
@@ -33,14 +33,6 @@ const DEFAULT_PREFS = {
     strength: 50,
     advancedCapture: true,
     quality: '720p30',
-  },
-  sounds: {
-    deafen: true,
-    undeafen: true,
-    mute: true,
-    unmute: true,
-    more: false,
-    masterEnabled: true,
   },
   soundboard: {
     volume: 80,
@@ -129,33 +121,10 @@ function VvSlider({ label, value, onChange, min = 0, max = 100, testId, ariaLabe
   );
 }
 
-// 18 more sounds (Collapsed sounds list in Discord). Each maps to a synthesised cue.
-const EXTRA_SOUNDS = [
-  { id: 'cameraOn', label: 'Camera On', kind: 'camera' },
-  { id: 'cameraOff', label: 'Camera Off', kind: 'mute' },
-  { id: 'voiceDisconnected', label: 'Voice Disconnected', kind: 'leave' },
-  { id: 'join', label: 'User Join', kind: 'join' },
-  { id: 'leave', label: 'User Leave', kind: 'leave' },
-  { id: 'message', label: 'Message', kind: 'message' },
-  { id: 'mention', label: 'Mention', kind: 'mention' },
-  { id: 'callRinging', label: 'Call Ringing', kind: 'ring' },
-  { id: 'streamStarted', label: 'Stream Started', kind: 'camera' },
-  { id: 'streamStopped', label: 'Stream Stopped', kind: 'mute' },
-  { id: 'viewerJoin', label: 'Viewer Join', kind: 'join' },
-  { id: 'viewerLeave', label: 'Viewer Leave', kind: 'leave' },
-  { id: 'pttActivate', label: 'Push to Talk Activate', kind: 'ui' },
-  { id: 'pttDeactivate', label: 'Push to Talk Deactivate', kind: 'ui' },
-  { id: 'userMoved', label: 'User Moved', kind: 'ui' },
-  { id: 'userMuted', label: 'User Muted', kind: 'mute' },
-  { id: 'userDeafened', label: 'User Deafened', kind: 'mute' },
-  { id: 'userUndeafened', label: 'User Undeafened', kind: 'join' },
-];
-
 const VOICE_TABS = [
   { id: 'voice', label: 'Voice' },
   { id: 'camera', label: 'Camera' },
   { id: 'streaming', label: 'Streaming' },
-  { id: 'sounds', label: 'Sounds' },
   { id: 'soundboard', label: 'Soundboard' },
   { id: 'advanced', label: 'Advanced' },
 ];
@@ -194,30 +163,6 @@ export default function VoiceVideoSettings({
 
   const patch = (part) => setPrefs((prev) => ({ ...prev, ...part }));
   const patchNested = (key, part) => setPrefs((prev) => ({ ...prev, [key]: { ...prev[key], ...part } }));
-
-  function updateSoundSetting(part) {
-    setPrefs((prev) => ({ ...prev, sounds: { ...prev.sounds, ...part } }));
-    saveSoundSettings(part);
-  }
-
-  // Keep the persisted sound prefs synced with the existing sounds store so the
-  // Sounds toggles actually gate the synthesised cues.
-  useEffect(() => {
-    const cur = loadSoundSettings();
-    const next = {
-      events: prefs.sounds.masterEnabled && (prefs.sounds.mute || prefs.sounds.unmute || prefs.sounds.deafen || prefs.sounds.undeafen),
-      messages: prefs.sounds.masterEnabled,
-      mentions: prefs.sounds.masterEnabled,
-    };
-    if (cur.events !== next.events || cur.messages !== next.messages || cur.mentions !== next.mentions) {
-      saveSoundSettings(next);
-    }
-  }, [prefs.sounds]);
-
-  function previewSound(kind) {
-    saveSoundSettings({ enabled: true, events: true, messages: true, mentions: true });
-    playSound(kind);
-  }
 
   // --- Soundboard (choose server + choose sound) -------------------------
   const [serverId, setServerId] = useState(prefs.soundboard.server || 'all');
@@ -350,7 +295,7 @@ export default function VoiceVideoSettings({
             />
           </div>
           <div className="vv-mic-test-row">
-            <button type="button" className="vv-primary-btn" data-testid="mic-test-start" onClick={() => previewSound('ui')}>
+            <button type="button" className="vv-primary-btn" data-testid="mic-test-start" onClick={() => playSound('ui')}>
               Mic Test
             </button>
             <div className="vv-level-meter" aria-hidden="true">
@@ -743,88 +688,6 @@ export default function VoiceVideoSettings({
       );
     }
 
-    if (tab === 'sounds') {
-      const base = [
-        { id: 'deafen', label: 'Deafen', kind: 'mute' },
-        { id: 'undeafen', label: 'Undeafen', kind: 'join' },
-        { id: 'mute', label: 'Mute', kind: 'mute' },
-        { id: 'unmute', label: 'Unmute', kind: 'join' },
-      ];
-      return (
-        <>
-          <h2 className="vv-title">Sounds</h2>
-          <div className="vv-sound-list">
-            {base.map((s) => (
-              <div className="vv-sound-row" key={s.id} data-testid={`vv-sound-${s.id}`}>
-                <div className="vv-sound-copy">
-                  <span className="vv-row-label">{s.label}</span>
-                  <button type="button" className="vv-link-btn" onClick={() => previewSound(s.kind)}>
-                    Preview Sound
-                  </button>
-                </div>
-                <label className="vv-switch-only">
-                  <input
-                    type="checkbox"
-                    aria-label={s.label}
-                    checked={!!prefs.sounds[s.id]}
-                    onChange={(e) => updateSoundSetting({ [s.id]: e.target.checked })}
-                  />
-                  <span className="vv-switch" aria-hidden="true">
-                    <span />
-                  </span>
-                </label>
-              </div>
-            ))}
-          </div>
-          <div className="vv-advanced-voice">
-            <VvExpand
-              label={prefs.sounds.more ? 'Show fewer sounds' : 'Show 18 more sounds'}
-              hint="Camera On, Camera Off, Voice Disconnected, and more"
-              expanded={prefs.sounds.more}
-              testId="vv-more-sounds"
-              onToggle={() => updateSoundSetting({ more: !prefs.sounds.more })}
-            />
-            {prefs.sounds.more ? (
-              <div className="vv-sound-list vv-sound-list-more">
-                {EXTRA_SOUNDS.map((s) => (
-                  <div className="vv-sound-row" key={s.id}>
-                    <div className="vv-sound-copy">
-                      <span className="vv-row-label">{s.label}</span>
-                      <button type="button" className="vv-link-btn" onClick={() => previewSound(s.kind)}>
-                        Preview Sound
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-          <p className="vv-help">
-            Looking for Event Sound Pack settings? You can find them in{' '}
-            <button type="button" className="vv-link-btn" onClick={() => onOpenNotifications?.()}>
-              Notifications
-            </button>
-            .
-          </p>
-          <div className="vv-related">
-            <h3 className="vv-subhead">Related Settings</h3>
-            <button type="button" className="vv-related-card" onClick={() => onOpenNotifications?.()}>
-              <span className="vv-related-icon" aria-hidden="true">
-                🔔
-              </span>
-              <span className="vv-related-copy">
-                <span className="vv-row-label">Notifications</span>
-                <span className="vv-row-hint">Enable/disable sounds for new messages and incoming calls.</span>
-              </span>
-              <span className="vv-related-chev" aria-hidden="true">
-                ›
-              </span>
-            </button>
-          </div>
-        </>
-      );
-    }
-
     if (tab === 'soundboard') {
       return (
         <>
@@ -977,4 +840,4 @@ export default function VoiceVideoSettings({
   );
 }
 
-export { DEFAULT_PREFS, EXTRA_SOUNDS, loadPrefs, savePrefs };
+export { DEFAULT_PREFS, loadPrefs, savePrefs };

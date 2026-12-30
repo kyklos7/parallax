@@ -320,6 +320,21 @@ router.patch('/api/users/@me', authRequired, (req, res) => {
     sets.push('friend_request_rule = ?');
     args.push(body.friendRequestRule);
   }
+  if (Object.prototype.hasOwnProperty.call(body, 'emailPrefs')) {
+    const v = body.emailPrefs;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+      throw httpError(400, 'emailPrefs must be an object');
+    }
+    const normalized = {};
+    for (const k of ['communication', 'social', 'announcements']) {
+      if (Object.prototype.hasOwnProperty.call(v, k)) {
+        if (typeof v[k] !== 'boolean') throw httpError(400, `emailPrefs.${k} must be a boolean`);
+        normalized[k] = v[k];
+      }
+    }
+    sets.push('email_prefs = ?');
+    args.push(JSON.stringify(normalized));
+  }
   if (Object.prototype.hasOwnProperty.call(body, 'friendOnlineNotify')) {
     const v = body.friendOnlineNotify;
     if (!v || typeof v !== 'object' || Array.isArray(v)) {

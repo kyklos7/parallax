@@ -9,6 +9,7 @@ import { httpError } from './util.js';
 import { channelPermissions, PERMS } from './perms.js';
 import { sendPushToUser } from './push.js';
 import { getStatus } from './presence.js';
+import { noteMentionForEmail } from './mailer.js';
 
 const VALID_LEVELS = new Set(['all', 'mentions', 'none']);
 const MENTION_RE = /<@!?(\d+)>/g;
@@ -219,9 +220,9 @@ export function processMentions(messageRow, channel) {
         // highlights still count per Discord semantics
       }
       bump.run(uid, channel.id);
+      const author = db.prepare('SELECT display_name, username FROM users WHERE id = ?').get(authorId);
+      const channelName = channel.name ? `#${channel.name}` : 'Direct Message';
       if (channel.guild_id && getStatus(uid) === 'offline') {
-        const author = db.prepare('SELECT display_name, username FROM users WHERE id = ?').get(authorId);
-        const channelName = channel.name ? `#${channel.name}` : 'Direct Message';
         sendPushToUser(uid, {
           type: 'mention',
           title: `${author?.display_name || author?.username || 'Someone'} mentioned you`,
@@ -232,6 +233,12 @@ export function processMentions(messageRow, channel) {
           url: `https://parallax.kyklos.dev/channels/${channel.guild_id}/${channel.id}`,
         });
       }
+      noteMentionForEmail({
+        userId: uid,
+        authorName: author?.display_name || author?.username || 'Someone',
+        channelName,
+        content,
+      }).catch(() => {});
     }
   });
   tx();

@@ -1,3 +1,4 @@
+import { emailPrefsOf } from './mailer.js';
 import {
   db,
   getChannels,
@@ -65,6 +66,7 @@ export function selfUser(row) {
     pinnedDms: parseJsonArray(row.pinned_dms),
     pinnedChannels: parseJsonArray(row.pinned_channels),
     friendOnlineNotify: friendOnlineNotifyOf(row),
+    emailPrefs: emailPrefsOf(row),
     friendRequestRule: row.friend_request_rule || 'everyone',
     analyticsOptOut: !!row.analytics_opt_out,
   };

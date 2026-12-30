@@ -227,6 +227,50 @@ export default async function frontend4Suite({ world, browser, t }) {
     }
   });
 
+  await t.check('[F4] notification settings condensed: removed options, no sounds tab, no unread-badge toggle', async () => {
+    const u = await registerUser(world, 'ui4ntf', 'UI4 Notif');
+    const p = await newPage(browser, { token: u.token });
+    try {
+      await p.page.goto(`${world.web}/friends`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.page.waitForSelector('[data-testid="friends-page"]', { timeout: 20000 });
+      await openSettings(p.page);
+      await p.page.click('.settings-nav-item:has-text("Notifications")');
+      await p.page.waitForSelector('.notifications-settings', { timeout: 10000 });
+      const text = await p.page.locator('.settings-content').innerText();
+      for (const [re, label] of [
+        [/Enable Taskbar Flashing/i, 'taskbar flashing'],
+        [/friendship anniversary/i, 'anniversary'],
+        [/Friends update their profile/i, 'friends update profile'],
+        [/Highlight Words/i, 'highlight words'],
+        [/Push Notifications/i, 'push notifications subsection'],
+        [/Enable Winter Sound Pack/i, 'winter sound pack'],
+        [/Enable Unread Message Badge/i, 'unread message badge toggle'],
+      ]) {
+        if (re.test(text)) throw new Error(`notification option still present: ${label}`);
+      }
+      eq(await p.page.locator('[data-testid="notif-tab-sounds"]').count(), 0, 'sounds tab gone');
+      eq(await p.page.locator('[data-testid="notif-tab-badges"]').count(), 0, 'badges tab gone');
+      eq(await p.page.locator('.app-subnav').count(), 0, 'notification sections condensed into one page');
+      // Core toggles still present.
+      if (!/Enable Desktop Notifications/i.test(text)) throw new Error('desktop notification toggle missing');
+      if (!/Friends come online/i.test(text)) throw new Error('friends online toggle missing');
+      if (!/Communication Emails/i.test(text)) throw new Error('email preferences missing');
+      await p.page.keyboard.press('Escape');
+      await sleep(200);
+      // Voice & Video has no Sounds settings tab.
+      await p.page.click('.settings-nav-item:has-text("Voice & Video")');
+      await p.page.waitForSelector('[data-testid="mic-test-start"]', { timeout: 10000 });
+      const vv = await p.page.locator('.settings-content').innerText();
+      if (/Enable Winter Sound Pack|Preview Sound|Disable All Notification Sounds/i.test(vv)) {
+        throw new Error('sound settings UI still present in Voice & Video');
+      }
+      if (/^Sounds$/m.test(vv)) throw new Error('Sounds tab still present in Voice & Video');
+      return 'notifications single-page: no taskbar/anniversary/friends-profile/highlight/push/sounds/unread-badge; Voice & Video has no Sounds settings';
+    } finally {
+      await p.ctx.close();
+    }
+  });
+
   await t.check('[F4] settings: one email instance with in-place Reveal toggle', async () => {
     const u = await registerUser(world, 'ui4mail', 'UI4 Email');
     const p = await newPage(browser, { token: u.token });

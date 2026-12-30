@@ -940,6 +940,15 @@ if (db.pragma('user_version', { simple: true }) < 33) {
   db.pragma('foreign_keys = ON');
 }
 
+// v40: persisted email notification prefs (communication/social/announcements).
+if (db.pragma('user_version', { simple: true }) < 40) {
+  const migrate = db.transaction(() => {
+    addColumn('users', 'email_prefs', "email_prefs TEXT NOT NULL DEFAULT '{}'");
+    db.pragma('user_version = 40');
+  });
+  migrate();
+}
+
 // v39: 2FA backup codes are gone; TOTP is the only second factor.
 if (db.pragma('user_version', { simple: true }) < 39) {
   const migrate = db.transaction(() => {

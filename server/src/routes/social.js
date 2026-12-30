@@ -14,6 +14,7 @@ import { canViewProfile } from '../serialize.js';
 import { getVisibleStatus } from '../presence.js';
 import { enforceRateLimit } from '../ratelimit.js';
 import { checkAndGrant } from '../badges.js';
+import { sendFriendRequestEmail, sendFriendAcceptedEmail, sendSocialEmailTo } from '../mailer.js';
 
 const router = express.Router();
 
@@ -103,6 +104,13 @@ router.post('/api/friends/requests', authRequired, (req, res) => {
     emitFriendAdd(req.user.id, target.id, now);
     sendToUser(req.user.id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: incoming.id } });
     sendToUser(target.id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: incoming.id } });
+    // The target had already asked us: both sides are now friends.
+    sendSocialEmailTo(target.id, (row) =>
+      sendFriendRequestEmail({ to: row.email, toUsername: row.display_name || row.username, fromUser: getUserRow(req.user.id) })
+    ).catch(() => {});
+    sendSocialEmailTo(req.user.id, (row) =>
+      sendFriendAcceptedEmail({ to: row.email, toUsername: row.display_name || row.username, byUser: getUserRow(target.id) })
+    ).catch(() => {});
     const reqRow = { ...incoming, status: 'accepted' };
     res.status(201).json(friendRequestPublic(reqRow));
     return;
@@ -124,6 +132,9 @@ router.post('/api/friends/requests', authRequired, (req, res) => {
   const row = db.prepare('SELECT * FROM friend_requests WHERE id = ?').get(id);
   const payload = friendRequestPublic(row);
   sendToUser(target.id, { type: 'FRIEND_REQUEST', data: payload });
+  sendSocialEmailTo(target.id, (row) =>
+    sendFriendRequestEmail({ to: row.email, toUsername: row.display_name || row.username, fromUser: getUserRow(req.user.id) })
+  ).catch(() => {});
   res.status(201).json(payload);
 });
 
@@ -153,6 +164,9 @@ router.post('/api/friends/requests/:id/accept', authRequired, (req, res) => {
   sendToUser(row.from_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
   sendToUser(row.to_id, { type: 'FRIEND_REQUEST_REMOVE', data: { id: row.id } });
   const other = getUserRow(row.from_id);
+  sendSocialEmailTo(row.from_id, (targetRow) =>
+    sendFriendAcceptedEmail({ to: targetRow.email, toUsername: targetRow.display_name || targetRow.username, byUser: getUserRow(req.user.id) })
+  ).catch(() => {});
   res.json({ user: userWithLivePresence(other), since: now });
 });
 
